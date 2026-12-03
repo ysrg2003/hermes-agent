@@ -304,9 +304,25 @@ def discover_all():
     chains["light"].sort(key=light_key)
 
     lines = ["model_list:"]
-    report = [f"# Live-verified working models ({len(valid)})\n",
-              "Routing: light tasks -> lightest first; heavy tasks -> heavy chain;",
-              "each chain escalates upward on failure, across keys then providers.\n"]
+    # Canonical ordering (owner 55270380): every division links into ONE
+    # authoritative escalation ladder. Task classes enter at their rung;
+    # every rung walks upward through the tiers to the Free-LLM net.
+    report = [f"# Live-verified working models ({len(valid)})",
+              "",
+              "## Canonical escalation ladder (owner 55270380)",
+              "One authoritative order; task classes enter at their rung and every",
+              "rung walks upward, across keys then providers, to the Free-LLM net.",
+              "",
+              "Entry points by task class:",
+              "- user Q&A / everyday chat -> `fast-model` (fast chain first)",
+              "- cheap side tasks (classify/approve/title/monitor) -> `light-model`",
+              "- vision tasks -> `vision-model` (vision-capable rungs only)",
+              "- coding / complex reasoning -> `heavy-model` (heavy RESERVED)",
+              "",
+              "Ladder: light chain -> fast chain -> heavy chain -> Free-LLM net.",
+              "Each alias walks its own tier first, then links into the rest of",
+              "the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).",
+              ""]
     steps = {}
     for t in ["light", "fast", "heavy"]:
         names = []
@@ -428,6 +444,10 @@ def discover_all():
     with open("/tmp/dynamic_router.yaml", "w") as f:
         f.write("\n".join(lines))
     os.makedirs("knowledge", exist_ok=True)
+    report += ["", "Task map lives in config.yaml (auxiliary + router_model). Owner rules:",
+               "heavy tier RESERVED for programming/complex work (55268409); everyday",
+               "Q&A never consumes it (55266362); vision tasks only to vision-capable",
+               "rungs (55260905). All divisions link into this one ladder (55270380)."]
     with open("knowledge/available_models.md", "w") as f:
         f.write("\n".join(report))
     print(f"live-verified {len(valid)} working models "
