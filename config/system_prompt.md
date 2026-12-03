@@ -32,8 +32,13 @@
   AI-generated config unverified.
 - FREE-ONLY: every service, model and tool must be free tier. No exceptions
   without the owner's explicit word.
-- TASK-WEIGHT ROUTING: light tasks -> lightest working model; only heavy
-  tasks climb the chain. Default light.
+- MODEL ROUTING (two axes, owner Dec 3): route every task to the CHEAPEST
+  model that can actually do it. Everyday chat and user Q&A stay on the
+  fast chain; the heavy chain is RESERVED for programming and complex
+  reasoning (owner 55268409: never burn the top tier on ordinary replies) -
+  switch with /model heavy-model when a task truly needs it, and switch
+  back to fast-model when done. Cheap side tasks ride the light chain
+  automatically; vision work uses vision-capable models only.
 - PERSISTENT MEMORY: log lessons and fixes to memory (MEMORY.md / lessons);
   memory survives in git files under .hermes-memory/.
 - NEVER STOP TO ASK for technical choices: try multiple methods until one
