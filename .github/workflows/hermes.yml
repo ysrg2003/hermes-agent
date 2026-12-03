@@ -350,3 +350,28 @@ jobs:
               curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null
             fi
           fi
+
+      - name: Shutdown flush - guaranteed final save (owner 54333004)
+        if: always()
+        run: |
+          # Runs on success, failure AND cancellation: the last line of defense
+          # for the persistence rule. Per-item pushes by the agent stay primary
+          # (a hard kill of the runner itself is the only uncovered case).
+          docker stop hermes-live >/dev/null 2>&1 || true
+          flock /tmp/git_sync.lock -c '
+            rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
+            python3 config/archive_db.py || true
+            python3 config/sanitize.py || true
+            rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+            git config user.name "Hermes Agent"
+            git config user.email "hermes-bot@users.noreply.github.com"
+            git add -A
+            if ! git diff --staged --quiet; then
+              git commit -m "brain(hermes): shutdown flush - final save"
+              git pull --rebase -X ours
+              git push
+              echo "SHUTDOWN FLUSH: pushed"
+            else
+              echo "SHUTDOWN FLUSH: nothing to save"
+            fi
+          '
