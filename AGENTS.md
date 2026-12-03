@@ -102,3 +102,12 @@
 5. **لا ملفات أسرار في الشات أبداً:** ممنوع رفع أي ملف يحتوي أو يوحي بمفاتيح/أسرار (مثل api_keys.json) إلى تيليجرام أو أي قناة. ملفات القناة = ملخصات حالة بلا أسرار فقط. (رن 8: رفع api_keys.json في الشات.)
 6. **المتصفح جاهز بنيوياً:** Chromium يعمل عبر CDP على 127.0.0.1:9222 ومتاح لأداة browser_exec عبر BROWSER_CDP_URL (مُحقق من المصدر: أولوية browser.cdp_url في tools/browser_use_cli.py). عدم توفره = عائق بنية يُصلَح في الصورة/السير، لا سبب للتوقف أو استثناء منصة من المحاولة.
 7. **نبض التقدم الإجباري (heartbeat):** أي طور عمل يتجاوز 5 دقائق بلا رسالة للمستخدم يجب أن ينتهي برسالة حالة قصيرة: ماذا أنجزت، أين أنت الآن، ما الخطوة التالية. لا تعمل في صمت أبدًا حتى لو كل شيء على ما يرام. وإذا علق بثّ النموذج (stream) أكثر من 60 ثانية بلا أول chunk، قاطعه وابدأ المحاولة من جديد بجلسة مستمرة، لا تنتظره. (رن 9: صمت 30+ دقيقة أثناء بثّ معلّق، وإعادة التوجيه لم تُفكّ التعليق.)
+
+## Rule 8 — Commit hygiene (privacy, non-negotiable)
+When committing your own work (rule: commit per work item), stage ONLY the
+specific files you created or edited for that work item — never `git add -A`
+or `git add .` from the repo root. The runtime home (.hermes-memory/) holds
+conversations (state.db), caches, locks and session state that must NEVER
+reach the public repo; .gitignore blocks them, but tracked files ignore
+gitignore, so broad staging is forbidden. Allowed to commit: knowledge/,
+your project folders, .hermes-memory/memories/, skills, session-logs.

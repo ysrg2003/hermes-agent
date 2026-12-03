@@ -5,6 +5,25 @@
 .hermes-memory/cache/
 .hermes-memory/sessions/
 .hermes-memory/logs/
+# Runtime state & caches (privacy audit 2026-12-03: run-11 flush staged these;
+# state.db holds full conversations - it must NEVER reach the public repo)
+.hermes-memory/state.db*
+.hermes-memory/.local/
+.hermes-memory/.npm/
+.hermes-memory/.cache/
+.hermes-memory/.config/
+.hermes-memory/.gitconfig
+.hermes-memory/.mcp-discovery.lock
+.hermes-memory/*.lock
+.hermes-memory/gateway.lock
+.hermes-memory/gateway.pid
+.hermes-memory/gateway_state.json
+.hermes-memory/spawn-ledger.json*
+.hermes-memory/installs/
+.hermes-memory/runtime/
+.hermes-memory/backups/
+.hermes-memory/state/
+.hermes-memory/model_cache.json
 outbox/*
 !outbox/.gitkeep
 __pycache__/
