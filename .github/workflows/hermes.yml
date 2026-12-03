@@ -68,24 +68,27 @@ jobs:
           import os, json
           secrets = json.loads(os.environ["SECRETS_JSON"])
           with open(".hermes-memory/.env", "w") as f:
+              def emit(k, v):
+                  # raw value, no quotes: docker --env-file treats quote chars literally
+                  f.write(f"{k}={str(v).strip()}\n")
               for k, v in secrets.items():
                   if k != "GITHUB_TOKEN" and v:
-                      f.write(f"{k}={json.dumps(v)}\n")
+                      emit(k, v)
               # Canonical aliases Hermes / Free-LLM / LiteLLM expect
               if "TELEGRAM_TOKEN" in secrets:
-                  f.write(f"TELEGRAM_BOT_TOKEN={json.dumps(secrets['TELEGRAM_TOKEN'])}\n")
+                  emit("TELEGRAM_BOT_TOKEN", secrets["TELEGRAM_TOKEN"])
               if "MY_CHAT_ID" in secrets:
-                  f.write(f"TELEGRAM_ALLOWED_USERS={json.dumps(secrets['MY_CHAT_ID'])}\n")
+                  emit("TELEGRAM_ALLOWED_USERS", secrets["MY_CHAT_ID"])
               if "GROQ_KEY_1" in secrets:
-                  f.write(f"GROQ_API_KEY={json.dumps(secrets['GROQ_KEY_1'])}\n")
+                  emit("GROQ_API_KEY", secrets["GROQ_KEY_1"])
               if "GEMINI_KEY_1" in secrets:
-                  f.write(f"GEMINI_API_KEY={json.dumps(secrets['GEMINI_KEY_1'])}\n")
+                  emit("GEMINI_API_KEY", secrets["GEMINI_KEY_1"])
               if "OPENROUTER_KEY_1" in secrets:
-                  f.write(f"OPENROUTER_API_KEY={json.dumps(secrets['OPENROUTER_KEY_1'])}\n")
+                  emit("OPENROUTER_API_KEY", secrets["OPENROUTER_KEY_1"])
               if "CEREBRAS_KEY_1" in secrets:
-                  f.write(f"CEREBRAS_API_KEY={json.dumps(secrets['CEREBRAS_KEY_1'])}\n")
+                  emit("CEREBRAS_API_KEY", secrets["CEREBRAS_KEY_1"])
               if "MY_GITHUB_PAT" in secrets:
-                  f.write(f"GH_TOKEN={json.dumps(secrets['MY_GITHUB_PAT'])}\n")
+                  emit("GH_TOKEN", secrets["MY_GITHUB_PAT"])
           PYEOF
 
       - name: Run model router and live Hermes gateway
@@ -117,6 +120,7 @@ jobs:
           #    Pre-pull so the monitor never sees a missing container as dead.
           docker pull nousresearch/hermes-agent:latest
           docker run --rm --name hermes-live \
+            --user root \
             --network host \
             --env-file "$(pwd)/.hermes-memory/.env" \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
@@ -126,6 +130,7 @@ jobs:
             --entrypoint /bin/bash \
             nousresearch/hermes-agent:latest \
             -lc '
+              mkdir -p /opt/data/cron /opt/data/memories /opt/data/skills && chmod -R a+rwX /opt/data
               pip install -q patchright >/dev/null 2>&1 && patchright install chromium >/dev/null 2>&1 || true
               apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl >/dev/null 2>&1 || true
               curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared || true
