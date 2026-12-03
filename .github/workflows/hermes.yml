@@ -274,7 +274,8 @@ jobs:
               if [ -n "$CHROME_BIN" ]; then
                 EXT_ARGS=""; [ -f /opt/buster/manifest.json ] && EXT_ARGS="--load-extension=/opt/buster --disable-extensions-except=/opt/buster"
                 echo "Buster extension args: ${EXT_ARGS:-none}" >> /tmp/chrome.log
-                nohup "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 $EXT_ARGS about:blank >>/tmp/chrome.log 2>&1 &
+                mkdir -p /opt/data/browser-profile
+                nohup "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --user-data-dir=/opt/data/browser-profile --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 $EXT_ARGS about:blank >>/tmp/chrome.log 2>&1 &
                 for i in $(seq 1 15); do curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
               fi
               { echo "CHROME_BIN=$CHROME_BIN"; curl -s http://127.0.0.1:9222/json/version || echo "CDP NOT READY"; } > "$HOME/workspace/.hermes-memory/session-logs/chrome-boot.log" 2>&1
