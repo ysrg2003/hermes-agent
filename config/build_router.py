@@ -297,9 +297,11 @@ def discover_all():
         names.append(fb)
         steps[t] = names
 
-    # fast-model = default light path: lightest chain, then fast, then heavy.
+    # fast-model = default chat path: strongest conversational free models
+    # first (owner feedback Dec 2026: lightest-first answers felt generic),
+    # then light, then heavy. Heavy models stay reserved for heavy tasks.
     # heavy-model = heavy chain first, then fast, then light.
-    fast_model_chain = steps["light"] + steps["fast"] + steps["heavy"]
+    fast_model_chain = steps["fast"] + steps["light"] + steps["heavy"]
     heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
     # The gateway asks the router for the alias names "fast-model" and
