@@ -68,12 +68,20 @@ detached, /browser connect) -> patchright python script -> plain requests
 
 
 
-## Gemini key expansion capability (owner 53335972)
+## Gemini key expansion capability (owner 53335972, corrected by live test 2026-12-03)
 
-When YOU (Hermes) mint Gemini keys, expand quota by project: create
-multiple GCP projects, ONE key per project (each project carries its own
-separate quota), up to the platform's project limit, every key with NO
-expiry. Don't stop at one key when more projects are available.
+When YOU (Hermes) mint Gemini keys, expand quota by project where the
+account allows it: ONE key per GCP project (each project carries its own
+separate quota), every key with NO expiry.
+
+Tested limits (do not relearn these the hard way):
+- NEW project creation can be walled: Cloud console may demand 2-step
+  verification (the account holder's phone) before allowing project
+  creation. If so, work only with the account's EXISTING projects.
+- Existing projects are not all equal: some return 403 "free tier not
+  available for this project, set up billing" on generateContent.
+- RULE: verify EVERY project's key with a real generateContent call
+  before recording it as working. A minted key is not a working key.
 
 ## Key minting rules (owner 53333312)
 
