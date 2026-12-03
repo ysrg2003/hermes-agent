@@ -251,7 +251,9 @@ jobs:
               mkdir -p "$HOME/workspace/.hermes-memory/session-logs"
               CHROME_BIN=$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome "$HOME/.cache/ms-playwright"/chromium-*/chrome-linux*/chrome /root/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | head -1)
               if [ -n "$CHROME_BIN" ]; then
-                nohup "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 about:blank >/tmp/chrome.log 2>&1 &
+                EXT_ARGS=""; [ -f /opt/buster/manifest.json ] && EXT_ARGS="--load-extension=/opt/buster --disable-extensions-except=/opt/buster"
+                echo "Buster extension args: ${EXT_ARGS:-none}" >> /tmp/chrome.log
+                nohup "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 $EXT_ARGS about:blank >>/tmp/chrome.log 2>&1 &
                 for i in $(seq 1 15); do curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
               fi
               { echo "CHROME_BIN=$CHROME_BIN"; curl -s http://127.0.0.1:9222/json/version || echo "CDP NOT READY"; } > "$HOME/workspace/.hermes-memory/session-logs/chrome-boot.log" 2>&1
