@@ -28,6 +28,7 @@ git -C "$VAULT_DIR" checkout -q -B main 2>/dev/null || true
 # Belt-and-braces: even in the private repo, never store session/env secrets.
 printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' > "$VAULT_DIR/.gitignore"
 rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
+  --exclude='browser-profile/' \
   "$SRC/.hermes-memory/" "$VAULT_DIR/.hermes-memory/"
 # Redact stray key patterns in narrative .md files; the credentials registry
 # is NOT in sanitize.py's globs - it is the designated credential store.
