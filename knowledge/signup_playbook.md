@@ -81,6 +81,7 @@ status report.
 | Platform | Blocked domain | Seen | Note |
 | --- | --- | --- | --- |
 | NVIDIA NIM (build.nvidia.com) | anonaddy.com (addy.io aliases) | 2026-12-03 | "Not accepting emails from that domain" |
+| Google account creation (accounts.google.com) | anonaddy.com (addy.io aliases) | 2026-12-03 | Email + verification code accepted, final submit fails: "Sorry, we could not create your Google Account". Google identities only via real Gmail accounts (owner 53315208 context) |
 
 Add a row the moment any platform rejects an email domain. Check this
 table BEFORE choosing which identity to register with.
