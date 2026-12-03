@@ -28,7 +28,7 @@
 | CheapLLM (cheapllm) | untested | untested | untested |  |
 | Cloudflare Workers AI (cloudflare-workers-ai) | works | untested | untested | حسابان: الأول (1ab604f5) الحصة اليومية تنفد وتتجدد؛ الثاني (f175cd2e، توكن main-agent-workers-ai) موثّق active عبر tokens/verify في 2026-12-03 13:57 ومخزّن كـ CLOUDFLARE_AI_KEY_4 |
 | Cohere (cohere) | works | untested | fail:نطاق مصنف مؤقت | run 4 |
-| Dahl Inference (dahl-inference) | untested | untested | untested |  |
+| Dahl Inference (dahl-inference) | works | works | works | لا يتطلب بريداً أصلاً: 100M توكن مجاني، بلا بطاقة؛ chat=200 بعد token allocation (المسح 2026-12-03). 429 تحت الضغط = طابور لا حظر |
 | Fireworks AI (fireworks-ai) | untested | untested | untested |  |
 | FreeInference (freeinference) | untested | untested | untested |  |
 | Friendli AI (friendli-ai) | walled:credit | walled:credit | walled:credit | المفتاح يوثّق (GET /models=200) لكن chat=403 «no remaining credits» — Tier 0 بلا رصيد صالح (قياس 2026-12-03 14:03) |
