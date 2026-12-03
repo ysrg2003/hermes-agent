@@ -5,15 +5,15 @@
     "created_by": null,
     "first_seen_at": null,
     "last_patched_at": "2026-12-03T19:36:36.694420+00:00",
-    "last_reused_patch_generation": 0,
-    "last_used_at": "2026-12-03T19:32:10.161478+00:00",
-    "last_viewed_at": "2026-12-03T19:32:10.160038+00:00",
+    "last_reused_patch_generation": 1,
+    "last_used_at": "2026-12-03T20:57:12.338451+00:00",
+    "last_viewed_at": "2026-12-03T20:57:12.337187+00:00",
     "patch_count": 1,
     "patch_generation": 1,
     "pinned": false,
     "state": "active",
-    "use_count": 1,
-    "view_count": 1
+    "use_count": 2,
+    "view_count": 2
   },
   "computer-use": {
     "archived_at": null,
@@ -22,14 +22,14 @@
     "first_seen_at": null,
     "last_patched_at": null,
     "last_reused_patch_generation": 0,
-    "last_used_at": "2026-12-03T20:00:43.666571+00:00",
-    "last_viewed_at": "2026-12-03T20:00:43.664253+00:00",
+    "last_used_at": "2026-12-03T20:57:33.103039+00:00",
+    "last_viewed_at": "2026-12-03T20:57:33.101886+00:00",
     "patch_count": 0,
     "patch_generation": 0,
     "pinned": false,
     "state": "active",
-    "use_count": 1,
-    "view_count": 1
+    "use_count": 2,
+    "view_count": 2
   },
   "hermes-agent": {
     "archived_at": null,
