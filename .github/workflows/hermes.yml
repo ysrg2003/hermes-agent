@@ -122,7 +122,11 @@ jobs:
             rm -rf /tmp/hermes-vault-restore
             git clone -q --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore 2>/dev/null || true
           fi
+          # user_message comes from the worker; older worker versions only send
+          # initial_prompt, and the chain dispatch sends neither - so a payload
+          # carrying initial_prompt also means the user woke us.
           WAKE_REASON="${{ github.event.client_payload.reason }}"
+          if [ -z "$WAKE_REASON" ] && [ -n "${{ github.event.client_payload.initial_prompt }}" ]; then WAKE_REASON="user_message"; fi
           if [ -f /tmp/hermes-vault-restore/.hermes-memory/PAUSED ]; then
             if [ "$WAKE_REASON" = "user_message" ]; then
               ( cd /tmp/hermes-vault-restore && rm -f .hermes-memory/PAUSED \
@@ -327,7 +331,7 @@ jobs:
                     git config user.name "Hermes Agent"
                     git config user.email "hermes-bot@users.noreply.github.com"
                     git commit -m "chore(hermes): periodic memory save" 2>&1
-                    git pull --rebase -X ours 2>&1 && git push 2>&1 || { echo "PUSH FAILED rc=$?"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | push failed rc=$?" >> .hermes-memory/session-logs/errors.log; }
+                    git pull --rebase --autostash -X ours 2>&1 && git push 2>&1 || { echo "PUSH FAILED rc=$?"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | push failed rc=$?" >> .hermes-memory/session-logs/errors.log; }
                   else
                     echo "no changes"
                   fi
@@ -418,7 +422,7 @@ jobs:
             git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml || true
             if ! git diff --staged --quiet; then
               git commit -m "brain(hermes): save and archive memory and skills"
-              git pull --rebase -X ours
+              git pull --rebase --autostash -X ours
               git push
             fi
             bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
@@ -462,7 +466,7 @@ jobs:
             git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml || true
             if ! git diff --staged --quiet; then
               git commit -m "brain(hermes): shutdown flush - final save"
-              git pull --rebase -X ours
+              git pull --rebase --autostash -X ours
               git push || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | shutdown-flush | push failed rc=$?" >> .hermes-memory/session-logs/errors.log
               echo "SHUTDOWN FLUSH: pushed"
             else
