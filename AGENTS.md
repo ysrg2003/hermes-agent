@@ -60,7 +60,7 @@
 
 ## بيئة التشغيل الجاهزة (صورة Docker المُبنية مسبقاً — قاعدة ملزمة)
 - **المتصفح مُثبَّت مسبقاً:** patchright + chromium جاهزان في الصورة. **ممنوع منعاً باتاً** تشغيل `apt-get install` لأي متصفح أو `patchright install` داخل الجلسة؛ استخدم `import patchright` مباشرة.
-- **ممنوع أي تثبيت داخل الجلسة** لأدوات موجودة في الصورة: ffmpeg, jq, pandoc, poppler-utils, tesseract (+عربي), imagemagick, yt-dlp, repomix (عالمي), uv/uvx, faster-whisper (النموذج small محمّل مسبقاً), cloudflared. إذا ظننت أن أداة ناقصة، جرّب تشغيلها أولاً — غالباً هي موجودة.
+- **ممنوع أي تثبيت داخل الجلسة** لأدوات موجودة في الصورة: ffmpeg, jq, pandoc, poppler-utils, tesseract (+عربي), imagemagick, yt-dlp, repomix (عالمي), uv/uvx, faster-whisper (النموذج small محمّل مسبقاً), cloudflared, ripgrep (rg), tree, wget, bc, rsync, iproute2 (ss/ip), dnsutils (dig/nslookup), lsof, file, nano, tmux, sqlite3, zip/unzip. إذا ظننت أن أداة ناقصة، جرّب تشغيلها أولاً — غالباً هي موجودة.
 - الاستثناء الوحيد المقصود: blender (يُثبَّت عند الحاجة فقط لخادم blender MCP).
 
 ---
@@ -102,6 +102,20 @@
 5. **لا ملفات أسرار في الشات أبداً:** ممنوع رفع أي ملف يحتوي أو يوحي بمفاتيح/أسرار (مثل api_keys.json) إلى تيليجرام أو أي قناة. ملفات القناة = ملخصات حالة بلا أسرار فقط. (رن 8: رفع api_keys.json في الشات.)
 6. **المتصفح جاهز بنيوياً:** Chromium يعمل عبر CDP على 127.0.0.1:9222 ومتاح لأداة browser_exec عبر BROWSER_CDP_URL (مُحقق من المصدر: أولوية browser.cdp_url في tools/browser_use_cli.py). عدم توفره = عائق بنية يُصلَح في الصورة/السير، لا سبب للتوقف أو استثناء منصة من المحاولة.
 7. **نبض التقدم الإجباري (heartbeat):** أي طور عمل يتجاوز 5 دقائق بلا رسالة للمستخدم يجب أن ينتهي برسالة حالة قصيرة: ماذا أنجزت، أين أنت الآن، ما الخطوة التالية. لا تعمل في صمت أبدًا حتى لو كل شيء على ما يرام. وإذا علق بثّ النموذج (stream) أكثر من 60 ثانية بلا أول chunk، قاطعه وابدأ المحاولة من جديد بجلسة مستمرة، لا تنتظره. (رن 9: صمت 30+ دقيقة أثناء بثّ معلّق، وإعادة التوجيه لم تُفكّ التعليق.)
+
+## Rule 10 — Linux toolset is a first-class capability (owner 54871274 + 54873885, binding)
+- **Use the shell actively:** pipes, redirects, cron, scripts, jq/rg/sed/awk, ffmpeg, pandoc, sqlite3, file processing. Prefer one good shell pipeline over a fragile multi-step plan. The Linux environment is yours — exploit it fully.
+- **Runtime installs are allowed and expected** when a task needs something the image lacks:
+  - System packages: `sudo apt-get update && sudo apt-get install -y <pkg>` (passwordless sudo, scoped to apt — no password prompt, never ask the owner).
+  - Python packages for ad-hoc scripting: `python3 -m pip install --user <pkg>` (lands in ~/.local, on PATH).
+  - Node tools: `npm install -g <pkg>` (lands in ~/.npm-global, on PATH).
+  - Never install as root directly; never reinstall anything already baked (see the list above).
+- **Bake-time beats runtime:** if you install the same tool in two runs, or a tool is clearly part of your regular workflow, say so explicitly in your run report so it gets baked into Dockerfile.base (speed + reliability).
+- After any runtime install, verify the binary runs (`--version` or equivalent) before depending on it, and note the install in your report.
+
+---
+
+---
 
 ## Rule 8 — Commit hygiene (privacy, non-negotiable)
 When committing your own work (rule: commit per work item), stage ONLY the
