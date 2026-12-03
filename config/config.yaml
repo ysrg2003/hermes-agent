@@ -61,6 +61,14 @@ mcp_servers:
     command: npx
     args: ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
 
+  # Hermes's own email inbox (agentmail.to): create inboxes, send/receive,
+  # read OTP codes - no user email involved. API key from GH secret.
+  agentmail:
+    command: npx
+    args: ["-y", "agentmail-mcp"]
+    env:
+      AGENTMAIL_API_KEY: "${AGENTMAIL_API_KEY}"
+
   github:
     command: npx
     args: ["-y", "@modelcontextprotocol/server-github"]
