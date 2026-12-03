@@ -12,7 +12,7 @@ onboarding:
 
 model:
   provider: free-router      # the local LiteLLM waterfall router (started by hermes.yml)
-  default: heavy-model      # alias served by the router; "fast-model" also available
+  default: fast-model       # main chat/Q&A default (owner 55266362+55268409; validated run 47177503825); heavy reserved for programming/complex
 
 providers:
   free-router:
