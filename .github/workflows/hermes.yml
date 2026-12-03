@@ -246,6 +246,13 @@ jobs:
                       f.write("1")
                   break
 
+              # Bot-initiated relay: the gateway catches SIGTERM and hangs in
+              # drain, so the bot must NOT kill it. It writes .relay_now
+              # (with .keep_alive) and this monitor force-stops the container.
+              if os.path.exists("outbox/.relay_now"):
+                  os.remove("outbox/.relay_now")
+                  break
+
               insp = subprocess.run(
                   ["docker", "inspect", "-f", "{{.State.Running}}", "hermes-live"],
                   capture_output=True, text=True)
