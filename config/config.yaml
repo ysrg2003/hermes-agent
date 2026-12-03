@@ -10,6 +10,7 @@ onboarding:
     busy_input_prompt: true
     tool_progress_prompt: true
 
+# كل الموديلات والمنصات والسلّم التصعيدي وخريطة المهام: docs/MODELS.md (المرجع الرسمي الوحيد)
 model:
   provider: free-router      # the local LiteLLM waterfall router (started by hermes.yml)
   default: fast-model       # main chat/Q&A default (owner 55266362+55268409; validated run 47177503825); heavy reserved for programming/complex
