@@ -44,6 +44,10 @@ tts:
 stt:
   provider: groq
 
+# Owner decision (Dec 3, 2026): full autonomy - no per-command approval taps.
+approvals:
+  mode: off
+
 gateway:
   platforms:
     telegram:
