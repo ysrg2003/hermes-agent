@@ -15,6 +15,7 @@ RUN apt-get update -qq \
       tesseract-ocr tesseract-ocr-ara \
       fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-liberation \
       ripgrep tree wget less bc rsync iproute2 dnsutils lsof file nano sudo \
+      xvfb x11vnc novnc websockify \
  && rm -rf /var/lib/apt/lists/*
 
 # --- Runtime installs (owner 54873885): the unprivileged hermes user may
@@ -83,6 +84,7 @@ RUN hermes plugins install hermes-memory-wiki \
 COPY config/ /opt/hermes-config/config/
 COPY AGENTS.md /opt/hermes-config/AGENTS.md
 COPY knowledge/ /opt/hermes-config/knowledge/
+COPY config/onboarding_browser.sh /opt/hermes-config/config/onboarding_browser.sh
 
 # --- Standard desktop layout (owner 54342350) ---
 # Upstream already ships its desktop-equivalent user: hermes with home

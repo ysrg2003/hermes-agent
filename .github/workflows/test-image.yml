@@ -31,6 +31,13 @@ jobs:
             for b in mcp-server-filesystem mcp-server-github agentmail-mcp; do command -v $b >/dev/null || ls /opt/data/.npm-global/bin | grep -q $b || { echo "MISSING MCP: $b"; exit 1; }; done
             echo MCP_GLOBAL_OK
           '
+      - name: Onboarding stack present (xvfb/x11vnc/novnc/websockify, owner 55548278)
+        run: |
+          docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc '
+            for b in Xvfb x11vnc websockify cloudflared; do command -v $b >/dev/null || { echo "MISSING: $b"; exit 1; }; done
+            test -f /usr/share/novnc/vnc.html && echo NOVNC_OK
+            bash -n /opt/hermes-config/config/onboarding_browser.sh && echo ONBOARDING_SCRIPT_OK
+          '
       - name: Buster extension present
         run: |
           docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc 'test -f /opt/buster/manifest.json && echo BUSTER_PRESENT'
