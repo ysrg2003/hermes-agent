@@ -97,7 +97,15 @@ Tested limits (do not relearn these the hard way):
   the blocked-domain table below). Hermes's own Gemini keys normally come
   via the onboarding Gmail sign-in (knowledge/bootstrap_sequence.md).
 
-## Known-blocked email-domain combos (owner 53301533)
+## Known-blocked email-domain combos (owner 53301533) → generalized into the matrix (owner 53410885)
+
+The table below is SEED DATA. The living reference is
+**knowledge/email_platform_matrix.md**: a full per-email-method
+compatibility matrix over all 84 platforms (gmail / addy / agentmail ×
+platform = works / fail:reason / untested). Check the MATRIX before every
+registration, update it the moment any attempt succeeds or fails, and
+NEVER retry a combo recorded as failed there. The running 84-platform
+sweep feeds it batch by batch.
 
 Platforms that reject a given email domain are wasted attempts. NEVER try
 a listed combo; skip instantly and either use a different email identity
