@@ -167,21 +167,24 @@ gateway:
         status_offline: "🔴 غير متصل"
 
 mcp_servers:
+  # Core MCPs call the image-baked global bins directly (Dockerfile.base,
+  # --prefix /usr/local) - never npx: `npx -y <pkg>` ignores global installs
+  # and re-populates the _npx cache that poisoned every restore (55523968).
   filesystem:
-    command: npx
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+    command: mcp-server-filesystem
+    args: ["/workspace"]
 
   # Hermes's own email inbox (agentmail.to): create inboxes, send/receive,
   # read OTP codes - no user email involved. API key from GH secret.
   agentmail:
-    command: npx
-    args: ["-y", "agentmail-mcp"]
+    command: agentmail-mcp
+    args: []
     env:
       AGENTMAIL_API_KEY: "${AGENTMAIL_API_KEY}"
 
   github:
-    command: npx
-    args: ["-y", "@modelcontextprotocol/server-github"]
+    command: mcp-server-github
+    args: []
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${MY_GITHUB_PAT}"
 

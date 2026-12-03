@@ -47,8 +47,9 @@ RUN python3 -c "from faster_whisper import WhisperModel; WhisperModel('small', d
 
 # --- Query tier + media MCPs: pre-pull the uvx/npx packages used by
 # config/optional_mcps.yaml so first activation is seconds, not minutes. ---
-RUN npm install -g -q repomix @playwright/mcp@latest \
+RUN npm install -g -q --prefix /usr/local repomix @playwright/mcp@latest \
     @modelcontextprotocol/server-filesystem @modelcontextprotocol/server-github agentmail-mcp \
+ && ls /usr/local/bin | grep -E 'mcp-server-filesystem|mcp-server-github|agentmail-mcp' \
  && (uvx --from git+https://github.com/oraios/serena serena-mcp-server --help >/dev/null 2>&1 || true) \
  && (uvx mcp-server-ipython --help >/dev/null 2>&1 || true)
 # Core MCPs resolve from the GLOBAL install, not npx's per-user _npx cache:
