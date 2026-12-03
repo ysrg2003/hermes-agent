@@ -163,6 +163,7 @@ jobs:
             --network host \
             --env-file "$(pwd)/.hermes-memory/.env" \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
+            -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
             -v "$(pwd)/.hermes-memory:/opt/data" \
             -v "$(pwd)/outbox:/opt/data/outbox" \
             -v "$(pwd):/workspace" \
@@ -173,10 +174,13 @@ jobs:
               mkdir -p /opt/data/cron /opt/data/memories /opt/data/skills && chmod -R a+rwX /opt/data
               # Launch the baked patchright chromium with a CDP endpoint so the
               # gateway browser toolset attaches (auto-launch misses patchright paths).
+              mkdir -p /workspace/.hermes-memory/session-logs
               CHROME_BIN=$(ls -d /root/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1)
               if [ -n "$CHROME_BIN" ]; then
                 nohup "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 about:blank >/tmp/chrome.log 2>&1 &
+                for i in $(seq 1 15); do curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
               fi
+              { echo "CHROME_BIN=$CHROME_BIN"; curl -s http://127.0.0.1:9222/json/version || echo "CDP NOT READY"; } > /workspace/.hermes-memory/session-logs/chrome-boot.log 2>&1
               # Baked into the GHCR base image; only run on the upstream fallback.
               python3 -c "import patchright" 2>/dev/null || { (pip3 install -q --break-system-packages patchright || pip3 install -q patchright) && patchright install chromium; } || true
               command -v tmux >/dev/null || { apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl; } || true
@@ -231,7 +235,7 @@ jobs:
           PYJOB
               # Give the gateway a moment to finish binding, then trigger
               # detached (cron run can block; the monitor loop must start).
-              ( sleep 20; docker exec hermes-live hermes cron run boot-task >/tmp/boot-cron-run.log 2>&1 || true ) &
+              ( sleep 20; docker exec hermes-live hermes cron run boot-task > /workspace/.hermes-memory/session-logs/boot-cron-run.log 2>&1 || true ) &
               tg_send "📨 مهمة التشغيل وصلت للـ gateway."
             fi
           else
