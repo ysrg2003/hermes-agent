@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 FREE_LLM_PORT = os.environ.get("FREE_LLM_PORT", "4001")
 CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+CF_ACCT_BY_KEY = {}  # env_key -> paired Cloudflare account id
 
 HEAVY_HINTS = ["pro", "405b", "235b", "550b", "480b", "120b", "70b", "72b",
                "large", "ultra", "command-a-plus", "kimi-k3"]
@@ -221,6 +222,7 @@ def discover_all():
                        if _suffix.isdigit() else "") or CF_ACCOUNT
             if not cf_acct:
                 continue
+            CF_ACCT_BY_KEY[env_key] = cf_acct
             _, data = fetch_json(
                 f"https://api.cloudflare.com/client/v4/accounts/{cf_acct}/ai/models/search",
                 {"Authorization": f"Bearer {val}"})
@@ -289,7 +291,7 @@ def discover_all():
                 f"      api_key: os.environ/{env_key}",
             ]
             if provider == "cloudflare-ai":
-                entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1")
+                entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
             lines.extend(entry)
             report.append(f"- **{sname}**: `{provider}/{model}` ({env_key})")
         # last-resort: Free-LLM router answers with any free model currently up
@@ -331,7 +333,7 @@ def discover_all():
             f"      api_key: os.environ/{env_key}",
         ]
         if provider == "cloudflare-ai":
-            entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1")
+            entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
         lines.extend(entry)
 
     lines.extend([
