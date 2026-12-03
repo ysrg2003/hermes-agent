@@ -38,7 +38,7 @@ CF_ACCT_BY_KEY = {}  # env_key -> paired Cloudflare account id
 HEAVY_HINTS = ["pro", "405b", "235b", "550b", "480b", "120b", "70b", "72b",
                "large", "ultra", "command-a-plus", "kimi-k3"]
 LIGHT_HINTS = ["flash-lite", "lite", "mini", "nano", "small", "1b", "3b", "4b",
-               "7b", "8b", "9b", "12b", "14b", "r7b", "micro", "guard", "aya-vision"]
+               "7b", "8b", "9b", "12b", "14b", "r7b", "micro", "guard"]
 
 
 def size_b(model_id):
@@ -46,14 +46,42 @@ def size_b(model_id):
     return float(m.group(1)) if m else None
 
 
+def _mk_hint(h):
+    # Boundary-safe hint matching (verifier 2026-12-03): bare substring
+    # matching misclassified - "mini" matched "gemini"/"minimaxai", "7b"
+    # matched "27b", "1b" would match "41b". Size-style hints (start with
+    # a digit) need a non-alphanumeric left edge so 27b/120b stay out of
+    # 7b/1b; word hints need letter boundaries so gemini stays out of mini
+    # and nemotron out of pro.
+    if h[0].isdigit():
+        return re.compile(r"(?<![0-9a-z])" + re.escape(h) + r"(?![0-9])")
+    return re.compile(r"(?<![a-z])" + re.escape(h) + r"(?![a-z])")
+
+
+HEAVY_RES = [_mk_hint(h) for h in HEAVY_HINTS]
+LIGHT_RES = [_mk_hint(h) for h in LIGHT_HINTS]
+
+
+# Official-docs tier overrides (2026-12-03; per-model sources cited in
+# knowledge/model_evals.md): real classes the name heuristics cannot see.
+TIER_OVERRIDES = {
+    # Cohere docs: Command A is "our most performant model to date" (flagship
+    # class, 256k ctx) - the id carries no size/hint so heuristics read fast.
+    "command-a-03-2025": "heavy",
+}
+
+
 def tier(model_id):
     m = model_id.lower()
-    if any(x in m for x in HEAVY_HINTS):
+    for key, t in TIER_OVERRIDES.items():
+        if key in m:
+            return t
+    if any(r.search(m) for r in HEAVY_RES):
         s = size_b(m)
         if s is not None and s < 20:
             return "light"
         return "heavy"
-    if any(x in m for x in LIGHT_HINTS):
+    if any(r.search(m) for r in LIGHT_RES):
         return "light"
     s = size_b(m)
     if s is not None:
@@ -62,6 +90,44 @@ def tier(model_id):
         if s >= 60:
             return "heavy"
     return "fast"
+
+
+# Owner's within-tier ordering (2026-12-03 22:26): strongest model first
+# through all its keys. Ranks grounded in the sourced classification
+# (knowledge/model_evals.md, per-model dated citations; published evidence
+# first, in-house confirmation only). Substring keys; first hit wins after
+# sorting by length so "gemini-2.5-flash-lite" never matches the
+# "gemini-2.5-flash" rank. This rule SUPERSEDES lightest-first-in-light
+# (51885371) - same rule now applies to every tier.
+MODEL_STRENGTH = [
+    # Gemini 4 / 3.1 Pro: strongest per ai.google.dev - not on our free keys
+    # today; ranked so they take the head the day they verify.
+    "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.1-pro",
+    # Google: "frontier-class performance rivaling larger models".
+    "gemini-3-flash-preview",
+    # Cohere: latest Command A MoE flagship; then "our most performant model".
+    "command-a-plus", "command-a-03",
+    # Flagship heavies (provider docs).
+    "mistral-large", "nemotron-3-ultra-550b", "gpt-oss-120b",
+    "nemotron-3.5-super-vl", "llama-3.3-70b",
+    # Strong mids.
+    "gemini-2.5-flash", "c4ai-aya-expanse", "c4ai-aya-vision", "qwen3.8-27b",
+    "gpt-oss-20b", "glm-4.7-flash", "minimax-m3.1-flash",
+    # Budget class.
+    "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-26b",
+    "command-r7b", "tiny-aya",
+]
+_STRENGTH_KEYS = sorted(MODEL_STRENGTH, key=len, reverse=True)
+_STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
+
+
+def strength_rank(model_id):
+    m = model_id.lower()
+    for k in _STRENGTH_KEYS:
+        if k in m:
+            return (0, _STRENGTH_RANK[k])
+    s = size_b(m)
+    return (1, -(s or 0.0), m)
 
 
 def light_key(cand):
@@ -279,8 +345,8 @@ def discover_all():
                 cached = json.load(cf)
         except Exception:
             cached = None
+    valid = []
     if cached and time.time() - cached.get("ts", 0) < 20 * 3600:
-        valid = []
         for provider, model, env_key in cached.get("valid", []):
             val = os.environ.get(env_key)
             if val:
@@ -288,7 +354,10 @@ def discover_all():
         age_min = int((time.time() - cached.get("ts", 0)) / 60)
         print(f"model cache hit: reusing {len(valid)} verified models "
               f"({age_min} min old), skipping live pings")
-    if not cached or not valid:
+    # verifier 2026-12-03: this was `if not cached or not valid` with `valid`
+    # defined only inside the cache branch - a STALE cache raised NameError,
+    # swallowed by `|| true` in hermes.yml, and the router never rebuilt.
+    if not valid:
         with ThreadPoolExecutor(max_workers=15) as ex:
             valid = [r for r in ex.map(ping_model, candidates) if r is not None]
         os.makedirs("knowledge", exist_ok=True)
@@ -296,12 +365,24 @@ def discover_all():
             json.dump({"ts": time.time(),
                        "valid": [[p, m, k] for p, m, k, _ in valid]}, cf)
 
-    # De-duplicate (provider, model): first verified key wins, but keep other
-    # keys of the same provider as immediate cross-key fallback steps.
-    chains = {"light": [], "fast": [], "heavy": []}
+    # De-duplicate + owner ordering rule (2026-12-03 22:26, his words):
+    # WITHIN A TIER, ORDER BY MODEL STRENGTH ACROSS KEYS - the strongest
+    # model is used through ALL of its keys one after another (each key has
+    # its own quota), then the next-strongest through all its keys, down to
+    # the weakest. Same model on N keys = N adjacent chain steps.
+    # Strength ranks: the sourced classification (knowledge/model_evals.md,
+    # published evidence first). Unlisted models rank by size (desc).
+    by_pair = {}
     for c in valid:
-        chains[tier(c[1])].append(c)
-    chains["light"].sort(key=light_key)
+        by_pair.setdefault((c[0], c[1]), []).append(c)
+    tier_groups = {"light": [], "fast": [], "heavy": []}
+    for (provider, model), group in by_pair.items():
+        tier_groups[tier(model)].append(group)
+    chains = {}
+    for t, groups in tier_groups.items():
+        groups.sort(key=lambda g: strength_rank(g[0][1]))
+        chains[t] = [c for g in groups for c in g]
+    ordered = [c for g in by_pair.values() for c in g]
 
     lines = ["model_list:"]
     # Canonical ordering (owner 55270380): every division links into ONE
@@ -324,10 +405,12 @@ def discover_all():
               "the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).",
               ""]
     steps = {}
+    step_of = {}
     for t in ["light", "fast", "heavy"]:
         names = []
         for idx, (provider, model, env_key, _) in enumerate(chains[t], 1):
             sname = f"{t}-{idx}"
+            step_of[(provider, model, env_key)] = sname
             names.append(sname)
             entry = [
                 f"  - model_name: {sname}",
@@ -399,10 +482,21 @@ def discover_all():
     # engages for deployments that exist in model_list, so publish each
     # alias as a real deployment (the first verified model of its chain);
     # the fallback map then walks the numbered chain on failure.
+    # Build/content alias (owner via main 2026-12-03 22:15): Gemini BY NAME.
+    # Under pure size rules no Gemini tiers heavy (every free Gemini chat
+    # model is flash-class), but the owner's direction is that building and
+    # content run on Gemini quality - so the build chain is headed by the
+    # first live-verified Gemini (seed priority order), walks the rest of
+    # today's verified Geminis, then the heavy chain, then the ladder.
+    gemini_valid = [c for c in ordered if c[0] == "gemini"]
+    gemini_step_names = [step_of[c[:3]] for c in gemini_valid if c[:3] in step_of]
+    build_chain = gemini_step_names + steps["heavy"] + steps["fast"] + steps["light"]
     alias_src = {
         "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
         "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
         "heavy-model": (chains["heavy"] or chains["fast"] or chains["light"]),
+        "build-model": (gemini_valid or chains["heavy"] or chains["fast"]
+                        or chains["light"]),
         "vision-model": (vision_chains["fast"] or vision_chains["light"]
                          or vision_chains["heavy"] or chains["fast"]
                          or chains["light"] or chains["heavy"]),
@@ -428,6 +522,7 @@ def discover_all():
         f"    - {{\"light-model\": {json.dumps(light_model_chain)}}}",
         f"    - {{\"fast-model\": {json.dumps(fast_model_chain)}}}",
         f"    - {{\"heavy-model\": {json.dumps(heavy_model_chain)}}}",
+        f"    - {{\"build-model\": {json.dumps(build_chain)}}}",
         f"    - {{\"vision-model\": {json.dumps(vision_names)}}}",
         "  num_retries: 1",
         "  allowed_fails: 1",
