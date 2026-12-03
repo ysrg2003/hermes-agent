@@ -1,0 +1,14 @@
+{
+  "test-notebook": {
+    "notebook": "notebooks/300623fe-4069-495b-bce1-950d2a588b07",
+    "created_at": "2026-12-03T19:01:11Z",
+    "last_sync": "2026-12-03T19:05:15Z",
+    "path": "/tmp/projects/test-notebook"
+  },
+  "_main": {
+    "notebook": "notebooks/01c7fc92-0a62-4506-b0a1-1601b0d89968",
+    "created_at": "2026-12-03T19:08:17Z",
+    "last_sync": "2026-12-03T19:26:36Z",
+    "path": null
+  }
+}
