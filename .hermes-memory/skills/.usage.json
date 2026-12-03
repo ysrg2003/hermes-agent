@@ -38,14 +38,14 @@
     "first_seen_at": null,
     "last_patched_at": null,
     "last_reused_patch_generation": 0,
-    "last_used_at": "2026-12-03T21:02:53.519447+00:00",
-    "last_viewed_at": "2026-12-03T21:02:53.518537+00:00",
+    "last_used_at": "2026-12-03T22:51:40.486182+00:00",
+    "last_viewed_at": "2026-12-03T22:51:40.483988+00:00",
     "patch_count": 0,
     "patch_generation": 0,
     "pinned": false,
     "state": "active",
-    "use_count": 1,
-    "view_count": 1
+    "use_count": 2,
+    "view_count": 2
   },
   "hermes-agent": {
     "archived_at": null,
