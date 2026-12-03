@@ -211,11 +211,14 @@ jobs:
           # 4. Periodic safe-save loop every 15 minutes
           (
             while true; do
-              sleep 900
+              sleep 300
               flock -n /tmp/git_sync.lock -c '
                 python3 config/sanitize.py || true
                 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
-                git add .hermes-memory/memories .hermes-memory/skills .hermes-memory/state.db .hermes-memory/config.yaml config/config.yaml custom_skills/ knowledge/ 2>/dev/null || true
+                # Owner 53156276: nothing Hermes builds in a run may be lost -
+                # commit the whole tree (sanitize.py already redacted secrets,
+                # .gitignore excludes env/auth/logs/sessions/outbox).
+                git add -A 2>/dev/null || true
                 if ! git diff --staged --quiet; then
                   git config user.name "Hermes Agent"
                   git config user.email "hermes-bot@users.noreply.github.com"
@@ -290,7 +293,8 @@ jobs:
             rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
             git config user.name "Hermes Agent"
             git config user.email "hermes-bot@users.noreply.github.com"
-            git add .hermes-memory config/config.yaml custom_skills/ knowledge/
+            python3 config/sanitize.py || true
+            git add -A
             if ! git diff --staged --quiet; then
               git commit -m "brain(hermes): save and archive memory and skills"
               git pull --rebase -X ours
