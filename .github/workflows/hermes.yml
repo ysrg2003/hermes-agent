@@ -162,23 +162,23 @@ jobs:
             --user hermes \
             --network host \
             --env-file "$(pwd)/.hermes-memory/.env" \
-            -e HOME=/home/hermes \
+            -e HOME=/opt/data \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
             -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
-            -v "$(pwd)/.hermes-memory:/home/hermes/.hermes" \
-            -v "$(pwd)/outbox:/home/hermes/.hermes/outbox" \
-            -v "$(pwd):/home/hermes/workspace" \
-            -w /home/hermes/workspace \
+            -v "$(pwd)/.hermes-memory:/opt/data" \
+            -v "$(pwd)/outbox:/opt/data/outbox" \
+            -v "$(pwd):/opt/data/workspace" \
+            -w /opt/data/workspace \
             --entrypoint /bin/bash \
             "$IMG" \
             -lc '
               # Owner 54342350: standard desktop layout - hermes user, HOME,
-              # workspace and ~/.hermes exactly like a PC install. /opt/data is
-              # a symlink to ~/.hermes (baked in the image) for older docs.
+              # workspace and ~/.hermes exactly like a PC install. /opt/data IS the
+              # upstream-standard home of the baked hermes user.
               mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
               # Owner 54330172: the agent itself commits+pushes from inside the
               # container (uid 1001 matches the runner, so mounts are writable).
-              git config --global --add safe.directory /home/hermes/workspace
+              git config --global --add safe.directory /opt/data/workspace
               git config --global user.name "Hermes Agent"
               git config --global user.email "hermes-bot@users.noreply.github.com"
               git config --global pull.rebase true
@@ -195,7 +195,7 @@ jobs:
               # 54320162) - zero runtime installs. On the upstream fallback
               # image, extra tools are simply unavailable (degraded, not fatal).
               if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-                hermes chat -q "نفّذ المهام الصباحية في /home/hermes/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /home/hermes/.hermes/outbox/.stop_signal"
+                hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal"
               else
                 hermes gateway run
               fi
