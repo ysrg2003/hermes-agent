@@ -1,0 +1,1 @@
+User requested heartbeat and task resume after 10+ minutes of no progress. Sent immediate acknowledgment and checking for ready result files.
