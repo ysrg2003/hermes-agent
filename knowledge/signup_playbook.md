@@ -65,10 +65,11 @@ detached, /browser connect) -> patchright python script -> plain requests
 
 ## Identity rules per platform (owner 53303878)
 
-- **Gemini / Google AI Studio is Gmail-only:** registrations and API keys
-  go through a Google account, NEVER via addy.io aliases. Hermes gets its
-  Gemini keys through the onboarding Gmail sign-in (see
-  knowledge/bootstrap_sequence.md), not through any addy.io address.
+- **Gemini / Google AI Studio - identity order (soft rule, owner 53315208):**
+  try other identities first (addy.io included); Gmail is the known-good
+  fallback. Only mark a combo blocked after a REAL refusal (record it in
+  the blocked-domain table below). Hermes's own Gemini keys normally come
+  via the onboarding Gmail sign-in (knowledge/bootstrap_sequence.md).
 
 ## Known-blocked email-domain combos (owner 53301533)
 
