@@ -23,7 +23,7 @@ Subcommands:
       Ensure the MAIN notebook (owner 55351909): the Telegram interface's own
       notebook for casual Q&A / general chat (no project is created for
       those), which also holds PROJECTS.md - the live map of every project
-      (name, folder, notebook, last_sync). Rebuilds + uploads the map.
+      (name, folder, notebook, repo, last_sync). Rebuilds + uploads the map.
 
 Env: NOTEBOOKLM_CLIENT_ID/SECRET/REFRESH_TOKEN/PROJECT_ID (GitHub Secrets in
 CI, .hermes-memory/.env locally). If the bridge errors, callers must report
@@ -180,8 +180,9 @@ def cmd_main():
     for name, e in sorted(reg.items()):
         if name == MAIN_KEY:
             continue
+        repo = e.get('repo') or '(لا ريبو بعد)'
         lines.append(f"- **{name}**: folder `{e.get('path')}` - "
-                     f"notebook `{e['notebook']}` - "
+                     f"notebook `{e['notebook']}` - repo {repo} - "
                      f"last_sync {e.get('last_sync')} - "
                      f"status {e.get('status', 'open')}")
     if len(reg) <= 1:
