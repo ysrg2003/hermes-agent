@@ -141,7 +141,11 @@ jobs:
           # 3. Hermes gateway in its official Docker image.
           #    Data dir inside the image is /opt/data (NOT /root/.hermes).
           #    Pre-pull so the monitor never sees a missing container as dead.
-          docker pull nousresearch/hermes-agent:latest
+          # Prebuilt base image (weekly GHCR build bakes OS tools,
+          # patchright+chromium, cloudflared). Fall back to upstream.
+          echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
+          IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+          docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
           docker run --rm --name hermes-live \
             --user root \
             --network host \
@@ -154,9 +158,10 @@ jobs:
             nousresearch/hermes-agent:latest \
             -lc '
               mkdir -p /opt/data/cron /opt/data/memories /opt/data/skills && chmod -R a+rwX /opt/data
-              pip install -q patchright >/dev/null 2>&1 && patchright install chromium >/dev/null 2>&1 || true
-              apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl >/dev/null 2>&1 || true
-              curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared || true
+              # Baked into the GHCR base image; only run on the upstream fallback.
+              python3 -c "import patchright" 2>/dev/null || { pip install -q patchright && patchright install chromium; } || true
+              command -v tmux >/dev/null || { apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl; } || true
+              command -v cloudflared >/dev/null || { curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared; } || true
               hermes plugins install hermes-memory-wiki >/dev/null 2>&1 || true
               if [ -f "/workspace/config/plugins.txt" ]; then
                 while IFS= read -r plugin || [ -n "$plugin" ]; do

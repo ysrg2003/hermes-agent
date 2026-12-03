@@ -1,0 +1,13 @@
+# Prebuilt runtime base for live Hermes sessions. Bakes every slow
+# per-boot install (OS tools, patchright + chromium, cloudflared) into
+# the image so session runs boot in seconds. Rebuilt weekly and pushed
+# to GHCR by .github/workflows/build-base-image.yml.
+FROM nousresearch/hermes-agent:latest
+USER root
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends tmux ffmpeg jq pandoc curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install -q patchright \
+ && patchright install chromium \
+ && curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
+ && chmod +x /usr/local/bin/cloudflared

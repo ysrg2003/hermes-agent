@@ -28,7 +28,7 @@ Verified endpoints (Dec 2026):
   SambaNova    https://api.sambanova.ai/v1
   Cloudflare   https://api.cloudflare.com/client/v4/accounts/<acct>/ai
 """
-import os, json, re, urllib.request
+import os, json, re, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 FREE_LLM_PORT = os.environ.get("FREE_LLM_PORT", "4001")
@@ -223,8 +223,40 @@ def discover_all():
                 for m in seeded("cloudflare-ai", listed):
                     candidates.append(("cloudflare-ai", m, env_key, val))
 
-    with ThreadPoolExecutor(max_workers=15) as ex:
-        valid = [r for r in ex.map(ping_model, candidates) if r is not None]
+    # Boot speed: reuse the last live-verified list when it is fresh
+    # (<20h). Pinging every candidate costs ~2 minutes on every boot; a
+    # cached list boots instantly and LiteLLM fallbacks + 45s timeouts
+    # route around the few entries that died since. The daily scheduled
+    # run (GITHUB_EVENT_NAME=schedule) always does a full re-verify, and
+    # FORCE_MODEL_VERIFY=1 forces one manually. Key VALUES are never
+    # cached - only (provider, model, env var name); values are resolved
+    # from the environment at boot.
+    cache_path = os.path.join("knowledge", "model_cache.json")
+    force_verify = (os.environ.get("FORCE_MODEL_VERIFY") == "1"
+                    or os.environ.get("GITHUB_EVENT_NAME") == "schedule")
+    cached = None
+    if not force_verify and os.path.exists(cache_path):
+        try:
+            with open(cache_path) as cf:
+                cached = json.load(cf)
+        except Exception:
+            cached = None
+    if cached and time.time() - cached.get("ts", 0) < 20 * 3600:
+        valid = []
+        for provider, model, env_key in cached.get("valid", []):
+            val = os.environ.get(env_key)
+            if val:
+                valid.append((provider, model, env_key, val))
+        age_min = int((time.time() - cached.get("ts", 0)) / 60)
+        print(f"model cache hit: reusing {len(valid)} verified models "
+              f"({age_min} min old), skipping live pings")
+    if not cached or not valid:
+        with ThreadPoolExecutor(max_workers=15) as ex:
+            valid = [r for r in ex.map(ping_model, candidates) if r is not None]
+        os.makedirs("knowledge", exist_ok=True)
+        with open(cache_path, "w") as cf:
+            json.dump({"ts": time.time(),
+                       "valid": [[p, m, k] for p, m, k, _ in valid]}, cf)
 
     # De-duplicate (provider, model): first verified key wins, but keep other
     # keys of the same provider as immediate cross-key fallback steps.
