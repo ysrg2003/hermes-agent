@@ -214,28 +214,14 @@ jobs:
             # so tg_send CANNOT deliver a task to the gateway. Inject it as a
             # one-shot cron job and trigger it inside the running gateway.
             if [ -n "${INITIAL_PROMPT:-}" ]; then
-              mkdir -p .hermes-memory/cron
-          INITIAL_PROMPT="${INITIAL_PROMPT}" python3 - <<'PYJOB'
-          import json, os
-          prompt = os.environ["INITIAL_PROMPT"]
-          path = ".hermes-memory/cron/jobs.json"
-          jobs = []
-          if os.path.exists(path):
-              try:
-                  jobs = json.load(open(path))
-                  if isinstance(jobs, dict):
-                      jobs = jobs.get("jobs", [])
-              except Exception:
-                  jobs = []
-          jobs = [j for j in jobs if j.get("id") != "boot-task-01"]
-          jobs.append({"id": "boot-task-01", "name": "boot-task",
-                       "prompt": prompt, "schedule": "0 0 1 1 *",
-                       "deliver": "origin"})
-          json.dump(jobs, open(path, "w"), ensure_ascii=False, indent=2)
-          PYJOB
-              # Give the gateway a moment to finish binding, then trigger
-              # detached (cron run can block; the monitor loop must start).
-              ( sleep 20; docker exec hermes-live hermes cron run boot-task > /workspace/.hermes-memory/session-logs/boot-cron-run.log 2>&1 || true ) &
+              # Runs 8-9 lesson: hand-written jobs.json misses BOTH the real
+              # store path and the record schema (schedule is an object with
+              # kind). Create the job through the official CLI inside the
+              # gateway container instead: `hermes cron create <ISO> <prompt>`
+              # (one-shot ISO timestamp, subcommands/cron.py) - the gateway's
+              # in-process ticker fires it when due. Source-verified.
+              BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
+              ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > /workspace/.hermes-memory/session-logs/boot-cron-create.log 2>&1 || true ) &
               tg_send "📨 مهمة التشغيل وصلت للـ gateway."
             fi
           else
