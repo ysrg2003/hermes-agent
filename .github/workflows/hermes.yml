@@ -200,6 +200,13 @@ jobs:
             [ "$provider" = "gemini" ] && provider="google"
             npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
           done
+          # Sealed extra platforms (verifier 2026-12-03): the net claimed 8
+          # extra providers but only 4 were wired. Feed every sealed key in.
+          for var in ROUTEWAY_API_KEY RUNCRATE_API_KEY HANZO_API_KEY PLUGSKY_API_KEY CHEAPLLM_API_KEY MEGANOVA_API_KEY GONKA_API_KEY LLMKIWI_API_KEY; do
+            [ -n "${!var}" ] || continue
+            provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
+            npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+          done
 
           # 2. Capability-First Waterfall router (LiteLLM, port 4000)
           python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true

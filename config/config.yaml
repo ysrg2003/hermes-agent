@@ -46,7 +46,7 @@ fallback_providers:
 # Parallel sub-agents (owner 55288708): big work fans out to parallel
 # children instead of one agent doing everything sequentially.
 delegation:
-  model: heavy-model              # ALL building/content children run the heavy Gemini chain (owner via parent 2026-12-03 22:15): he pays for Gemini keys and wants their quality on pages/content; fast stays the chat default
+  model: build-model              # ALL building/content children run the build chain (owner via parent 2026-12-03 22:15): Gemini BY NAME first (the heavy tier holds no Gemini under pure size rules - verifier catch), then heavy, then the ladder; fast stays the chat default
   gateway_mode: background        # children run in background; the chat stays live
   independent_completions: true   # each child reports as it finishes (live updates)
   max_concurrent_children: 5      # free-tier rate limits; upstream default 10 is too hot

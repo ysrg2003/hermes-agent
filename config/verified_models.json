@@ -1,16 +1,16 @@
 {
- "note": "(provider, model) pairs verified by live generation calls 2026-12-03; build_router.py re-verifies at runtime and treats this as seed priority order",
+ "note": "(provider, model) pairs verified by live generation calls; build_router.py re-verifies at runtime and treats this as seed priority order. Gemini priority re-seeded 2026-12-03 from ai.google.dev/gemini-api/docs/models (2.5-flash deprecated -> auto-routes to 3.5-flash-lite; 3-flash-preview is frontier-class); cohere order from docs.cohere.com/v2/docs/models",
  "verified": {
   "gemini": [
-   "gemini-2.5-flash",
-   "gemini-2.5-flash-lite",
-   "gemini-3-flash-preview"
+   "gemini-3-flash-preview",
+   "gemini-3.5-flash-lite",
+   "gemini-2.5-flash-lite"
   ],
   "cohere": [
-   "c4ai-aya-expanse-32b",
-   "c4ai-aya-vision-32b",
+   "command-a-plus-05-2026",
    "command-a-03-2025",
-   "command-a-plus-05-2026"
+   "c4ai-aya-expanse-32b",
+   "c4ai-aya-vision-32b"
   ],
   "nvidia": [
    "mistralai/mistral-large-4-1t-a52b",
