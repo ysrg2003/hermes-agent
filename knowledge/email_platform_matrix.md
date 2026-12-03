@@ -19,7 +19,7 @@
 | AMD Token Lab (amd-token-lab) | untested | untested | untested |  |
 | AxForge (axforge) | untested | untested | untested |  |
 | Baichuan AI (baichuan) | untested | untested | untested |  |
-| Baseten (baseten) | untested | untested | untested |  |
+| Baseten (baseten) | works (مفتاح team كامل، GET /models=200 + chat=200 موثّقان من الرنر 2026-12-03 14:34) | untested | untested |  |
 | BazaarLink (bazaarlink) | untested | untested | untested |  |
 | BentoML (bentoml) | n/a | n/a | n/a | أداة محلية — خارج المسح السحابي |
 | Bytez (bytez) | untested | untested | untested |  |
