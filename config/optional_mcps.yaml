@@ -30,3 +30,11 @@ optional_mcp_servers:
     command: uvx
     args: ["--from", "git+https://github.com/ysrg2003/mlt-video-mcp", "mlt-video-mcp"]
     # MLT (Shotcut/Kdenlive engine) video editing, ffmpeg fallback renderer.
+
+  # --- Browser automation (owner request 51919432) ---
+  playwright:
+    command: npx
+    args: ["-y", "@playwright/mcp@latest", "--headless", "--isolated"]
+    # Official Playwright MCP (npm @playwright/mcp, bin playwright-mcp,
+    # verified v0.0.86 Dec 2026). Full browser control: navigate, click,
+    # fill forms, screenshots. --isolated = no profile reuse between runs.
