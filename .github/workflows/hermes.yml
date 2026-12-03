@@ -11,6 +11,7 @@ on:
     types: [wake_hermes]
   schedule:
     - cron: '0 6 * * *'   # 06:00 UTC = 08:00 Cairo — morning briefing
+    - cron: '37 */6 * * *'  # owner 54819101: backup restart every 6h if the self-chain ever misses (bot must never stay dark)
 
 concurrency:
   group: hermes-live-session
@@ -101,6 +102,24 @@ jobs:
         run: |
           set -a && source .hermes-memory/.env && set +a
           TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
+          # Morning briefing (06:00 UTC cron) runs one-shot chat; every other
+          # event (dispatch, wake_hermes chain, 6-hourly backup cron) runs the
+          # gateway session. A queued 06:00 fire that starts outside the window
+          # runs the gateway instead.
+          BRIEFING_MODE=0
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$(date -u +%H%M)" -ge 600 ] && [ "$(date -u +%H%M)" -lt 615 ]; then BRIEFING_MODE=1; fi
+          # Cold-start restore (owner 54819101 "disk+RAM" model): remount the
+          # private vault state (state.db, cron jobs, gateway state, memories,
+          # session logs) BEFORE boot so the session RESUMES instead of
+          # restarting empty. Vault has no .env/auth* (never synced), so the
+          # freshly prepared secrets stay intact.
+          if [ -n "${HERMES_VAULT_PAT:-}" ]; then
+            rm -rf /tmp/hermes-vault-restore
+            git clone -q --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore 2>/dev/null \
+              && rsync -a /tmp/hermes-vault-restore/.hermes-memory/ .hermes-memory/ \
+              && echo "vault restore: state remounted" \
+              || echo "vault restore: no prior state (first boot)"
+          fi
           # CHAT_ID may hold several comma-separated Telegram chat ids; every
           # announcement must loop over them (a raw comma string is rejected).
           tg_send() {
@@ -164,7 +183,7 @@ jobs:
             --network host \
             --env-file "$(pwd)/.hermes-memory/.env" \
             -e HOME=/opt/data \
-            -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
+            -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME -e BRIEFING_MODE \
             -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
             -v "$(pwd)/.hermes-memory:/opt/data" \
             -v "$(pwd)/outbox:/opt/data/outbox" \
@@ -201,7 +220,7 @@ jobs:
               # session-logs (allowlisted, pushed by the flush) so a failed boot
               # always leaves its reason behind.
               GWLOG="$HOME/workspace/.hermes-memory/session-logs/gateway-console.log"
-              if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+              if [ "$BRIEFING_MODE" = "1" ]; then
                 hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
               else
                 hermes gateway run 2>&1 | tee "$GWLOG"
@@ -328,8 +347,12 @@ jobs:
           kill $BACKUP_PID $LITELLM_PID $FREE_ROUTER_PID $DOCKER_WRAPPER_PID >/dev/null 2>&1 || true
 
           # 6. Final archive, sanitize and save
+          # Owner 54819101: chain EVERY session end (340-min cap, relay
+          # request, container death) unless the user sent /stop or this was
+          # the one-shot morning briefing. The 6-hourly cron is the backup if
+          # a chain dispatch is ever missed.
           NEED_RELAY=0
-          if [ -f "outbox/.keep_alive" ] && [ ! -f "/tmp/user_stopped" ] && [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+          if [ ! -f "/tmp/user_stopped" ] && [ "$BRIEFING_MODE" != "1" ]; then
             NEED_RELAY=1
           fi
 
