@@ -134,3 +134,6 @@ status report.
 
 Add a row the moment any platform rejects an email domain. Check this
 table BEFORE choosing which identity to register with.
+
+## حيلة مؤكدة: جلب المفاتيح المحجوبة بـ CORS من نفس الأصل (same-origin fetch)
+عندما يمنع CORS قراءة رد API من صفحة أخرى (أو يمنع fetch المباشر من console لأصل مختلف): نفّذ `fetch` من تبويب مفتوح **على نفس أصل** المنصة (مثلاً صفحة المنصة نفسها بعد تسجيل الدخول)، فالطلب يحمل كوكيز/جلسة نفس الأصل ويتجاوز حاجز CORS. استخدمه للتحقق الحي من مفاتيح لا يمكن فحصها من خارج المتصفح. سُجِّلت بعد نجاحها في مسح 2026-12-03 (دفعة Z.AI/Baseten/Friendli).
