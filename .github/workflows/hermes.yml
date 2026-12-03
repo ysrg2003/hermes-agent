@@ -343,7 +343,7 @@ jobs:
                   # non-secret memory subpaths. Runtime state (state.db, caches,
                   # locks, session stores) is gitignored and never staged.
                   git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox" 2>&1
-                  git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml 2>&1 || true
+                  git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml .hermes-memory/notebooks.json 2>&1 || true
                   if ! git diff --staged --quiet; then
                     git config user.name "Hermes Agent"
                     git config user.email "hermes-bot@users.noreply.github.com"
@@ -440,7 +440,7 @@ jobs:
             git config user.email "hermes-bot@users.noreply.github.com"
             python3 config/sanitize.py || true
             git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox"
-            git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml || true
+            git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml .hermes-memory/notebooks.json || true
             if ! git diff --staged --quiet; then
               git commit -m "brain(hermes): save and archive memory and skills"
               git pull --rebase --autostash -X ours
@@ -484,7 +484,7 @@ jobs:
             git config user.name "Hermes Agent"
             git config user.email "hermes-bot@users.noreply.github.com"
             git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox"
-            git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml || true
+            git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml .hermes-memory/notebooks.json || true
             if ! git diff --staged --quiet; then
               git commit -m "brain(hermes): shutdown flush - final save"
               { git fetch --update-shallow origin main || git fetch --unshallow origin main; } && git rebase --autostash -X ours origin/main
