@@ -109,11 +109,32 @@ jobs:
           done
 
           # 2. Capability-First Waterfall router (LiteLLM, port 4000)
-          python3 config/build_router.py || true
+          python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
           pip install -q 'litellm[proxy]'
           litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 >/tmp/litellm.log 2>&1 &
           LITELLM_PID=$!
-          sleep 4
+          # Readiness gate: the gateway is useless without a live router, so
+          # prove it before booting and dump diagnostics when it fails.
+          ROUTER_OK=0
+          for i in $(seq 1 45); do
+            if curl -sf http://127.0.0.1:4000/health/liveliness >/dev/null 2>&1; then
+              ROUTER_OK=1; break
+            fi
+            sleep 2
+          done
+          if [ "$ROUTER_OK" != "1" ]; then
+            echo "=== LITELLM NOT LISTENING ON 4000 - DUMPING DIAGNOSTICS ==="
+            echo "--- litellm.log ---"; cat /tmp/litellm.log || true
+            echo "--- router-build.log ---"; cat /tmp/router-build.log || true
+            echo "--- dynamic_router.yaml ---"; cat /tmp/dynamic_router.yaml || true
+            echo "--- free-llm.log ---"; cat /tmp/free-llm.log || true
+            echo "=== END DIAGNOSTICS ==="
+          fi
+          # Smoke-test a real model round-trip through the router.
+          echo "=== ROUTER SMOKE TEST ==="
+          curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions             -H "Content-Type: application/json"             -d '{"model":"fast-model","messages":[{"role":"user","content":"say ok"}],"max_tokens":8}'             | head -c 2000 || true
+          echo
+          echo "=== END SMOKE TEST ==="
 
           # 3. Hermes gateway in its official Docker image.
           #    Data dir inside the image is /opt/data (NOT /root/.hermes).

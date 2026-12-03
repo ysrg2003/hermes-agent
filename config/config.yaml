@@ -54,12 +54,6 @@ mcp_servers:
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${MY_GITHUB_PAT}"
 
-  agentmail:
-    command: npx
-    args: ["-y", "agentmail-mcp"]
-    env:
-      AGENTMAIL_API_KEY: "${AGENTMAIL_API_KEY}"
-
   notebooklm:
     command: npx
     args: ["-y", "notebooklm-mcp@latest"]
