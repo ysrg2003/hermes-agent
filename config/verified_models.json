@@ -24,6 +24,11 @@
    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
    "@cf/openai/gpt-oss-120b",
    "@cf/zai-org/glm-4.7-flash"
+  ],
+  "groq": [
+   "openai/gpt-oss-120b",
+   "openai/gpt-oss-20b",
+   "qwen/qwen3.8-27b"
   ]
  }
 }
