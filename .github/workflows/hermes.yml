@@ -159,49 +159,43 @@ jobs:
           IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
           docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
           docker run --rm --name hermes-live \
-            --user root \
+            --user hermes \
             --network host \
             --env-file "$(pwd)/.hermes-memory/.env" \
+            -e HOME=/home/hermes \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
             -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
-            -v "$(pwd)/.hermes-memory:/opt/data" \
-            -v "$(pwd)/outbox:/opt/data/outbox" \
-            -v "$(pwd):/workspace" \
-            -w /workspace \
+            -v "$(pwd)/.hermes-memory:/home/hermes/.hermes" \
+            -v "$(pwd)/outbox:/home/hermes/.hermes/outbox" \
+            -v "$(pwd):/home/hermes/workspace" \
+            -w /home/hermes/workspace \
             --entrypoint /bin/bash \
             "$IMG" \
             -lc '
-              mkdir -p /opt/data/cron /opt/data/memories /opt/data/skills && chmod -R a+rwX /opt/data
+              # Owner 54342350: standard desktop layout - hermes user, HOME,
+              # workspace and ~/.hermes exactly like a PC install. /opt/data is
+              # a symlink to ~/.hermes (baked in the image) for older docs.
+              mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
               # Owner 54330172: the agent itself commits+pushes from inside the
-              # container. Mounted repo is owned by the runner user, so root in
-              # the container hits "dubious ownership" and identity is unset -
-              # both silently killed agent-side git in every run so far.
-              git config --global --add safe.directory /workspace
+              # container (uid 1001 matches the runner, so mounts are writable).
+              git config --global --add safe.directory /home/hermes/workspace
               git config --global user.name "Hermes Agent"
               git config --global user.email "hermes-bot@users.noreply.github.com"
               git config --global pull.rebase true
               # Launch the baked patchright chromium with a CDP endpoint so the
               # gateway browser toolset attaches (auto-launch misses patchright paths).
-              mkdir -p /workspace/.hermes-memory/session-logs
-              CHROME_BIN=$(ls -d /root/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1)
+              mkdir -p "$HOME/workspace/.hermes-memory/session-logs"
+              CHROME_BIN=$(ls -d /ms-playwright/chromium-*/chrome-linux/chrome "$HOME/.cache/ms-playwright"/chromium-*/chrome-linux/chrome /root/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -1)
               if [ -n "$CHROME_BIN" ]; then
                 nohup "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 about:blank >/tmp/chrome.log 2>&1 &
                 for i in $(seq 1 15); do curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
               fi
-              { echo "CHROME_BIN=$CHROME_BIN"; curl -s http://127.0.0.1:9222/json/version || echo "CDP NOT READY"; } > /workspace/.hermes-memory/session-logs/chrome-boot.log 2>&1
-              # Baked into the GHCR base image; only run on the upstream fallback.
-              python3 -c "import patchright" 2>/dev/null || { (pip3 install -q --break-system-packages patchright || pip3 install -q patchright) && patchright install chromium; } || true
-              command -v tmux >/dev/null || { apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl; } || true
-              command -v cloudflared >/dev/null || { curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared; } || true
-              hermes plugins install hermes-memory-wiki >/dev/null 2>&1 || true
-              if [ -f "/workspace/config/plugins.txt" ]; then
-                while IFS= read -r plugin || [ -n "$plugin" ]; do
-                  [[ -z "$plugin" || "$plugin" =~ ^# || "$plugin" == "hermes-memory-wiki" ]] && continue
-                  hermes skills install "$plugin" >/dev/null 2>&1 || true
-                done < /workspace/config/plugins.txt
-              fi
+              { echo "CHROME_BIN=$CHROME_BIN"; curl -s http://127.0.0.1:9222/json/version || echo "CDP NOT READY"; } > "$HOME/workspace/.hermes-memory/session-logs/chrome-boot.log" 2>&1
+              # All tools/plugins/config are baked into the GHCR image (owner
+              # 54320162) - zero runtime installs. On the upstream fallback
+              # image, extra tools are simply unavailable (degraded, not fatal).
               if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-                hermes chat -q "نفّذ المهام الصباحية في /workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /workspace/outbox/.stop_signal"
+                hermes chat -q "نفّذ المهام الصباحية في /home/hermes/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /home/hermes/.hermes/outbox/.stop_signal"
               else
                 hermes gateway run
               fi
