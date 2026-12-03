@@ -137,3 +137,7 @@ table BEFORE choosing which identity to register with.
 
 ## حيلة مؤكدة: جلب المفاتيح المحجوبة بـ CORS من نفس الأصل (same-origin fetch)
 عندما يمنع CORS قراءة رد API من صفحة أخرى (أو يمنع fetch المباشر من console لأصل مختلف): نفّذ `fetch` من تبويب مفتوح **على نفس أصل** المنصة (مثلاً صفحة المنصة نفسها بعد تسجيل الدخول)، فالطلب يحمل كوكيز/جلسة نفس الأصل ويتجاوز حاجز CORS. استخدمه للتحقق الحي من مفاتيح لا يمكن فحصها من خارج المتصفح. سُجِّلت بعد نجاحها في مسح 2026-12-03 (دفعة Z.AI/Baseten/Friendli).
+
+## Site-specific: Inferbase (inferbase.com) - measured 2026-12-03
+1. Its gateway 403s credentialed browser fetches with "CSRF token missing" even from a logged-in session; server-side (curl) verification with the API key works fine. Verify Inferbase keys via curl, not in-browser fetch.
+2. PRIVACY RULE (standing): the Inferbase key-creation dialog defaults to storing request content for 90 days. Set "Store request content" to Off on EVERY key you create. Generalize: whenever any platform's key/settings dialog offers request logging or data retention, disable it by default.
