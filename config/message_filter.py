@@ -128,7 +128,7 @@ def protect(text):
 
     def repl(m):
         placeholders.append(m.group(0))
-        return f"__PLACEHOLDER_{len(placeholders) - 1}__"
+        return f"__{len(placeholders) - 1}__"
 
     text = CODE_BLOCK_RE.sub(repl, text)
     text = INLINE_CODE_RE.sub(repl, text)
@@ -139,7 +139,7 @@ def protect(text):
 def restore(text, placeholders):
     """إعادة الأكواد والروابط المحمية"""
     for i, ph in enumerate(placeholders):
-        text = text.replace(f"__PLACEHOLDER_{i}__", ph)
+        text = text.replace(f"__{i}__", ph)
     return text
 
 
