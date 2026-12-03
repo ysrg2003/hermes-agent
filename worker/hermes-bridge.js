@@ -71,13 +71,28 @@ export default {
       })
     });
 
+    // Owner 54844382: a user message clears the PAUSED flag in the private
+    // vault repo BEFORE dispatching, so the run's pause guard lets it through.
+    try {
+      const vaultApi = "https://api.github.com/repos/ysrg2003/hermes-agent-vault/contents/.hermes-memory/PAUSED";
+      const cur = await fetch(vaultApi, { headers: ghHeaders });
+      if (cur.ok) {
+        const meta = await cur.json();
+        await fetch(vaultApi, {
+          method: "DELETE",
+          headers: ghHeaders,
+          body: JSON.stringify({ message: "unpause: user message", sha: meta.sha })
+        });
+      }
+    } catch (e) { /* not paused or repo unreachable - dispatch anyway */ }
+
     const firstText = message.text || "(رسالة صوتية أو مرفق)";
     await fetch(ghRepoApi + "/dispatches", {
       method: "POST",
       headers: ghHeaders,
       body: JSON.stringify({
         event_type: "wake_hermes",
-        client_payload: { initial_prompt: firstText }
+        client_payload: { initial_prompt: firstText, reason: "user_message" }
       })
     });
 

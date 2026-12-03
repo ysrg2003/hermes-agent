@@ -32,3 +32,4 @@ __pycache__/
 node_modules/
 browser-profile/
 .hermes-memory/credentials-registry.md
+.hermes-memory/PAUSED
