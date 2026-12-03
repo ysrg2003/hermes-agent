@@ -39,3 +39,19 @@ detached, /browser connect) -> patchright python script -> plain requests
 - Cohere: confirmation links can fail twice (truncation, "link is not in
   our system"); the NEWEST email's link is the one that works. Trial key
   afterwards. Very doable.
+
+## Refinements from reference run 2 (Dec 3 2026, 11:12 EET)
+- Cloudflare token that WORKS: go to the account API-tokens page directly
+  (https://dash.cloudflare.com/profile/api-tokens), choose "Start from
+  scratch" / custom token with the "Workers AI Read" permission. The
+  Workers AI TEMPLATE wizard hangs on submit; do not use it.
+- Google AI Studio: key issuance needs an existing Google account already
+  signed into the browser; with that, no phone step and no email code is
+  asked. If you hold no Google session, that is the exact blocker.
+- OpenRouter: signup links are Clerk device-bound. The verification email
+  link only works in the SAME browser session that submitted the signup
+  (else __clerk_status=client_mismatch). Submit signup and click the email
+  link in one continuous session that survives the bot screen; never switch
+  sessions mid-flow.
+- Groq: `signup_blocked` is network/IP-level. Try different egress if you
+  have one; otherwise document it as the blocker.
