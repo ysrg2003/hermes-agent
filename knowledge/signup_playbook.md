@@ -60,3 +60,17 @@ detached, /browser connect) -> patchright python script -> plain requests
   sessions mid-flow.
 - Groq: `signup_blocked` is network/IP-level. Try different egress if you
   have one; otherwise document it as the blocker.
+
+## Known-blocked email-domain combos (owner 53301533)
+
+Platforms that reject a given email domain are wasted attempts. NEVER try
+a listed combo; skip instantly and either use a different email identity
+(knowledge/identities.md) or mark the platform unregistrable in your
+status report.
+
+| Platform | Blocked domain | Seen | Note |
+| --- | --- | --- | --- |
+| NVIDIA NIM (build.nvidia.com) | anonaddy.com (addy.io aliases) | 2026-12-03 | "Not accepting emails from that domain" |
+
+Add a row the moment any platform rejects an email domain. Check this
+table BEFORE choosing which identity to register with.
