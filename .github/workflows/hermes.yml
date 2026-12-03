@@ -56,6 +56,9 @@ jobs:
           SECRETS_JSON: ${{ toJSON(secrets) }}
         run: |
           mkdir -p .hermes-memory/skills .hermes-memory/memories knowledge config outbox custom_skills
+          # The gateway container writes relay/stop signals via /opt/data/outbox
+          # (bind-mounted below); make it writable regardless of container uid.
+          chmod -R a+rwX outbox
           cp -rn custom_skills/* .hermes-memory/skills/ 2>/dev/null || true
 
           if [ -f "config/config.yaml" ]; then
@@ -152,6 +155,7 @@ jobs:
             --env-file "$(pwd)/.hermes-memory/.env" \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
             -v "$(pwd)/.hermes-memory:/opt/data" \
+            -v "$(pwd)/outbox:/opt/data/outbox" \
             -v "$(pwd):/workspace" \
             -w /workspace \
             --entrypoint /bin/bash \
