@@ -294,6 +294,20 @@ For print documents, text should be at least 12pt.
 
 For 1920×1080 slide decks, text should generally be 24px or larger.
 
+## Zero-Framework Artifacts (PageSpeed-Optimized Landing Pages)
+
+When the brief is a landing page and the goal includes PageSpeed 100 on mobile and desktop with zero bloat:
+
+- Single self-contained HTML file with embedded `<style>` (inline critical CSS) and tiny or zero `<script>` — no external stylesheets.
+- System fonts only (`system-ui, -apple-system, Segoe UI, Roboto, sans-serif`) — zero web-font `<link>` tags.
+- Reserve image sizes (`width`/`height` + `loading="lazy"`) to eliminate CLS; no layout-shifting placeholders.
+- No frameworks or libraries: no Tailwind via CDN, no Shadcn, no icon fonts, no JS bundles.
+- Inline SEO/GEO/AEO: canonical URL, unique title + meta description per page, Open Graph, Twitter cards, JSON-LD blocks (article, breadcrumbs, FAQ, HowTo, speakable), sitemap-ready structure.
+- Avoid slop tells 1, 2, 5: no tech gradients, no indigo/violet defaults, no glassmorphism.
+- Verify: file written via `write_file` (confirmed `verified:true`), open in a browser tool if available and check console errors, inspect screenshots at primary viewport.
+
+This is the default for marketing/landing artifacts unless the user explicitly asks for a framework stack.
+
 ## React Guidance for Standalone HTML
 
 Use plain HTML/CSS/JS by default.
