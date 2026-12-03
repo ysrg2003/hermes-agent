@@ -1,0 +1,108 @@
+// Hermes Smart Bridge — Cloudflare Worker
+// Holds the Telegram webhook while the GitHub Actions session is asleep.
+// On a message from the allowed chat: wakes Hermes via repository_dispatch,
+// then deletes the webhook so the gateway's own polling takes over.
+// The scheduled() watchdog re-arms the webhook whenever no run is active.
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
+
+    // External event notifications (services can POST here to reach the user)
+    if (url.pathname === "/webhook/event" && request.method === "POST") {
+      const eventData = await request.json();
+      const summary = JSON.stringify(eventData).slice(0, 800);
+      await fetch(tgBase + "/sendMessage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: env.ALLOWED_CHAT_ID,
+          text: "🔔 إشعار حدث خارجي جديد:\n" + summary
+        })
+      });
+      return new Response("Event Forwarded", { status: 200 });
+    }
+
+    if (request.method !== "POST") return new Response("OK");
+    const update = await request.json();
+    const message = update.message;
+
+    if (!message || String(message.chat.id) !== env.ALLOWED_CHAT_ID) {
+      return new Response("OK");
+    }
+
+    const ghRepoApi = "https://api.github.com/repos/" + env.GITHUB_REPO;
+    const ghHeaders = {
+      "Authorization": "Bearer " + env.GITHUB_PAT,
+      "Accept": "application/vnd.github+json",
+      "User-Agent": "Hermes-Smart-Bridge"
+    };
+
+    const runsRes = await fetch(ghRepoApi + "/actions/runs?per_page=3", { headers: ghHeaders });
+    const runsData = await runsRes.json();
+    const activeRun = (runsData.workflow_runs || []).find(
+      r => r.status === "in_progress" || r.status === "queued"
+    );
+
+    if (activeRun) {
+      // Session already starting: the gateway will pick the message up from
+      // Telegram's pending queue on cold boot.
+      await fetch(tgBase + "/sendMessage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: message.chat.id,
+          text: "⏳ خادم Hermes قيد الإقلاع بالفعل... انتظر لحظات وسأرد عليك تلقائياً."
+        })
+      });
+      return new Response("OK");
+    }
+
+    await fetch(tgBase + "/sendMessage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: message.chat.id,
+        text: "🌅 جاري إيقاظ خادم Hermes... وصلت رسالتك وسأنفذها فور الإقلاع."
+      })
+    });
+
+    const firstText = message.text || "(رسالة صوتية أو مرفق)";
+    await fetch(ghRepoApi + "/dispatches", {
+      method: "POST",
+      headers: ghHeaders,
+      body: JSON.stringify({
+        event_type: "wake_hermes",
+        client_payload: { initial_prompt: firstText }
+      })
+    });
+
+    // Hand message delivery back to the gateway's long polling.
+    await fetch(tgBase + "/deleteWebhook");
+
+    return new Response("OK");
+  },
+
+  async scheduled(event, env, ctx) {
+    // Watchdog: if no Actions run is active, make sure the webhook is armed
+    // so sleeping Hermes can still be woken by a Telegram message.
+    const ghRepoApi = "https://api.github.com/repos/" + env.GITHUB_REPO;
+    const ghHeaders = {
+      "Authorization": "Bearer " + env.GITHUB_PAT,
+      "Accept": "application/vnd.github+json",
+      "User-Agent": "Hermes-Watchdog"
+    };
+
+    const runsRes = await fetch(ghRepoApi + "/actions/runs?per_page=3", { headers: ghHeaders });
+    const runsData = await runsRes.json();
+    const activeRun = (runsData.workflow_runs || []).find(
+      r => r.status === "in_progress" || r.status === "queued"
+    );
+
+    if (!activeRun && env.WORKER_URL) {
+      const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
+      await fetch(tgBase + "/setWebhook?url=" + env.WORKER_URL);
+    }
+  }
+};

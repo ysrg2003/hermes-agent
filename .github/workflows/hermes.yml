@@ -1,0 +1,237 @@
+name: Hermes Native Cloud Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      initial_prompt:
+        description: "First instruction for Hermes (optional)"
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [wake_hermes]
+  schedule:
+    - cron: '0 6 * * *'   # 06:00 UTC = 08:00 Cairo — morning briefing
+
+concurrency:
+  group: hermes-live-session
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+  CHAT_ID: ${{ secrets.MY_CHAT_ID }}
+  MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+  GITHUB_REPO: ${{ github.repository }}
+  INITIAL_PROMPT: ${{ github.event.client_payload.initial_prompt || github.event.inputs.initial_prompt }}
+  FREE_LLM_API_KEY: fllm-hermes-static-router-key
+  FREE_LLM_PORT: "4001"
+
+jobs:
+  live-session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Cache tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: hermes-tools-cache-${{ runner.os }}
+          restore-keys: |
+            hermes-tools-cache-
+
+      - name: Prepare environment and secrets
+        env:
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: |
+          mkdir -p .hermes-memory/skills .hermes-memory/memories knowledge config outbox custom_skills
+          cp -rn custom_skills/* .hermes-memory/skills/ 2>/dev/null || true
+
+          if [ -f "config/config.yaml" ]; then
+            cp config/config.yaml .hermes-memory/config.yaml
+          fi
+
+          if [ -f "config/system_prompt.md" ]; then
+            cp config/system_prompt.md .hermes-memory/SOUL.md
+          fi
+
+          python3 - <<'PYEOF'
+          import os, json
+          secrets = json.loads(os.environ["SECRETS_JSON"])
+          with open(".hermes-memory/.env", "w") as f:
+              for k, v in secrets.items():
+                  if k != "GITHUB_TOKEN" and v:
+                      f.write(f"{k}={json.dumps(v)}\n")
+              # Canonical aliases Hermes / Free-LLM / LiteLLM expect
+              if "TELEGRAM_TOKEN" in secrets:
+                  f.write(f"TELEGRAM_BOT_TOKEN={json.dumps(secrets['TELEGRAM_TOKEN'])}\n")
+              if "MY_CHAT_ID" in secrets:
+                  f.write(f"TELEGRAM_ALLOWED_USERS={json.dumps(secrets['MY_CHAT_ID'])}\n")
+              if "GROQ_KEY_1" in secrets:
+                  f.write(f"GROQ_API_KEY={json.dumps(secrets['GROQ_KEY_1'])}\n")
+              if "GEMINI_KEY_1" in secrets:
+                  f.write(f"GEMINI_API_KEY={json.dumps(secrets['GEMINI_KEY_1'])}\n")
+              if "OPENROUTER_KEY_1" in secrets:
+                  f.write(f"OPENROUTER_API_KEY={json.dumps(secrets['OPENROUTER_KEY_1'])}\n")
+              if "CEREBRAS_KEY_1" in secrets:
+                  f.write(f"CEREBRAS_API_KEY={json.dumps(secrets['CEREBRAS_KEY_1'])}\n")
+              if "MY_GITHUB_PAT" in secrets:
+                  f.write(f"GH_TOKEN={json.dumps(secrets['MY_GITHUB_PAT'])}\n")
+          PYEOF
+
+      - name: Run model router and live Hermes gateway
+        run: |
+          set -a && source .hermes-memory/.env && set +a
+          TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
+
+          # 1. Free-LLM router (last-resort fallback, port 4001).
+          #    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
+          #    from the environment; extra numbered keys are added explicitly.
+          npx -y github:nejib1/Free-LLM start --port 4001 >/tmp/free-llm.log 2>&1 &
+          FREE_ROUTER_PID=$!
+          sleep 6
+          for var in $(env | grep -oE '^(GROQ|GEMINI|OPENROUTER|CEREBRAS)_KEY_[0-9]+' | sort -u); do
+            provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
+            [ "$provider" = "gemini" ] && provider="google"
+            npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+          done
+
+          # 2. Capability-First Waterfall router (LiteLLM, port 4000)
+          python3 config/build_router.py || true
+          pip install -q 'litellm[proxy]'
+          litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 >/tmp/litellm.log 2>&1 &
+          LITELLM_PID=$!
+          sleep 4
+
+          # 3. Hermes gateway in its official Docker image.
+          #    Data dir inside the image is /opt/data (NOT /root/.hermes).
+          docker run --rm --name hermes-live \
+            --network host \
+            --env-file "$(pwd)/.hermes-memory/.env" \
+            -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME \
+            -v "$(pwd)/.hermes-memory:/opt/data" \
+            -v "$(pwd):/workspace" \
+            -w /workspace \
+            --entrypoint /bin/bash \
+            nousresearch/hermes-agent:latest \
+            -lc '
+              pip install -q patchright >/dev/null 2>&1 && patchright install chromium >/dev/null 2>&1 || true
+              apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl >/dev/null 2>&1 || true
+              curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared || true
+              hermes plugins install hermes-memory-wiki >/dev/null 2>&1 || true
+              if [ -f "/workspace/config/plugins.txt" ]; then
+                while IFS= read -r plugin || [ -n "$plugin" ]; do
+                  [[ -z "$plugin" || "$plugin" =~ ^# || "$plugin" == "hermes-memory-wiki" ]] && continue
+                  hermes skills install "$plugin" >/dev/null 2>&1 || true
+                done < /workspace/config/plugins.txt
+              fi
+              if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+                hermes chat -q "نفّذ المهام الصباحية في /workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /workspace/outbox/.stop_signal"
+              else
+                hermes gateway run
+              fi
+            ' &
+          DOCKER_WRAPPER_PID=$!
+
+          curl -s -X POST "${TG_API}/sendMessage" \
+            -d "chat_id=${CHAT_ID}" \
+            -d "text=🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق." >/dev/null
+
+          # 4. Periodic safe-save loop every 15 minutes
+          (
+            while true; do
+              sleep 900
+              flock -n /tmp/git_sync.lock -c '
+                python3 config/sanitize.py || true
+                rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+                git add .hermes-memory/memories .hermes-memory/skills .hermes-memory/state.db config/config.yaml custom_skills/ knowledge/ 2>/dev/null || true
+                if ! git diff --staged --quiet; then
+                  git config user.name "Hermes Agent"
+                  git config user.email "hermes-bot@users.noreply.github.com"
+                  git commit -m "chore(hermes): periodic memory save"
+                  git pull --rebase -X ours && git push || true
+                fi
+              ' || true
+            done
+          ) &
+          BACKUP_PID=$!
+
+          # 5. Outbox delivery + shutdown monitor
+          python3 - <<'PYEOF'
+          import os, time, glob, subprocess
+
+          token = os.environ["TELEGRAM_TOKEN"]
+          chat_id = str(os.environ["CHAT_ID"])
+          tg_api = f"https://api.telegram.org/bot{token}"
+          start_time = time.time()
+          max_duration = 340 * 60
+
+          while (time.time() - start_time) < max_duration:
+              for filepath in sorted(glob.glob("outbox/*")):
+                  name = os.path.basename(filepath)
+                  if os.path.isfile(filepath) and not name.startswith("."):
+                      subprocess.run(["curl", "-s", "-X", "POST", f"{tg_api}/sendDocument",
+                                      "-F", f"chat_id={chat_id}", "-F", f"document=@{filepath}"])
+                      os.remove(filepath)
+
+              if os.path.exists("outbox/.stop_signal"):
+                  os.remove("outbox/.stop_signal")
+                  with open("/tmp/user_stopped", "w") as f:
+                      f.write("1")
+                  break
+
+              running = subprocess.run(
+                  ["docker", "inspect", "-f", "{{.State.Running}}", "hermes-live"],
+                  capture_output=True, text=True).stdout.strip()
+              if running != "true":
+                  break
+
+              time.sleep(3)
+          PYEOF
+
+          docker stop hermes-live >/dev/null 2>&1 || true
+          kill $BACKUP_PID $LITELLM_PID $FREE_ROUTER_PID $DOCKER_WRAPPER_PID >/dev/null 2>&1 || true
+
+          # 6. Final archive, sanitize and save
+          NEED_RELAY=0
+          if [ -f "outbox/.keep_alive" ] && [ ! -f "/tmp/user_stopped" ] && [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            NEED_RELAY=1
+          fi
+
+          flock /tmp/git_sync.lock -c '
+            rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
+            python3 config/archive_db.py || true
+            python3 config/sanitize.py || true
+            rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+            git config user.name "Hermes Agent"
+            git config user.email "hermes-bot@users.noreply.github.com"
+            git add .hermes-memory config/config.yaml custom_skills/ knowledge/
+            if ! git diff --staged --quiet; then
+              git commit -m "brain(hermes): save and archive memory and skills"
+              git pull --rebase -X ours
+              git push
+            fi
+          '
+
+          if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
+            curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${CHAT_ID}" -d "text=🔄 تجديد تلقائي للجلسة لإكمال المهام..." >/dev/null
+            sleep 10
+            curl -s -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
+              -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
+              -H "Accept: application/vnd.github+json" \
+              -d '{"event_type":"wake_hermes"}' >/dev/null
+          else
+            curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${CHAT_ID}" -d "text=🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان." >/dev/null
+            if [ -n "${{ secrets.WORKER_URL }}" ]; then
+              curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null
+            fi
+          fi

@@ -1,0 +1,12 @@
+# Hermes runtime secrets & local noise (NEVER commit these)
+.hermes-memory/.env
+.hermes-memory/auth*
+.hermes-memory/*.log
+.hermes-memory/cache/
+.hermes-memory/sessions/
+.hermes-memory/logs/
+outbox/*
+!outbox/.gitkeep
+__pycache__/
+*.pyc
+.DS_Store

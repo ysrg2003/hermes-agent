@@ -1,0 +1,68 @@
+# Hermes Agent — main configuration (copied to /opt/data/config.yaml at session start)
+# Verified against hermes-agent.nousresearch.com/docs (Dec 2026).
+
+model:
+  provider: free-router      # the local LiteLLM waterfall router (started by hermes.yml)
+  default: heavy-model       # alias served by the router; "fast-model" also available
+
+providers:
+  free-router:
+    api: http://127.0.0.1:4000/v1
+    api_key: free-llm        # LiteLLM proxy master key placeholder (local only)
+    session_affinity_header: x-litellm-session-id
+
+toolsets:
+  - web
+  - file
+  - terminal
+  - code_execution
+  - browser
+  - vision
+  - tts
+  - memory
+  - skills
+  - session_search
+  - delegation
+  - todo
+
+tts:
+  provider: edge             # free, no API key needed
+  edge:
+    voice: ar-EG-SalmaNeural # Egyptian Arabic voice
+    speed: 1.0
+
+# Speech-to-text for Telegram voice memos: Groq Whisper (free tier) via GROQ_API_KEY in .env
+stt:
+  provider: groq
+
+gateway:
+  platforms:
+    telegram:
+      extra:
+        status_indicator: true
+        status_online: "🟢 متصل"
+        status_offline: "🔴 غير متصل"
+
+mcp_servers:
+  filesystem:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+
+  github:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "${MY_GITHUB_PAT}"
+
+  agentmail:
+    command: npx
+    args: ["-y", "agentmail-mcp"]
+    env:
+      AGENTMAIL_API_KEY: "${AGENTMAIL_API_KEY}"
+
+  notebooklm:
+    command: npx
+    args: ["-y", "notebooklm-mcp@latest"]
+    env:
+      NOTEBOOKLM_COOKIES: "${NOTEBOOKLM_COOKIES}"
+      HEADLESS: "true"
