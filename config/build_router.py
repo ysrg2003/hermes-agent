@@ -319,10 +319,17 @@ def discover_all():
         names.append(fb)
         steps[t] = names
 
-    # fast-model = default chat path: strongest conversational free models
-    # first (owner feedback Dec 2026: lightest-first answers felt generic),
-    # then light, then heavy. Heavy models stay reserved for heavy tasks.
-    # heavy-model = heavy chain first, then fast, then light.
+    # Aliases = the three tier divisions (owner 55234012), each BACKED by
+    # its own chain's first model, then chained across tiers:
+    #   light-model = light chain first  -> cheap side tasks (auxiliary.*)
+    #   fast-model  = fast chain first   -> everyday chat (strongest
+    #                 conversational free first; owner feedback Dec 2026:
+    #                 lightest-first answers felt generic), then light, heavy
+    #   heavy-model = heavy chain first  -> heavy tasks, then fast, light
+    # NOTE: fast-model was mistakenly backed by the LIGHT chain's first
+    # model (a ~4B) until Dec 3 - the "light tier feels weak" finding was
+    # partly this, not just the models.
+    light_model_chain = steps["light"] + steps["fast"] + steps["heavy"]
     fast_model_chain = steps["fast"] + steps["light"] + steps["heavy"]
     heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
@@ -332,7 +339,8 @@ def discover_all():
     # alias as a real deployment (the first verified model of its chain);
     # the fallback map then walks the numbered chain on failure.
     alias_src = {
-        "fast-model": (chains["light"] or chains["fast"] or chains["heavy"]),
+        "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
+        "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
         "heavy-model": (chains["heavy"] or chains["fast"] or chains["light"]),
     }
     for alias, src in alias_src.items():
@@ -353,6 +361,7 @@ def discover_all():
         "",
         "router_settings:",
         "  fallbacks:",
+        f"    - {{\"light-model\": {json.dumps(light_model_chain)}}}",
         f"    - {{\"fast-model\": {json.dumps(fast_model_chain)}}}",
         f"    - {{\"heavy-model\": {json.dumps(heavy_model_chain)}}}",
         "  num_retries: 1",
