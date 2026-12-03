@@ -3,12 +3,13 @@
 لكل منصة من الـ 84: أي طريقة بريد نجحت، وأيها فشل ولماذا. **لا تحاول أبداً تركيبة (بريد × منصة) مسجلة فاشلة هنا** — وفّر المحاولة وبدّل بريداً أو اعلن المنصة غير قابلة للتسجيل. المصفوفة تتغذى من: (1) نتائج الرنّات، (2) المسح الشامل الجاري (كل دفعة تُحدّثها فور ورودها)، (3) أي رفض جديد لحظة حدوثه — **دوّن النتيجة فوراً ولا تفقدها بين الرنّات (قاعدة الاستمرارية)**.
 
 طرق البريد: `gmail` (بريد المستخدم/الـ onboarding)، `addy` (hermes@hermesagent01.anonaddy.com)، `agentmail` (hermesysrg@agentmail.to).
-القيم: `works` / `fail:<سبب>` / `untested` / `n/a` (لا تتطلب بريداً) / `walled:consent` (التسجيل يشترط موافقة إلزامية على مشاركة بيانات الاستخدام أو دراسات بحثية — ممنوع الموافقة نيابة عن المالك؛ الاختياري يُرفض دائماً، والإلزامي يعني تخطّي المنصة).
+القيم: `works` / `fail:<سبب>` / `untested` / `n/a` (لا تتطلب بريداً) / `walled:consent` (التسجيل يشترط موافقة إلزامية على مشاركة بيانات الاستخدام أو دراسات بحثية — ممنوع الموافقة نيابة عن المالك؛ الاختياري يُرفض دائماً، والإلزامي يعني تخطّي المنصة). / `walled:credit` (لا رصيد مجاني صالح / غير مجانية / تشترط بطاقة أو دفع كريديت — منصة محظورة، لا تُحاول التسجيل فيها أبداً).
 
 منصات شغالة خارج قائمة الـ 84 (موثقة في signup_playbook وverified_models): Mistral (gmail works)، SambaNova (gmail works) — غير موجودتين في كتالوج nejib1/Free-LLM لكنهما ضمن جرد Hermes.
 
 | Platform | gmail | addy | agentmail | ملاحظات |
 | --- | --- | --- | --- | --- |
+| Hugging Face Inference API (huggingface) | walled:credit | walled:credit | walled:credit | خارج كتالوج الـ 84، أضافه المالك هدفاً؛ المسح: الـ Inference API يشترط كريديت مدفوع (2026-12-03) |
 
 | Agnes AI (agnes-ai) | untested | untested | untested |  |
 | AI Horde (OpenAI-compatible front) (ai-horde) | untested | untested | untested |  |
@@ -61,7 +62,7 @@
 | ModelScope (modelscope) | untested | untested | untested |  |
 | NLP Cloud (nlp-cloud) | untested | untested | untested |  |
 | Nous Portal (nous-portal) | untested | untested | untested |  |
-| Novita AI (novita-ai) | untested | untested | untested |  |
+| Novita AI (novita-ai) | walled:credit | walled:credit | walled:credit | كريديت تجريبي غير صالح للاستخدام (المسح 2026-12-03) |
 | NVIDIA NIM (nvidia-nim) | works | fail:"Not accepting emails from that domain" | untested |  |
 | Ollama (ollama) | n/a | n/a | n/a | أداة محلية — خارج المسح السحابي |
 | OpenRouter (openrouter) | works | untested | untested | شاشة bot قد ترفض |

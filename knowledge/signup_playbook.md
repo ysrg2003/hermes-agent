@@ -5,6 +5,14 @@ blocked combos, identity choices, key minting, bootstrap sequence - is
 your own operating playbook. Apply them yourself, autonomously, in every
 run; they are not instructions for the human operators.
 
+Blocked-platform rule (owner, standing): any platform with NO usable
+free credit - not free, trial exhausted, or requiring a card/credit
+payment - is a BLOCKED platform (matrix value walled:credit). Never
+attempt registration there; record it in
+knowledge/email_platform_matrix.md and move on. Seeded from the sweep:
+Novita AI (trial credits not usable), Hugging Face Inference API
+(requires credit).
+
 Consent rule (owner, standing): NEVER consent to optional usage-data
 sharing or research-study participation on the owner's behalf. If a
 signup flow offers it as optional, DECLINE it. If it is mandatory to
