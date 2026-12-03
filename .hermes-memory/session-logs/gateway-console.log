@@ -41,3 +41,5 @@
 2026-12-03 17:03:36,206 WARNING agent.auxiliary_client: Auxiliary title_generation: main provider custom is unavailable and no fallback_chain / fallback_providers is configured — refusing to guess another logged-in provider. Re-authenticate (`hermes model`) or declare a fallback.
 2026-12-03 17:03:36,207 WARNING agent.auxiliary_client: Auxiliary title_generation: request timed out on auto and all fallbacks exhausted (fallback_chain + main agent model). Raising the primary error.
 2026-12-03 17:03:36,208 WARNING agent.title_generator: Title generation failed: Request timed out.
+2026-12-03 17:07:01,456 WARNING agent.tool_executor: Tool terminal returned error (0.04s): {"output": "fatal: no rebase in progress", "exit_code": 128, "error": null}
+2026-12-03 17:07:02,988 WARNING agent.tool_executor: Tool terminal returned error (0.04s): {"output": "fatal: There is no merge to abort (MERGE_HEAD missing).", "exit_code": 128, "error": null}

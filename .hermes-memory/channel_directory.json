@@ -1,0 +1,13 @@
+{
+  "updated_at": "2026-12-03T17:06:18.649066",
+  "platforms": {
+    "telegram": [
+      {
+        "id": "9250975826",
+        "name": "Ysrg",
+        "type": "dm",
+        "thread_id": null
+      }
+    ]
+  }
+}

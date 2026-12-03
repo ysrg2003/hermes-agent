@@ -1,0 +1,53 @@
+{
+  "jobs": [
+    {
+      "id": "6e772800546c",
+      "name": "boot-task",
+      "prompt": "مهمة: سجّل حسابات على ٦ منصات مجانية: Groq وGoogle AI Studio وCohere وOpenRouter وCloudflare Workers AI وNVIDIA NIM. استخدم إيميلك الخاص hermesysrg@agentmail.to في التسجيل واستقبل رموز التحقق عليه بأدوات agentmail. عندك دليل جاهز بروابط التسجيل الصحيحة والعوائق المعروفة في knowledge/signup_playbook.md — اقراه الأول. أي API keys تطلع احفظها في تخزين آمن، ممنوع تتحط في الشات أو أي ملف. لما تخلص ابعت ملف الحالة على 7xtbc1@mail.instinct.com وارفعه هنا كمان: أسماء المنصات وأسماء المستخدمين والحالات والعوائق بس من غير أي مفاتيح. اشتغل لوحدك بالكامل من الأول للآخر.",
+      "skills": [],
+      "skill": null,
+      "model": null,
+      "provider": null,
+      "base_url": null,
+      "script": null,
+      "no_agent": false,
+      "monitor_script": null,
+      "monitor_url": null,
+      "monitor_state": null,
+      "context_from": null,
+      "schedule": {
+        "kind": "once",
+        "run_at": "2026-12-03T16:33:39+00:00",
+        "display": "once at 2026-12-03 16:33"
+      },
+      "schedule_display": "once at 2026-12-03 16:33",
+      "repeat": {
+        "times": 1,
+        "completed": 1
+      },
+      "enabled": false,
+      "state": "completed",
+      "paused_at": null,
+      "paused_reason": null,
+      "created_at": "2026-12-03T16:32:02.028848+00:00",
+      "next_run_at": null,
+      "last_run_at": "2026-12-03T16:37:25.235896+00:00",
+      "last_status": "ok",
+      "last_error": null,
+      "last_delivery_error": null,
+      "last_delivery_unverified": null,
+      "last_failure": null,
+      "failure_streak": 0,
+      "deliver": "origin",
+      "origin": null,
+      "enabled_toolsets": null,
+      "workdir": null,
+      "run_claim": null,
+      "fire_claim": null,
+      "canonical_completions": [
+        "dfc4ababee4c49659c8a4560956bc077"
+      ]
+    }
+  ],
+  "updated_at": "2026-12-03T16:37:25.236168+00:00"
+}
