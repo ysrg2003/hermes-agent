@@ -114,6 +114,8 @@ jobs:
 
           # 3. Hermes gateway in its official Docker image.
           #    Data dir inside the image is /opt/data (NOT /root/.hermes).
+          #    Pre-pull so the monitor never sees a missing container as dead.
+          docker pull nousresearch/hermes-agent:latest
           docker run --rm --name hermes-live \
             --network host \
             --env-file "$(pwd)/.hermes-memory/.env" \
@@ -142,9 +144,21 @@ jobs:
             ' &
           DOCKER_WRAPPER_PID=$!
 
-          curl -s -X POST "${TG_API}/sendMessage" \
-            -d "chat_id=${CHAT_ID}" \
-            -d "text=🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق." >/dev/null
+          # Confirm the container is actually up before announcing.
+          for i in $(seq 1 60); do
+            st=$(docker inspect -f '{{.State.Running}}' hermes-live 2>/dev/null || echo missing)
+            [ "$st" = "true" ] && break
+            sleep 2
+          done
+          if [ "$st" = "true" ]; then
+            curl -s -X POST "${TG_API}/sendMessage" \
+              -d "chat_id=${CHAT_ID}" \
+              -d "text=🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق." >/dev/null
+          else
+            curl -s -X POST "${TG_API}/sendMessage" \
+              -d "chat_id=${CHAT_ID}" \
+              -d "text=⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا." >/dev/null
+          fi
 
           # 4. Periodic safe-save loop every 15 minutes
           (
@@ -189,10 +203,16 @@ jobs:
                       f.write("1")
                   break
 
-              running = subprocess.run(
+              insp = subprocess.run(
                   ["docker", "inspect", "-f", "{{.State.Running}}", "hermes-live"],
-                  capture_output=True, text=True).stdout.strip()
-              if running != "true":
+                  capture_output=True, text=True)
+              if insp.returncode != 0:
+                  # Container not created yet (image pull/startup) - keep
+                  # waiting, but not forever: 20 min startup grace.
+                  if time.time() - start_time > 1200:
+                      break
+              elif insp.stdout.strip() != "true":
+                  # Container existed and exited on its own.
                   break
 
               time.sleep(3)
