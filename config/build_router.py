@@ -213,9 +213,16 @@ def discover_all():
                 for m in seeded("sambanova", [m["id"] for m in data["data"]]):
                     candidates.append(("sambanova", m, env_key, val))
 
-        elif "CLOUDFLARE" in env_key and CF_ACCOUNT:
+        elif "CLOUDFLARE" in env_key:
+            # Per-key account pairing: CLOUDFLARE_AI_KEY_N uses
+            # CLOUDFLARE_ACCOUNT_ID_N when present, else the default account.
+            _suffix = env_key.rsplit("_", 1)[-1]
+            cf_acct = (os.environ.get(f"CLOUDFLARE_ACCOUNT_ID_{_suffix}")
+                       if _suffix.isdigit() else "") or CF_ACCOUNT
+            if not cf_acct:
+                continue
             _, data = fetch_json(
-                f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/models/search",
+                f"https://api.cloudflare.com/client/v4/accounts/{cf_acct}/ai/models/search",
                 {"Authorization": f"Bearer {val}"})
             if data and "result" in data:
                 listed = [m["name"] for m in data["result"]
