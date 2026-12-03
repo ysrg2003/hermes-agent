@@ -69,6 +69,22 @@ def light_key(cand):
     return (0, s) if s is not None else (1, 0)
 
 
+# Capability division (owner 55260905): models are also routed by WHAT they
+# can do, not only by weight. Vision is the one capability free providers
+# actually vary on; search is tool-side (web/x_search toolsets), image/video
+# generation is tool-side (FAL/xAI keys), audio is edge-tts/faster-whisper -
+# none of those are LLM-route properties. Heuristic from the model id; every
+# Gemini chat model is multimodal.
+VISION_HINTS = ["vision", "pixtral", "omni", "gemini", "gpt-4o", "llama-4",
+                "-vl", "vl-", "internvl", "llava", "minicpm-v", "moondream",
+                "paligemma", "gemma-4", "gemma3", "qwen2-vl", "qwen2.5-vl"]
+
+
+def is_vision(model_id):
+    m = model_id.lower()
+    return any(x in m for x in VISION_HINTS)
+
+
 def fetch_json(url, headers=None, payload=None, timeout=8):
     data = json.dumps(payload).encode() if payload else None
     req_headers = {"Content-Type": "application/json"}
@@ -306,7 +322,8 @@ def discover_all():
             if provider == "cloudflare-ai":
                 entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
             lines.extend(entry)
-            report.append(f"- **{sname}**: `{provider}/{model}` ({env_key})")
+            vis = " [vision]" if is_vision(model) else ""
+            report.append(f"- **{sname}**: `{provider}/{model}` ({env_key}){vis}")
         # last-resort: Free-LLM router answers with any free model currently up
         fb = f"{t}-fallback"
         lines.extend([
@@ -333,6 +350,34 @@ def discover_all():
     fast_model_chain = steps["fast"] + steps["light"] + steps["heavy"]
     heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
+    # Capability alias (owner 55260905): vision-model = vision-capable models
+    # only, fast chain first (vision tasks deserve capable models), then
+    # light, then heavy. If nothing vision-capable verified today, back it
+    # with the fast chain so the route still answers (and aux falls back to
+    # the main agent on failure).
+    vision_valid = [c for c in valid if is_vision(c[1])]
+    vision_chains = {"light": [], "fast": [], "heavy": []}
+    for c in vision_valid:
+        vision_chains[tier(c[1])].append(c)
+    vision_names = []
+    for t in ["fast", "light", "heavy"]:
+        for idx, (provider, model, env_key, _) in enumerate(vision_chains[t], 1):
+            vname = f"vision-{t}-{idx}"
+            vision_names.append(vname)
+            entry = [
+                f"  - model_name: {vname}",
+                f"    litellm_params:",
+                f"      model: {LITELLM_PREFIX[provider]}{model}",
+                f"      api_key: os.environ/{env_key}",
+            ]
+            if provider == "cloudflare-ai":
+                entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+            lines.extend(entry)
+    if vision_names:
+        vision_names.append("fast-fallback")
+    else:
+        vision_names = list(fast_model_chain)
+
     # The gateway asks the router for the alias names "fast-model" and
     # "heavy-model" (see config/config.yaml). LiteLLM's fallback map only
     # engages for deployments that exist in model_list, so publish each
@@ -342,6 +387,9 @@ def discover_all():
         "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
         "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
         "heavy-model": (chains["heavy"] or chains["fast"] or chains["light"]),
+        "vision-model": (vision_chains["fast"] or vision_chains["light"]
+                         or vision_chains["heavy"] or chains["fast"]
+                         or chains["light"] or chains["heavy"]),
     }
     for alias, src in alias_src.items():
         if not src:
@@ -364,6 +412,7 @@ def discover_all():
         f"    - {{\"light-model\": {json.dumps(light_model_chain)}}}",
         f"    - {{\"fast-model\": {json.dumps(fast_model_chain)}}}",
         f"    - {{\"heavy-model\": {json.dumps(heavy_model_chain)}}}",
+        f"    - {{\"vision-model\": {json.dumps(vision_names)}}}",
         "  num_retries: 1",
         "  allowed_fails: 1",
         "  cooldown_time: 60",
