@@ -41,6 +41,14 @@ fallback_providers:
 #   route properties, so they are not aliases.
 # Unset blocks keep upstream defaults (provider auto); the main-agent route
 # is the built-in last-resort fallback for every task.
+
+# Parallel sub-agents (owner 55288708): big work fans out to parallel
+# children instead of one agent doing everything sequentially.
+delegation:
+  gateway_mode: background        # children run in background; the chat stays live
+  independent_completions: true   # each child reports as it finishes (live updates)
+  max_concurrent_children: 5      # free-tier rate limits; upstream default 10 is too hot
+  inherit_mcp_toolsets: true
 auxiliary:
   # --- cheap classification / tiny-write tasks -> light chain
   approval:            {provider: free-router, model: light-model}
