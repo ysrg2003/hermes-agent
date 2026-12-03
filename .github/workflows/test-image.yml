@@ -17,14 +17,14 @@ jobs:
         run: docker pull ghcr.io/ysrg2003/hermes-agent-base:latest
       - name: Passwordless sudo apt as hermes (owner 54873885 validation)
         run: |
-          docker run --rm ghcr.io/ysrg2003/hermes-agent-base:latest bash -c '
+          docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc '
             set -e
-            su hermes -c "sudo -n apt-get update -qq && sudo -n apt-get install -y -qq sl >/dev/null 2>&1 && which sl && echo SUDO_APT_OK"
-            su hermes -c "python3 -m pip install --user -q cowsay && ~/.local/bin/cowsay hi >/dev/null && echo PIP_USER_OK"
-            su hermes -c "npm install -g -q cowsay >/dev/null 2>&1 && ~/.npm-global/bin/cowsay hi >/dev/null && echo NPM_USER_OK"
+            sudo -n apt-get update -qq && sudo -n apt-get install -y -qq sl >/dev/null 2>&1 && which sl && echo SUDO_APT_OK
+            python3 -m pip install --user -q cowsay && ~/.local/bin/cowsay hi >/dev/null && echo PIP_USER_OK
+            npm install -g -q cowsay >/dev/null 2>&1 && ~/.npm-global/bin/cowsay hi >/dev/null && echo NPM_USER_OK
             for t in rg tree wget bc rsync ss dig lsof file nano tmux jq ffmpeg pandoc sqlite3 cloudflared; do command -v $t >/dev/null || { echo "MISSING: $t"; exit 1; }; done
             echo TOOLSET_OK
           '
       - name: Buster extension present
         run: |
-          docker run --rm ghcr.io/ysrg2003/hermes-agent-base:latest bash -c 'test -f /opt/buster/manifest.json && echo BUSTER_PRESENT'
+          docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc 'test -f /opt/buster/manifest.json && echo BUSTER_PRESENT'
