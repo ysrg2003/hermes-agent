@@ -20,6 +20,50 @@ providers:
     api_key: free-llm        # LiteLLM proxy master key placeholder (local only)
     session_affinity_header: x-litellm-session-id
 
+# Empty-response escalation (owner 55222606, Dec 3): the empty-reply ladder
+# retries the primary, then walks THIS chain instead of dying with "(empty)".
+# In light runs (primary fast-model) an empty turn escalates to the heavy
+# chain automatically; in heavy runs the second entry keeps liveness if the
+# heavy chain itself goes empty. Router aliases resolve through free-router.
+fallback_providers:
+  - provider: free-router
+    model: heavy-model
+  - provider: free-router
+    model: fast-model
+
+# Per-task routing on TWO AXES (owners 55234012 + 55263452 + 55260905):
+#   capability (vision vs text) x weight (light/fast/heavy).
+# Every task rides the CHEAPEST model that can actually do it; failure
+# escalates upward (LiteLLM fallbacks -> agent fallback_providers).
+#   vision-model = vision-capable models only (built by build_router.py)
+#   search is tool-side (web/x_search toolsets), image/video generation is
+#   tool-side (FAL/xAI keys), audio is edge-tts/faster-whisper - not LLM
+#   route properties, so they are not aliases.
+# Unset blocks keep upstream defaults (provider auto); the main-agent route
+# is the built-in last-resort fallback for every task.
+auxiliary:
+  # --- cheap classification / tiny-write tasks -> light chain
+  approval:            {provider: free-router, model: light-model}
+  group_router:        {provider: free-router, model: light-model}
+  memory_query_rewrite: {provider: free-router, model: light-model}
+  tts_audio_tags:      {provider: free-router, model: light-model}
+  profile_describer:   {provider: free-router, model: light-model}
+  goal_judge:          {provider: free-router, model: light-model}
+  monitor:             {provider: free-router, model: light-model}
+  mcp:                 {provider: free-router, model: light-model}
+  title_generation:    {provider: free-router, model: light-model}
+  # --- mid side tasks -> fast chain
+  compression:         {provider: free-router, model: fast-model}
+  curator:             {provider: free-router, model: fast-model}
+  kanban_decomposer:   {provider: free-router, model: fast-model}
+  triage_specifier:    {provider: free-router, model: fast-model}
+  background_review:   {provider: free-router, model: fast-model}
+  voice_chat:          {provider: free-router, model: fast-model}
+  vision:              {provider: free-router, model: vision-model}
+  # --- mixture-of-agents slots -> heavy chain
+  moa_reference:       {provider: free-router, model: heavy-model}
+  moa_aggregator:      {provider: free-router, model: heavy-model}
+
 toolsets:
   - web
   - file
