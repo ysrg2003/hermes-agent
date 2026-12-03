@@ -13,8 +13,10 @@ Routing policy (owner amendment 51885371):
   * This preserves free quotas: heavyweight models are only touched when
     the task is heavy or every lighter model failed.
 
-Seeds: config/verified_models.json holds (provider, model) pairs proven by
-live generation calls at build time; those are tried first inside their tier.
+Seeds: config/verified_models.json is PROBE TRUTH (owner override 2026-12-03
+22:28): regenerated per key on every full verify (FORCE_MODEL_VERIFY=1 or the
+daily scheduled run) - for each key, exactly the models that answered a tiny
+real completion on that key's quota. Official docs are secondary hints only.
 Runtime pings still decide what is actually usable today.
 
 Verified endpoints (Dec 2026):
@@ -364,6 +366,36 @@ def discover_all():
         with open(cache_path, "w") as cf:
             json.dump({"ts": time.time(),
                        "valid": [[p, m, k] for p, m, k, _ in valid]}, cf)
+        # Probe truth (owner override 2026-12-03 22:28): on every FULL verify
+        # the seed file itself is rebuilt from what actually answered - per
+        # key, the exact model list that returned a tiny real completion on
+        # that key's quota. Official docs are secondary hints only; the probe
+        # decides. Key NAMES only, never values.
+        per_key = {}
+        for provider, model, env_key, _ in valid:
+            entry = per_key.setdefault(env_key, {"provider": provider,
+                                                 "models": []})
+            entry["models"].append(model)
+        union = {}
+        for provider, model, env_key, _ in valid:
+            union.setdefault(provider, []).append((strength_rank(model), model))
+        here = os.path.dirname(os.path.abspath(__file__))
+        seed_doc = {
+            "note": ("PROBE TRUTH - regenerated on every full verify "
+                     "(FORCE_MODEL_VERIFY=1 or the daily scheduled run). "
+                     "per_key: the exact models that answered a tiny "
+                     "completion on that key. verified: per-provider union "
+                     "ordered by the sourced strength ranks (hint layer). "
+                     "Official docs are secondary hints (owner 22:28)."),
+            "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "per_key": per_key,
+            "verified": {p: [m for _, m in sorted(v)]
+                         for p, v in union.items()},
+        }
+        with open(os.path.join(here, "verified_models.json"), "w") as vf:
+            json.dump(seed_doc, vf, ensure_ascii=False, indent=1)
+        print(f"probe truth: {len(per_key)} keys, {len(valid)} working "
+              "(provider, model, key) rungs -> verified_models.json")
 
     # De-duplicate + owner ordering rule (2026-12-03 22:26, his words):
     # WITHIN A TIER, ORDER BY MODEL STRENGTH ACROSS KEYS - the strongest
