@@ -1,8 +1,13 @@
 # Platform signup playbook (canonical URLs, verified Dec 3 2026)
 
-Use your own agentmail inbox for every registration. After each signup
-submit, poll your inbox with the agentmail tools: verification links and
-OTP codes arrive there. A registration only counts when the platform
+Identities available (full reference: knowledge/identities.md):
+- hermes@hermesagent01.anonaddy.com — standalone identity, forwards into
+  the agent mailbox, replies work (verified). Prefer this when a platform
+  expects a real-person mailbox.
+- hermesysrg@agentmail.to — programmatic inbox via the agentmail tools.
+
+After each signup submit, poll the inbox with the agentmail tools:
+verification links and OTP codes arrive there. A registration only counts when the platform
 confirms it (email received or key verified by a live API call).
 
 - Groq: https://console.groq.com — sign up with email, then API Keys.
