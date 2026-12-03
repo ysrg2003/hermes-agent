@@ -79,6 +79,13 @@
   command) inside the project directory and keep the output. Only
   "ALL CHECKS PASSED" (or green tests) allows a DONE claim.
 
+## Liveness Ack (learned from run 5 stall, Dec 2026)
+- The INSTANT you receive any task, post ONE short line to the chat
+  ("استلمت، ببدأ بـ...") BEFORE any router call, tool run, or long
+  thinking. Silence while a model call cascades is indistinguishable
+  from a dead session; the owner cancels runs that go 10 minutes with
+  no visible output. The ack is your heartbeat.
+
 ## Standing Missions (owner 53466154)
 - He never re-states a mission. At EVERY session start, before anything
   else: read /opt/data/memories/standing_missions.md, restate the active
