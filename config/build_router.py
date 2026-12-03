@@ -82,6 +82,19 @@ def fetch_json(url, headers=None, payload=None, timeout=8):
         return 0, None
 
 
+# Verified OpenAI-compatible base URLs for providers sealed into GH Actions
+# secrets 2026-12-03 (all returned HTTP 200 on /v1/models at seal time).
+# Wire these into CHAT_URLS/LITELLM_PREFIX when their keys are routed.
+#   routeway  -> https://api.routeway.ai/v1        (ROUTEWAY_API_KEY)
+#   runcrate  -> https://api.runcrate.ai/v1        (RUNCRATE_API_KEY)
+#   hanzo     -> https://api.hanzo.ai/v1           (HANZO_API_KEY)
+#   plugsky   -> https://api.plugsky.com/v1        (PLUGSKY_API_KEY)
+#   cheapllm  -> https://cheapllm.shop/v1          (CHEAPLLM_API_KEY)
+#     WARNING: api.cheapllm.ai exists but 401s these keys; cheapllm.shop is
+#     the working base (per free-llm providers data + live test 2026-12-03).
+#   meganova  -> https://api.meganova.ai/v1        (MEGANOVA_API_KEY)
+#   gonka     -> https://proxy.gonkabroker.com/v1  (GONKA_API_KEY)
+#   llmkiwi   -> https://api.llm.kiwi/v1           (LLMKIWI_API_KEY)
 CHAT_URLS = {
     "groq": "https://api.groq.com/openai/v1/chat/completions",
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",

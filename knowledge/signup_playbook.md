@@ -141,3 +141,9 @@ table BEFORE choosing which identity to register with.
 ## Site-specific: Inferbase (inferbase.com) - measured 2026-12-03
 1. Its gateway 403s credentialed browser fetches with "CSRF token missing" even from a logged-in session; server-side (curl) verification with the API key works fine. Verify Inferbase keys via curl, not in-browser fetch.
 2. PRIVACY RULE (standing): the Inferbase key-creation dialog defaults to storing request content for 90 days. Set "Store request content" to Off on EVERY key you create. Generalize: whenever any platform's key/settings dialog offers request logging or data retention, disable it by default.
+
+## Site-specific: CheapLLM - measured 2026-12-03
+Working OpenAI-compatible base is https://cheapllm.shop/v1 (HTTP 200 on /models). api.cheapllm.ai exists but 401s our keys - do not use it. Source: free-llm providers data + live curl test.
+
+## Site-specific: LLM.kiwi - measured 2026-12-03
+The dashboard blocks cross-origin browser calls (same-origin fetch trick needed for in-browser checks, see above). But the API itself verifies fine server-side: curl https://api.llm.kiwi/v1/models with the Bearer key returns 200. Rule: for LLM.kiwi, verify keys with curl; use the same-origin browser trick only for dashboard data.
