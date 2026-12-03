@@ -270,6 +270,29 @@ def discover_all():
     fast_model_chain = steps["light"] + steps["fast"] + steps["heavy"]
     heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
+    # The gateway asks the router for the alias names "fast-model" and
+    # "heavy-model" (see config/config.yaml). LiteLLM's fallback map only
+    # engages for deployments that exist in model_list, so publish each
+    # alias as a real deployment (the first verified model of its chain);
+    # the fallback map then walks the numbered chain on failure.
+    alias_src = {
+        "fast-model": (chains["light"] or chains["fast"] or chains["heavy"]),
+        "heavy-model": (chains["heavy"] or chains["fast"] or chains["light"]),
+    }
+    for alias, src in alias_src.items():
+        if not src:
+            continue
+        provider, model, env_key, _ = src[0]
+        entry = [
+            f"  - model_name: {alias}",
+            f"    litellm_params:",
+            f"      model: {LITELLM_PREFIX[provider]}{model}",
+            f"      api_key: os.environ/{env_key}",
+        ]
+        if provider == "cloudflare-ai":
+            entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1")
+        lines.extend(entry)
+
     lines.extend([
         "",
         "router_settings:",
