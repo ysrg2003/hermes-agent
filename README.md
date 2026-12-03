@@ -44,7 +44,7 @@ GitHub Actions (.github/workflows/hermes.yml)
 | `CEREBRAS_KEY_1` | (اختياري) <https://cloud.cerebras.ai> |
 | `WORKER_URL` | رابط الـ Worker بعد نشره |
 | `AGENTMAIL_API_KEY` | (اختياري) بريد الوكيل المستقل |
-| `NOTEBOOKLM_COOKIES` | (اختياري) لخادم NotebookLM MCP |
+| `NOTEBOOKLM_CLIENT_ID/SECRET/REFRESH_TOKEN/PROJECT_ID` | (مطلوب) جسر Gemini Notebook API الرسمي (`config/notebooklm.py`) |
 
 يمكن إضافة مفاتيح إضافية بنفس النمط: `GROQ_KEY_2`، `GEMINI_KEY_2`... وسيلتقطها الموجه تلقائياً.
 
