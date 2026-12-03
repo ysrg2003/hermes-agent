@@ -100,6 +100,15 @@ jobs:
         run: |
           set -a && source .hermes-memory/.env && set +a
           TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
+          # CHAT_ID may hold several comma-separated Telegram chat ids; every
+          # announcement must loop over them (a raw comma string is rejected).
+          tg_send() {
+            local text="$1"
+            local IFS=','; local cid
+            for cid in $CHAT_ID; do
+              curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${cid}" -d "text=${text}" >/dev/null
+            done
+          }
 
           # 1. Free-LLM router (last-resort fallback, port 4001).
           #    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
@@ -188,13 +197,9 @@ jobs:
             sleep 2
           done
           if [ "$st" = "true" ]; then
-            curl -s -X POST "${TG_API}/sendMessage" \
-              -d "chat_id=${CHAT_ID}" \
-              -d "text=🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق." >/dev/null
+            tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
           else
-            curl -s -X POST "${TG_API}/sendMessage" \
-              -d "chat_id=${CHAT_ID}" \
-              -d "text=⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا." >/dev/null
+            tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
           fi
 
           # 4. Periodic safe-save loop every 15 minutes
@@ -221,7 +226,7 @@ jobs:
           import os, time, glob, subprocess
 
           token = os.environ["TELEGRAM_TOKEN"]
-          chat_id = str(os.environ["CHAT_ID"])
+          chat_ids = [c.strip() for c in os.environ["CHAT_ID"].split(",") if c.strip()]
           tg_api = f"https://api.telegram.org/bot{token}"
           start_time = time.time()
           max_duration = 340 * 60
@@ -230,8 +235,9 @@ jobs:
               for filepath in sorted(glob.glob("outbox/*")):
                   name = os.path.basename(filepath)
                   if os.path.isfile(filepath) and not name.startswith("."):
-                      subprocess.run(["curl", "-s", "-X", "POST", f"{tg_api}/sendDocument",
-                                      "-F", f"chat_id={chat_id}", "-F", f"document=@{filepath}"])
+                      for cid in chat_ids:
+                          subprocess.run(["curl", "-s", "-X", "POST", f"{tg_api}/sendDocument",
+                                          "-F", f"chat_id={cid}", "-F", f"document=@{filepath}"])
                       os.remove(filepath)
 
               if os.path.exists("outbox/.stop_signal"):
@@ -280,14 +286,14 @@ jobs:
           '
 
           if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
-            curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${CHAT_ID}" -d "text=🔄 تجديد تلقائي للجلسة لإكمال المهام..." >/dev/null
+            tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
             sleep 10
             curl -s -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
               -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
               -H "Accept: application/vnd.github+json" \
               -d '{"event_type":"wake_hermes"}' >/dev/null
           else
-            curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${CHAT_ID}" -d "text=🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان." >/dev/null
+            tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
             if [ -n "${{ secrets.WORKER_URL }}" ]; then
               curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null
             fi

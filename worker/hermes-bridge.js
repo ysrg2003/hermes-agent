@@ -13,14 +13,16 @@ export default {
     if (url.pathname === "/webhook/event" && request.method === "POST") {
       const eventData = await request.json();
       const summary = JSON.stringify(eventData).slice(0, 800);
-      await fetch(tgBase + "/sendMessage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: env.ALLOWED_CHAT_ID,
-          text: "🔔 إشعار حدث خارجي جديد:\n" + summary
-        })
-      });
+      for (const cid of env.ALLOWED_CHAT_ID.split(",")) {
+        await fetch(tgBase + "/sendMessage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: cid.trim(),
+            text: "🔔 إشعار حدث خارجي جديد:\n" + summary
+          })
+        });
+      }
       return new Response("Event Forwarded", { status: 200 });
     }
 
@@ -28,7 +30,8 @@ export default {
     const update = await request.json();
     const message = update.message;
 
-    if (!message || String(message.chat.id) !== env.ALLOWED_CHAT_ID) {
+    const allowedIds = env.ALLOWED_CHAT_ID.split(",").map(s => s.trim());
+    if (!message || !allowedIds.includes(String(message.chat.id))) {
       return new Response("OK");
     }
 
