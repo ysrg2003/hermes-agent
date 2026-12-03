@@ -18,3 +18,15 @@ optional_mcp_servers:
     args: ["-y", "@vercel/mcp-adapter"]
     env:
       VERCEL_API_TOKEN: "${VERCEL_API_TOKEN}"
+
+  # --- Owner's own MCP servers (his public repos) ---
+  blender:
+    command: uvx
+    args: ["--from", "git+https://github.com/ysrg2003/blender-headless-mcp", "blender-mcp"]
+    # Headless Blender: scene building, rigging, cameras, procedural modeling,
+    # photo-to-2.5D flythroughs, render QA. Requires blender binary in the image.
+
+  mlt-video:
+    command: uvx
+    args: ["--from", "git+https://github.com/ysrg2003/mlt-video-mcp", "mlt-video-mcp"]
+    # MLT (Shotcut/Kdenlive engine) video editing, ffmpeg fallback renderer.
