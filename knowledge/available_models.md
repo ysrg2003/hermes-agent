@@ -199,3 +199,9 @@ each chain escalates upward on failure, across keys then providers.
 - **heavy-3**: `cloudflare-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast` (CLOUDFLARE_API_TOKEN)
 - **heavy-4**: `cloudflare-ai/@cf/openai/gpt-oss-120b` (CLOUDFLARE_API_TOKEN)
 - **heavy-5**: `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` (OPENROUTER_API_KEY)
+## النموذج المجاني المدمج في Hermes (nous/welcome) — بحث 3 ديسمبر 2026
+- Hermes يشحن فعلاً بنموذج مجاني مدمج: `nous/welcome` (طبقة Nous المجانية، بدون حساب وبدون مفتاح API). المصدر: كود Hermes الرسمي hermes_cli/anon_auth.py ووثائق quickstart.
+- **القيد الجوهري:** المطالبة بالطبقة المجانية (welcome trial) تتم مرة واحدة لكل تثبيت عبر أول تشغيل تفاعلي (desktop أو `hermes setup` في طرفية تفاعلية) — والوثائق تنص صراحة: "never in a container, CI or a scripted run". رَناتنا Docker على GitHub Actions = بيئة مستبعدة من المطالبة المباشرة.
+- **المسار الممكن (مجرّب لاحقاً):** المطالبة مرة واحدة من تثبيت تفاعلي حقيقي، ثم حفظ هوية `providers.nous` المجهولة الناتجة (اعتماد `anon_` credential) في مخزن الذاكرة المشترك — الكود "adopts what the shared store already holds"، والهوية المحفوظة تعمل على كل الأسطح (chats, cron, side agents, CLI) وتتبادل JWTs قصيرة تلقائياً بدون refresh token.
+- **مأزق محتمل:** سطح المجهولين مقيد بسر نشر مشترك (`HERMES_ANON_API_SECRET`، مدمج في الحزم الرسمية، يُقرأ من البيئة فقط) — المطالبة خارج حزم Nous الرسمية قد تفشل بدونه. يُختبر عملياً قبل الاعتماد.
+- **الحالة:** يبقى موجه LiteLLM بالمفاتيح المجانية هو المسار الأساسي للرَنات؛ الطبقة المدمجة إضافة احتياطية إن نجح الاستحواذ عليها. تجربة المطالبة التفاعلية في قائمة الانتظار.
