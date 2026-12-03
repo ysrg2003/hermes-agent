@@ -5,9 +5,10 @@
 FROM nousresearch/hermes-agent:latest
 USER root
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends tmux ffmpeg jq pandoc curl \
+ && apt-get install -y -qq --no-install-recommends tmux ffmpeg jq pandoc curl python3-pip \
  && rm -rf /var/lib/apt/lists/* \
- && pip install -q patchright \
+ && (pip3 install -q --break-system-packages patchright || pip3 install -q patchright) \
  && patchright install chromium \
+ && (patchright install-deps chromium || true) \
  && curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
  && chmod +x /usr/local/bin/cloudflared

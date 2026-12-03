@@ -159,7 +159,7 @@ jobs:
             -lc '
               mkdir -p /opt/data/cron /opt/data/memories /opt/data/skills && chmod -R a+rwX /opt/data
               # Baked into the GHCR base image; only run on the upstream fallback.
-              python3 -c "import patchright" 2>/dev/null || { pip install -q patchright && patchright install chromium; } || true
+              python3 -c "import patchright" 2>/dev/null || { (pip3 install -q --break-system-packages patchright || pip3 install -q patchright) && patchright install chromium; } || true
               command -v tmux >/dev/null || { apt-get update -qq && apt-get install -y -qq tmux ffmpeg jq pandoc curl; } || true
               command -v cloudflared >/dev/null || { curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared; } || true
               hermes plugins install hermes-memory-wiki >/dev/null 2>&1 || true
