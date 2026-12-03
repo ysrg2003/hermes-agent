@@ -20,6 +20,17 @@ providers:
     api_key: free-llm        # LiteLLM proxy master key placeholder (local only)
     session_affinity_header: x-litellm-session-id
 
+# Empty-response escalation (owner 55222606, Dec 3): the empty-reply ladder
+# retries the primary, then walks THIS chain instead of dying with "(empty)".
+# In light runs (primary fast-model) an empty turn escalates to the heavy
+# chain automatically; in heavy runs the second entry keeps liveness if the
+# heavy chain itself goes empty. Router aliases resolve through free-router.
+fallback_providers:
+  - provider: free-router
+    model: heavy-model
+  - provider: free-router
+    model: fast-model
+
 toolsets:
   - web
   - file
