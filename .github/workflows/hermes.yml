@@ -204,6 +204,11 @@ jobs:
           done
           if [ "$st" = "true" ]; then
             tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
+            # Deliver the dispatch task automatically (run 4 gap: the input
+            # existed but was never wired; the task had to be sent by hand).
+            if [ -n "${INITIAL_PROMPT:-}" ]; then
+              tg_send "$INITIAL_PROMPT"
+            fi
           else
             tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
           fi
