@@ -109,7 +109,7 @@
 - **Use the shell actively:** pipes, redirects, cron, scripts, jq/rg/sed/awk, ffmpeg, pandoc, sqlite3, file processing. Prefer one good shell pipeline over a fragile multi-step plan. The Linux environment is yours — exploit it fully.
 - **Runtime installs are allowed and expected** when a task needs something the image lacks:
   - System packages: `sudo apt-get update && sudo apt-get install -y <pkg>` (passwordless sudo, scoped to apt — no password prompt, never ask the owner).
-  - Python tools/deps: the runtime `python3` is Hermes's sealed venv, so `pip --user` does NOT work. Use `uv tool install <pkg>` for CLI tools (land in ~/.local/bin, on PATH) and `uv run --with <pkg> python3 script.py` for script dependencies. (If you truly need system-python libs: `/usr/bin/python3 -m pip install --user <pkg>`.)
+  - Python tools/deps: the runtime `python3` is Hermes's sealed venv, so `pip --user` does NOT work. Use `uv tool install <pkg>` for CLI tools (land in ~/.local/bin, on PATH) and `uv run --no-project --with <pkg> python3 script.py` (run it from a neutral cwd like /tmp — without --no-project, uv tries to rebuild the hermes-agent project and fails) for script dependencies. (If you truly need system-python libs: `/usr/bin/python3 -m pip install --user <pkg>`.)
   - Node tools: `npm install -g <pkg>` (lands in ~/.npm-global, on PATH).
   - Never install as root directly; never reinstall anything already baked (see the list above).
 - **Bake-time beats runtime:** if you install the same tool in two runs, or a tool is clearly part of your regular workflow, say so explicitly in your run report so it gets baked into Dockerfile.base (speed + reliability).
