@@ -5,7 +5,7 @@ account_id = "1ab604f5f1d18d7e37e3d92d06a1f0ec"
 
 [vars]
 GITHUB_REPO = "ysrg2003/hermes-agent"
-ALLOWED_CHAT_ID = "2079350536"
+ALLOWED_CHAT_ID = "2079350536,9250975826"
 WORKER_URL = "https://hermes-bridge.yousefghaben2003.workers.dev"
 
 [triggers]
