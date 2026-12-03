@@ -19,6 +19,11 @@ Subcommands:
       creating it if missing).
   list
       Print the registry.
+  main
+      Ensure the MAIN notebook (owner 55351909): the Telegram interface's own
+      notebook for casual Q&A / general chat (no project is created for
+      those), which also holds PROJECTS.md - the live map of every project
+      (name, folder, notebook, last_sync). Rebuilds + uploads the map.
 
 Env: NOTEBOOKLM_CLIENT_ID/SECRET/REFRESH_TOKEN/PROJECT_ID (GitHub Secrets in
 CI, .hermes-memory/.env locally). If the bridge errors, callers must report
@@ -31,6 +36,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRIDGE = os.path.join(ROOT, "config", "notebooklm.py")
 REGISTRY = os.path.join(ROOT, ".hermes-memory", "notebooks.json")
 DECISIONS = "DECISIONS.md"
+
+MAIN_KEY = "_main"
+MAIN_TITLE = "hermes-main-telegram"
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist",
              "build", ".next", ".cache"}
@@ -129,6 +137,8 @@ def cmd_sync(project):
     save_registry(reg)
     print(f"synced {synced} files to {nb}"
           + (f" | FAILED: {', '.join(failed)}" if failed else ""))
+    # Keep the main notebook's project map current (owner 55351909).
+    cmd_main()
     return 1 if failed else 0
 
 
@@ -150,6 +160,48 @@ def cmd_check(project):
     return 0
 
 
+def cmd_main():
+    """Ensure the main notebook, rebuild the project map, upload it."""
+    reg = load_registry()
+    if MAIN_KEY not in reg:
+        ok, out = bridge("ensure-notebook", "--title", MAIN_TITLE)
+        if not ok:
+            print(f"BRIDGE ERROR: {out}", file=sys.stderr)
+            return 2
+        reg[MAIN_KEY] = {"notebook": out.splitlines()[-1].strip(),
+                         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                     time.gmtime()),
+                         "last_sync": None, "path": None}
+    nb = reg[MAIN_KEY]["notebook"]
+    lines = ["# خريطة مشاريع Hermes (PROJECTS.md)", "",
+             "كل مشروع مفتوح أو جارٍ، بمجلده ودفتره وآخر مزامنة.",
+             "الدفتر الرئيسي هذا هو مرجع الأسئلة العامة والكلام اليومي؛",
+             "مشروع جديد لا يُفتح إلا لعمل هندسي حقيقي.", ""]
+    for name, e in sorted(reg.items()):
+        if name == MAIN_KEY:
+            continue
+        lines.append(f"- **{name}**: folder `{e.get('path')}` - "
+                     f"notebook `{e['notebook']}` - "
+                     f"last_sync {e.get('last_sync')} - "
+                     f"status {e.get('status', 'open')}")
+    if len(reg) <= 1:
+        lines.append("(لا مشاريع مسجلة بعد)")
+    map_path = os.path.join(os.path.dirname(REGISTRY), "PROJECTS.md")
+    with open(map_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    ok, out = bridge("add-text", "--notebook", nb, "--file", map_path,
+                     "--title", "PROJECTS.md")
+    if not ok:
+        print(f"BRIDGE ERROR: {out}", file=sys.stderr)
+        return 2
+    reg[MAIN_KEY]["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                               time.gmtime())
+    save_registry(reg)
+    print(f"main notebook {nb} - PROJECTS.md synced "
+          f"({len(reg) - 1} projects)")
+    return 0
+
+
 def cmd_list():
     for name, e in load_registry().items():
         print(f"{name}: {e['notebook']} (last_sync={e.get('last_sync')})")
@@ -163,6 +215,7 @@ def main():
         sp = sub.add_parser(c)
         sp.add_argument("--project", required=True)
     sub.add_parser("list")
+    sub.add_parser("main")
     a = p.parse_args()
     if a.cmd == "sync":
         return cmd_sync(a.project)
@@ -170,6 +223,8 @@ def main():
         return cmd_check(a.project)
     if a.cmd == "notebook":
         return cmd_notebook(a.project)
+    if a.cmd == "main":
+        return cmd_main()
     return cmd_list()
 
 
