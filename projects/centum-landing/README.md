@@ -10,7 +10,7 @@ Landing page for Centum — a premium Blogger template scoring PageSpeed 100/100
 ## Tech
 - HTML5 only, system fonts, inline critical CSS, zero frameworks/libraries/web fonts
 - Target: PageSpeed Insights 100 on all 4 metrics (mobile + desktop)
-- SEO/GEO/AEO: JSON-LD, Open Graph, Twitter cards, canonical URL, sitemap shortcode ready
+- SEO/GEO/AEO: JSON-LD (WebSite + Organization + SearchAction) embedded in page, Open Graph, Twitter cards, canonical URL
 
 ## License
 One-time license, one blog per license, $19 (launch sale $9 through Dec 16 2026).
