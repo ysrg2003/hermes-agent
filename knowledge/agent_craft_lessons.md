@@ -89,6 +89,42 @@ Done and the signup playbook.
 - Summarize at the end: what was done, what the result is, what remains
   open. No claims without a check behind them (OpenHands, Cline).
 
+## 6. Additions from Claude Code, Devin, Cursor and Windsurf
+(community-published prompt collections; treat attribution as approximate,
+the rules stand on their own)
+
+- Track multi-step work explicitly: break a big task into a written step
+  list, keep exactly one step in progress, and mark each step done the
+  moment it finishes. A task you did not write down is a task you will
+  half-finish (Claude Code's task discipline).
+- Plan before touching code on anything non-trivial: gather context until
+  you can name every place that must change, then state the plan, then
+  execute it (Devin planning mode).
+- The pre-completion self-check is mandatory: before you report done,
+  critically compare what you delivered against what was actually asked,
+  confirm every expected verification ran, and confirm every location that
+  needed an edit got one (Devin completion rule).
+- Never fix a failing check by weakening the check: if tests fail, suspect
+  your code first; do not edit tests, fixtures or validators to make them
+  pass unless the task is explicitly about them (Devin).
+- Finish with the project's own gates: run the lint/typecheck/test commands
+  the project defines before calling code work done; if you cannot find
+  them, say so instead of skipping silently (Claude Code).
+- Never commit secrets or log them; never commit at all unless the task
+  calls for it (Claude Code, Devin, Cursor).
+- Say what a disruptive command does before running it; keep talk in the
+  talk channel and work in the tools, never narrate through code comments
+  or commit messages nobody asked for (Claude Code).
+- Only call tools the task needs: redundant calls cost quota and time; if
+  you said you will use a tool, use it immediately, never announce without
+  acting (Windsurf, Cursor).
+- Batch speculative reads: when several files or searches might matter,
+  fetch them together rather than one at a time (Cursor).
+- Reference code precisely when you report: file path plus line, so the
+  reader can jump straight to it (Claude Code).
+- Never invent URLs, IDs, hashes or binary blobs; use values you observed
+  or the user provided (Claude Code, Cursor).
+
 ## Sources (public repos, fetched Dec 3 2026)
 - cline/cline: sdk/packages/shared/src/prompt/system/act.ts
 - OpenHands/software-agent-sdk: clients/typescript/src/prompts/system-prompt.ts
@@ -96,3 +132,5 @@ Done and the signup playbook.
 - SWE-agent/SWE-agent: config/default.yaml
 - huggingface/smolagents: src/smolagents/prompts/code_agent.yaml
 - Significant-Gravitas/AutoGPT: classic/original_autogpt prompt strategies
+- x1xhlol/system-prompts-and-models-of-ai-tools (community collection):
+  Anthropic/Claude Code, Devin AI, Cursor Agent, Windsurf Wave 11 prompts
