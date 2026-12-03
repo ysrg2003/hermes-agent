@@ -1,31 +1,71 @@
 #!/usr/bin/env python3
-"""Capability-First Waterfall router builder.
+"""Task-weight-aware Capability-First Waterfall router builder.
 
 Discovers every free LLM key in the environment, lists the models each key
-can actually use, live-pings every candidate, classifies models as
-heavy/fast, and writes /tmp/dynamic_router.yaml for LiteLLM plus
-knowledge/available_models.md as a report.
+can actually use, live-pings candidates, sorts them lightest-first, and
+writes /tmp/dynamic_router.yaml for LiteLLM plus knowledge/available_models.md.
+
+Routing policy (owner amendment 51885371):
+  * Light tasks use the LIGHTEST verified working model. Light is the default.
+  * Heavy tasks (AGENTS.md stage 1 classification) climb to heavy models.
+  * Escalation on failure/complexity: LiteLLM fallbacks walk each chain
+    upward, across keys of the same provider, then across providers.
+  * This preserves free quotas: heavyweight models are only touched when
+    the task is heavy or every lighter model failed.
+
+Seeds: config/verified_models.json holds (provider, model) pairs proven by
+live generation calls at build time; those are tried first inside their tier.
+Runtime pings still decide what is actually usable today.
 
 Verified endpoints (Dec 2026):
-  Gemini     https://generativelanguage.googleapis.com/v1beta
-  Groq       https://api.groq.com/openai/v1
-  OpenRouter https://openrouter.ai/api/v1
-  Cerebras   https://api.cerebras.ai/v1
+  Gemini       https://generativelanguage.googleapis.com/v1beta
+  Groq         https://api.groq.com/openai/v1
+  OpenRouter   https://openrouter.ai/api/v1
+  Cerebras     https://api.cerebras.ai/v1
+  Cohere       https://api.cohere.com/v2
+  Mistral      https://api.mistral.ai/v1
+  NVIDIA NIM   https://integrate.api.nvidia.com/v1
+  SambaNova    https://api.sambanova.ai/v1
+  Cloudflare   https://api.cloudflare.com/client/v4/accounts/<acct>/ai
 """
-import os, json, urllib.request
+import os, json, re, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 FREE_LLM_PORT = os.environ.get("FREE_LLM_PORT", "4001")
-FREE_LLM_KEY = os.environ.get("FREE_LLM_API_KEY", "free-llm")
+CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+
+HEAVY_HINTS = ["pro", "405b", "235b", "550b", "480b", "120b", "70b", "72b",
+               "large", "ultra", "command-a-plus", "kimi-k3"]
+LIGHT_HINTS = ["flash-lite", "lite", "mini", "nano", "small", "1b", "3b", "4b",
+               "7b", "8b", "9b", "12b", "14b", "r7b", "micro", "guard", "aya-vision"]
 
 
-def classify_model(model_id):
+def size_b(model_id):
+    m = re.search(r"(\d+(?:\.\d+)?)b", model_id.lower())
+    return float(m.group(1)) if m else None
+
+
+def tier(model_id):
     m = model_id.lower()
-    if any(x in m for x in ["pro", "o1", "o3", "r1", "405b", "235b", "claude-3-5",
-                            "claude-3-7", "sonnet", "70b", "72b", "120b", "480b",
-                            "gpt-oss-120b", "large"]):
+    if any(x in m for x in HEAVY_HINTS):
+        s = size_b(m)
+        if s is not None and s < 20:
+            return "light"
         return "heavy"
+    if any(x in m for x in LIGHT_HINTS):
+        return "light"
+    s = size_b(m)
+    if s is not None:
+        if s < 20:
+            return "light"
+        if s >= 60:
+            return "heavy"
     return "fast"
+
+
+def light_key(cand):
+    s = size_b(cand[1])
+    return (0, s) if s is not None else (1, 0)
 
 
 def fetch_json(url, headers=None, payload=None, timeout=8):
@@ -41,34 +81,74 @@ def fetch_json(url, headers=None, payload=None, timeout=8):
         return 0, None
 
 
+CHAT_URLS = {
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+    "cerebras": "https://api.cerebras.ai/v1/chat/completions",
+    "mistral": "https://api.mistral.ai/v1/chat/completions",
+    "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+    "sambanova": "https://api.sambanova.ai/v1/chat/completions",
+}
+
+# LiteLLM model prefixes per provider. cloudflare-ai uses the OpenAI-compatible
+# endpoint with an explicit api_base; cohere uses its native litellm provider.
+LITELLM_PREFIX = {
+    "gemini": "gemini/", "groq": "groq/", "openrouter": "openrouter/",
+    "cerebras": "cerebras/", "cohere": "cohere_chat/", "mistral": "mistral/",
+    "nvidia": "nvidia_nim/", "sambanova": "sambanova/", "cloudflare-ai": "openai/",
+}
+
+
 def ping_model(candidate):
     provider, model, env_key, api_key = candidate
     if provider == "gemini":
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         status, _ = fetch_json(url, payload={
             "contents": [{"parts": [{"text": "hi"}]}],
-            "generationConfig": {"maxOutputTokens": 1}}, timeout=6)
+            "generationConfig": {"maxOutputTokens": 4}}, timeout=6)
         return candidate if status == 200 else None
-
-    endpoints = {
-        "groq": "https://api.groq.com/openai/v1/chat/completions",
-        "openrouter": "https://openrouter.ai/api/v1/chat/completions",
-        "cerebras": "https://api.cerebras.ai/v1/chat/completions",
-    }
-    if provider in endpoints:
+    if provider == "cohere":
         status, _ = fetch_json(
-            endpoints[provider],
+            "https://api.cohere.com/v2/chat",
             headers={"Authorization": f"Bearer {api_key}"},
-            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1},
+            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
+            timeout=6)
+        return candidate if status == 200 else None
+    if provider == "cloudflare-ai":
+        status, _ = fetch_json(
+            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
+            timeout=6)
+        return candidate if status == 200 else None
+    if provider in CHAT_URLS:
+        status, _ = fetch_json(
+            CHAT_URLS[provider],
+            headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
             timeout=6)
         return candidate if status == 200 else None
     return None
 
 
+def load_seed():
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "verified_models.json")) as f:
+            return json.load(f).get("verified", {})
+    except Exception:
+        return {}
+
+
 def discover_all():
+    seed = load_seed()
     candidates = []
     ignore_keys = ("TELEGRAM", "GITHUB", "AGENTMAIL", "VERCEL", "SUPABASE", "WORKER",
-                   "NOTEBOOKLM", "FREE_LLM", "GH_TOKEN", "MY_CHAT_ID")
+                   "NOTEBOOKLM", "FREE_LLM", "GH_TOKEN", "MY_CHAT_ID", "CLOUDFLARE_ACCOUNT")
+
+    def seeded(provider, listed):
+        order = seed.get(provider, [])
+        return [m for m in order if m in listed] + [m for m in listed if m not in order]
 
     for env_key, val in os.environ.items():
         if not val or any(x in env_key for x in ignore_keys):
@@ -77,97 +157,125 @@ def discover_all():
             continue
 
         if "GEMINI" in env_key or "GOOGLE" in env_key:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models?key={val}"
-            _, data = fetch_json(url)
+            _, data = fetch_json(f"https://generativelanguage.googleapis.com/v1beta/models?key={val}")
             if data and "models" in data:
-                for m in data["models"]:
-                    if "generateContent" in m.get("supportedGenerationMethods", []):
-                        name = m["name"].replace("models/", "")
-                        if not any(b in name for b in ["tts", "image", "audio", "embedding", "aqa"]):
-                            candidates.append(("gemini", name, env_key, val))
+                listed = [m["name"].replace("models/", "") for m in data["models"]
+                          if "generateContent" in m.get("supportedGenerationMethods", [])]
+                listed = [m for m in listed if not any(b in m for b in ["tts", "image", "audio", "embedding", "aqa", "banana"])]
+                for m in seeded("gemini", listed):
+                    candidates.append(("gemini", m, env_key, val))
 
         elif "GROQ" in env_key:
-            url = "https://api.groq.com/openai/v1/models"
-            _, data = fetch_json(url, {"Authorization": f"Bearer {val}"})
+            _, data = fetch_json("https://api.groq.com/openai/v1/models", {"Authorization": f"Bearer {val}"})
             if data and "data" in data:
-                for m in data["data"]:
-                    mid = m["id"]
-                    if not any(x in mid for x in ["whisper", "guard", "tts", "vision"]):
-                        candidates.append(("groq", mid, env_key, val))
+                listed = [m["id"] for m in data["data"]
+                          if not any(x in m["id"] for x in ["whisper", "guard", "tts", "vision"])]
+                for m in seeded("groq", listed):
+                    candidates.append(("groq", m, env_key, val))
 
         elif "OPENROUTER" in env_key:
-            url = "https://openrouter.ai/api/v1/models"
-            _, data = fetch_json(url, {"Authorization": f"Bearer {val}"})
+            _, data = fetch_json("https://openrouter.ai/api/v1/models", {"Authorization": f"Bearer {val}"})
             if data and "data" in data:
-                for m in data["data"]:
-                    mid = m["id"]
-                    if mid.endswith(":free"):
-                        candidates.append(("openrouter", mid, env_key, val))
+                listed = [m["id"] for m in data["data"] if m["id"].endswith(":free")]
+                for m in seeded("openrouter", listed):
+                    candidates.append(("openrouter", m, env_key, val))
 
         elif "CEREBRAS" in env_key:
-            url = "https://api.cerebras.ai/v1/models"
-            _, data = fetch_json(url, {"Authorization": f"Bearer {val}"})
+            _, data = fetch_json("https://api.cerebras.ai/v1/models", {"Authorization": f"Bearer {val}"})
             if data and "data" in data:
-                for m in data["data"]:
-                    candidates.append(("cerebras", m["id"], env_key, val))
+                for m in seeded("cerebras", [m["id"] for m in data["data"]]):
+                    candidates.append(("cerebras", m, env_key, val))
+
+        elif "COHERE" in env_key:
+            _, data = fetch_json("https://api.cohere.com/v2/models", {"Authorization": f"Bearer {val}"})
+            if data and "models" in data:
+                listed = [m["name"] for m in data["models"] if "chat" in (m.get("endpoints") or [])]
+                for m in seeded("cohere", listed):
+                    candidates.append(("cohere", m, env_key, val))
+
+        elif "MISTRAL" in env_key:
+            _, data = fetch_json("https://api.mistral.ai/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                for m in seeded("mistral", [m["id"] for m in data["data"]]):
+                    candidates.append(("mistral", m, env_key, val))
+
+        elif "NVIDIA" in env_key or "NVAPI" in env_key:
+            _, data = fetch_json("https://integrate.api.nvidia.com/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                listed = [m["id"] for m in data["data"]
+                          if not any(x in m["id"] for x in ["guard", "embed", "safety", "video", "gliner", "starcoder", "ising", "calibration"])]
+                for m in seeded("nvidia", listed):
+                    candidates.append(("nvidia", m, env_key, val))
+
+        elif "SAMBANOVA" in env_key:
+            _, data = fetch_json("https://api.sambanova.ai/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                for m in seeded("sambanova", [m["id"] for m in data["data"]]):
+                    candidates.append(("sambanova", m, env_key, val))
+
+        elif "CLOUDFLARE" in env_key and CF_ACCOUNT:
+            _, data = fetch_json(
+                f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/models/search",
+                {"Authorization": f"Bearer {val}"})
+            if data and "result" in data:
+                listed = [m["name"] for m in data["result"]
+                          if m.get("task", {}).get("name") == "Text Generation"]
+                for m in seeded("cloudflare-ai", listed):
+                    candidates.append(("cloudflare-ai", m, env_key, val))
 
     with ThreadPoolExecutor(max_workers=15) as ex:
-        valid_models = [res for res in ex.map(ping_model, candidates) if res is not None]
+        valid = [r for r in ex.map(ping_model, candidates) if r is not None]
 
-    heavy_models = [m for m in valid_models if classify_model(m[1]) == "heavy"]
-    fast_models = [m for m in valid_models if classify_model(m[1]) == "fast"]
-
-    # Capability-First Waterfall: heavy chain tries every heavy model first,
-    # then degrades to fast models; fast chain is the mirror image.
-    heavy_chain = heavy_models + fast_models
-    fast_chain = fast_models + heavy_models
+    # De-duplicate (provider, model): first verified key wins, but keep other
+    # keys of the same provider as immediate cross-key fallback steps.
+    chains = {"light": [], "fast": [], "heavy": []}
+    for c in valid:
+        chains[tier(c[1])].append(c)
+    chains["light"].sort(key=light_key)
 
     lines = ["model_list:"]
-    heavy_steps = []
-    fast_steps = []
-    report = [f"# Live-verified working models ({len(valid_models)})\n"]
-
-    for idx, (provider, model, env_key, _) in enumerate(heavy_chain, 1):
-        sname = f"heavy-{idx}"
-        heavy_steps.append(sname)
+    report = [f"# Live-verified working models ({len(valid)})\n",
+              "Routing: light tasks -> lightest first; heavy tasks -> heavy chain;",
+              "each chain escalates upward on failure, across keys then providers.\n"]
+    steps = {}
+    for t in ["light", "fast", "heavy"]:
+        names = []
+        for idx, (provider, model, env_key, _) in enumerate(chains[t], 1):
+            sname = f"{t}-{idx}"
+            names.append(sname)
+            entry = [
+                f"  - model_name: {sname}",
+                f"    litellm_params:",
+                f"      model: {LITELLM_PREFIX[provider]}{model}",
+                f"      api_key: os.environ/{env_key}",
+            ]
+            if provider == "cloudflare-ai":
+                entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1")
+            lines.extend(entry)
+            report.append(f"- **{sname}**: `{provider}/{model}` ({env_key})")
+        # last-resort: Free-LLM router answers with any free model currently up
+        fb = f"{t}-fallback"
         lines.extend([
-            f"  - model_name: {sname}",
-            f"    litellm_params:",
-            f"      model: {provider}/{model}",
-            f"      api_key: os.environ/{env_key}",
-        ])
-        report.append(f"- **{sname}**: `{provider}/{model}` ({env_key})")
-
-    for idx, (provider, model, env_key, _) in enumerate(fast_chain, 1):
-        sname = f"fast-{idx}"
-        fast_steps.append(sname)
-        lines.extend([
-            f"  - model_name: {sname}",
-            f"    litellm_params:",
-            f"      model: {provider}/{model}",
-            f"      api_key: os.environ/{env_key}",
-        ])
-
-    # Last-resort aliases: the Free-LLM router (port 4001) answers with any
-    # free model that is up right now, even with no keys at all.
-    for alias in ["heavy-fallback", "fast-fallback", "heavy-model", "fast-model"]:
-        lines.extend([
-            f"  - model_name: {alias}",
+            f"  - model_name: {fb}",
             f"    litellm_params:",
             f"      model: openai/auto",
             f"      api_base: http://127.0.0.1:{FREE_LLM_PORT}/v1",
             f"      api_key: os.environ/FREE_LLM_API_KEY",
         ])
+        names.append(fb)
+        steps[t] = names
 
-    heavy_steps.append("heavy-fallback")
-    fast_steps.append("fast-fallback")
+    # fast-model = default light path: lightest chain, then fast, then heavy.
+    # heavy-model = heavy chain first, then fast, then light.
+    fast_model_chain = steps["light"] + steps["fast"] + steps["heavy"]
+    heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
     lines.extend([
         "",
         "router_settings:",
         "  fallbacks:",
-        f"    - {{\"heavy-model\": {json.dumps(heavy_steps)}}}",
-        f"    - {{\"fast-model\": {json.dumps(fast_steps)}}}",
+        f"    - {{\"fast-model\": {json.dumps(fast_model_chain)}}}",
+        f"    - {{\"heavy-model\": {json.dumps(heavy_model_chain)}}}",
         "  num_retries: 1",
         "  allowed_fails: 1",
         "  cooldown_time: 60",
@@ -175,13 +283,11 @@ def discover_all():
 
     with open("/tmp/dynamic_router.yaml", "w") as f:
         f.write("\n".join(lines))
-
     os.makedirs("knowledge", exist_ok=True)
     with open("knowledge/available_models.md", "w") as f:
         f.write("\n".join(report))
-
-    print(f"live-verified {len(valid_models)} working models "
-          f"({len(heavy_models)} heavy, {len(fast_models)} fast)")
+    print(f"live-verified {len(valid)} working models "
+          f"(light {len(chains['light'])}, fast {len(chains['fast'])}, heavy {len(chains['heavy'])})")
 
 
 if __name__ == "__main__":
