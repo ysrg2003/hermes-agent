@@ -1,6 +1,15 @@
 # Hermes Agent — main configuration (copied to /opt/data/config.yaml at session start)
 # Verified against hermes-agent.nousresearch.com/docs (Dec 2026).
 
+# First-touch flows: never offer the profile-build interrogation; treat the
+# install as already onboarded so restarts never re-fire first-contact menus.
+onboarding:
+  profile_build: "off"
+  seen:
+    profile_build_offered: true
+    busy_input_prompt: true
+    tool_progress_prompt: true
+
 model:
   provider: free-router      # the local LiteLLM waterfall router (started by hermes.yml)
   default: heavy-model       # alias served by the router; "fast-model" also available

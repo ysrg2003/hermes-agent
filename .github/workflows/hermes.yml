@@ -200,7 +200,7 @@ jobs:
               flock -n /tmp/git_sync.lock -c '
                 python3 config/sanitize.py || true
                 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
-                git add .hermes-memory/memories .hermes-memory/skills .hermes-memory/state.db config/config.yaml custom_skills/ knowledge/ 2>/dev/null || true
+                git add .hermes-memory/memories .hermes-memory/skills .hermes-memory/state.db .hermes-memory/config.yaml config/config.yaml custom_skills/ knowledge/ 2>/dev/null || true
                 if ! git diff --staged --quiet; then
                   git config user.name "Hermes Agent"
                   git config user.email "hermes-bot@users.noreply.github.com"
