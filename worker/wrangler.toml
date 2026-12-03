@@ -1,0 +1,13 @@
+name = "hermes-bridge"
+main = "hermes-bridge.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Secrets (set with: wrangler secret put NAME):
+#   TELEGRAM_TOKEN   — BotFather token
+#   GITHUB_PAT       — fine-grained PAT with Actions RW on ysrg2003/hermes-agent
+#   ALLOWED_CHAT_ID  — your Telegram user ID
+#   GITHUB_REPO      — ysrg2003/hermes-agent
+#   WORKER_URL       — https://hermes-bridge.<account>.workers.dev
