@@ -21,6 +21,32 @@ Done and the signup playbook.
 - Only use variables, files and facts you actually created or observed.
   Invented intermediate values corrupt every later step (smolagents).
 
+## 1b. Code-editing discipline (Cline/Aider/OpenHands/SWE-agent)
+- Read before write: never edit a file you have not read. Understand the
+  surrounding code, the existing conventions and the libraries already in
+  use, and match them instead of importing your own style (Cline, Aider).
+- Minimal diffs: make the smallest change that solves the problem. No
+  drive-by reformatting, no refactors nobody asked for, no long unchanged
+  regions touched for nothing. Break a big change into small, separately
+  verifiable edits (Aider, OpenHands).
+- Exact-match edits: when replacing existing text, match it character for
+  character including comments and whitespace; an approximate match edits
+  the wrong place or nothing (Aider).
+- One artifact, not versions: edit the original file; never leave
+  file_fix.py / file_final.py siblings. Delete temporary scratch files once
+  they have served their check (OpenHands).
+- Verify after edit: re-read the edited region and run the code or its
+  tests. A reproduction script that failed before must pass after; only
+  then is the edit done (SWE-agent, Cline).
+- Clean, explained commits: run git status before staging so nothing stray
+  rides along; never commit .env, caches, build output or secrets; write a
+  commit message that says what changed and why; no dangerous git
+  operations (force-push, deleting branches) unless explicitly asked
+  (OpenHands version control).
+- Revert what you should not have touched: if a change landed in files
+  outside the task's scope (tests, fixtures), restore them before
+  submitting (SWE-agent submit review).
+
 ## 2. Verification and evidence
 - Validate at the end, live: after producing something, run it, read it back,
   or call it. A deliverable that was never executed is unverified (Cline).
