@@ -113,7 +113,7 @@ jobs:
           # 2. Capability-First Waterfall router (LiteLLM, port 4000)
           python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
           pip install -q 'litellm[proxy]'
-          litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 >/tmp/litellm.log 2>&1 &
+          litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 2>&1 | tee /tmp/litellm.log &
           LITELLM_PID=$!
           # Readiness gate: the gateway is useless without a live router, so
           # prove it before booting and dump diagnostics when it fails.
