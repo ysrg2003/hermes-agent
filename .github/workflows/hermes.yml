@@ -27,6 +27,8 @@ env:
   INITIAL_PROMPT: ${{ github.event.client_payload.initial_prompt || github.event.inputs.initial_prompt }}
   FREE_LLM_API_KEY: fllm-hermes-static-router-key
   FREE_LLM_PORT: "4001"
+  # Proxy binds 127.0.0.1 on an ephemeral runner; no auth needed.
+  LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY: "true"
 
 jobs:
   live-session:
