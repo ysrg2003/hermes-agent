@@ -208,10 +208,11 @@ jobs:
             tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
           fi
 
-          # 4. Periodic safe-save loop every 15 minutes
+          # 4. Periodic safe-save loop every 2 minutes (batch 5: run 4 lost
+          # an outcome because nothing was committed before the session died)
           (
             while true; do
-              sleep 300
+              sleep 120
               flock -n /tmp/git_sync.lock -c '
                 python3 config/sanitize.py || true
                 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
