@@ -61,6 +61,15 @@ detached, /browser connect) -> patchright python script -> plain requests
 - Groq: `signup_blocked` is network/IP-level. Try different egress if you
   have one; otherwise document it as the blocker.
 
+
+
+## Identity rules per platform (owner 53303878)
+
+- **Gemini / Google AI Studio is Gmail-only:** registrations and API keys
+  go through a Google account, NEVER via addy.io aliases. Hermes gets its
+  Gemini keys through the onboarding Gmail sign-in (see
+  knowledge/bootstrap_sequence.md), not through any addy.io address.
+
 ## Known-blocked email-domain combos (owner 53301533)
 
 Platforms that reject a given email domain are wasted attempts. NEVER try
