@@ -33,6 +33,10 @@ toolsets:
   - session_search
   - delegation
   - todo
+  - cronjob            # cronjob_manage: self-scheduled reminders/follow-ups (jobs.json persists in git)
+
+cron:
+  allow_agent_scheduling: true   # let scheduled runs manage follow-up jobs too
 
 tts:
   provider: edge             # free, no API key needed
@@ -40,9 +44,12 @@ tts:
     voice: ar-EG-SalmaNeural # Egyptian Arabic voice
     speed: 1.0
 
-# Speech-to-text for Telegram voice memos: Groq Whisper (free tier) via GROQ_API_KEY in .env
+# Speech-to-text for Telegram voice memos: local faster-whisper (free, NO key).
+# No explicit stt.provider on purpose: Hermes auto-detects local -> groq -> openai,
+# so a missing API key never hard-fails a voice memo. small beats base for Arabic.
 stt:
-  provider: groq
+  local:
+    model: "small"
 
 # Owner decision (Dec 3, 2026): full autonomy - no per-command approval taps.
 approvals:
