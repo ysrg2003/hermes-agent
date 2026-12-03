@@ -17,11 +17,14 @@ RUN apt-get update -qq \
  && rm -rf /var/lib/apt/lists/*
 
 # --- Python tooling: browser automation, STT, media, utils ---
-RUN (pip3 install -q --break-system-packages patchright faster-whisper yt-dlp uv \
-      requests beautifulsoup4 lxml \
+RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
+ && (python3 -m pip install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml \
+      || (python3 -m ensurepip --upgrade && python3 -m pip install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml) \
+      || pip3 install -q --break-system-packages patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml \
       || pip3 install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml) \
- && patchright install chromium \
- && (patchright install-deps chromium || true)
+ && python3 -c "import patchright, faster_whisper; print('py deps visible to runtime python: OK')" \
+ && (python3 -m patchright install chromium || patchright install chromium) \
+ && (python3 -m patchright install-deps chromium || patchright install-deps chromium || true)
 
 # --- STT model baked in: faster-whisper "small" (Arabic-capable, free, no key).
 # Pre-download so the first voice memo doesn't trigger a runtime download. ---
