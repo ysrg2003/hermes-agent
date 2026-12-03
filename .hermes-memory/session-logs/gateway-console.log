@@ -37,3 +37,7 @@
 2026-12-03 16:57:45,670 WARNING agent.auxiliary_client: Auxiliary title_generation: main provider custom is unavailable and no fallback_chain / fallback_providers is configured — refusing to guess another logged-in provider. Re-authenticate (`hermes model`) or declare a fallback.
 2026-12-03 16:57:45,671 WARNING agent.auxiliary_client: Auxiliary title_generation: request timed out on auto and all fallbacks exhausted (fallback_chain + main agent model). Raising the primary error.
 2026-12-03 16:57:45,672 WARNING agent.title_generator: Title generation failed: Request timed out.
+2026-12-03 17:03:36,201 WARNING agent.auxiliary_client: Auxiliary title_generation: request to http://127.0.0.1:4000/v1/ timed out after 30.0s (raise auxiliary.title_generation.timeout for slow or reasoning models) on auto, trying fallback
+2026-12-03 17:03:36,206 WARNING agent.auxiliary_client: Auxiliary title_generation: main provider custom is unavailable and no fallback_chain / fallback_providers is configured — refusing to guess another logged-in provider. Re-authenticate (`hermes model`) or declare a fallback.
+2026-12-03 17:03:36,207 WARNING agent.auxiliary_client: Auxiliary title_generation: request timed out on auto and all fallbacks exhausted (fallback_chain + main agent model). Raising the primary error.
+2026-12-03 17:03:36,208 WARNING agent.title_generator: Title generation failed: Request timed out.
