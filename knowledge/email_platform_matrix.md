@@ -31,7 +31,7 @@
 | Dahl Inference (dahl-inference) | untested | untested | untested |  |
 | Fireworks AI (fireworks-ai) | untested | untested | untested |  |
 | FreeInference (freeinference) | untested | untested | untested |  |
-| Friendli AI (friendli-ai) | untested | untested | untested |  |
+| Friendli AI (friendli-ai) | walled:credit | walled:credit | walled:credit | المفتاح يوثّق (GET /models=200) لكن chat=403 «no remaining credits» — Tier 0 بلا رصيد صالح (قياس 2026-12-03 14:03) |
 | Gonka Broker (gonka-broker) | untested | untested | untested |  |
 | Google AI Studio (google-ai-studio) | works | fail:رفض إنشاء حساب Google من نطاق addy.io | untested | هويات Google عبر Gmail حقيقي فقط |
 | Google Vertex AI express mode (Gemini Enterprise Agent Platform) (vertex-ai-express) | untested | untested | untested |  |
