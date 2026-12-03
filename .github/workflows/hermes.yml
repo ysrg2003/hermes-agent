@@ -142,6 +142,14 @@ jobs:
           fi
           if [ -d /tmp/hermes-vault-restore/.git ]; then
             rsync -a /tmp/hermes-vault-restore/.hermes-memory/ .hermes-memory/ && echo "vault restore: state remounted" || echo "vault restore: rsync failed"
+            # Config and prompt are CODE, not state: the restore carries last
+            # run's copies, so repo changes (fallback_providers, auxiliary
+            # routing, rules) would silently never reach the gateway. Re-apply
+            # the repo versions AFTER the restore (bug found Dec 3: the cp at
+            # boot was being overwritten by this rsync).
+            cp config/config.yaml .hermes-memory/config.yaml 2>/dev/null || true
+            cp config/system_prompt.md .hermes-memory/SOUL.md 2>/dev/null || true
+            echo "config+prompt re-applied from repo over restored state"
           else
             echo "vault restore: no prior state (first boot)"
           fi
