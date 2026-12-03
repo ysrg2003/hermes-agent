@@ -1,0 +1,7 @@
+[safe]
+	directory = /opt/data/workspace
+[user]
+	name = Hermes Agent
+	email = hermes-bot@users.noreply.github.com
+[pull]
+	rebase = true
