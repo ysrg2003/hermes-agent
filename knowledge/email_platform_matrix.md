@@ -26,7 +26,7 @@
 | Cerebras (cerebras) | untested | untested | untested |  |
 | Cerebrium (cerebrium) | untested | untested | untested |  |
 | CheapLLM (cheapllm) | untested | untested | untested |  |
-| Cloudflare Workers AI (cloudflare-workers-ai) | works | untested | untested |  |
+| Cloudflare Workers AI (cloudflare-workers-ai) | works | untested | untested | حسابان: الأول (1ab604f5) الحصة اليومية تنفد وتتجدد؛ الثاني (f175cd2e، توكن main-agent-workers-ai) موثّق active عبر tokens/verify في 2026-12-03 13:57 ومخزّن كـ CLOUDFLARE_AI_KEY_4 |
 | Cohere (cohere) | works | untested | fail:نطاق مصنف مؤقت | run 4 |
 | Dahl Inference (dahl-inference) | untested | untested | untested |  |
 | Fireworks AI (fireworks-ai) | untested | untested | untested |  |
