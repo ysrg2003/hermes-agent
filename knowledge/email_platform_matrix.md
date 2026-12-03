@@ -91,7 +91,7 @@
 | Vercel AI Gateway (vercel-ai-gateway) | untested | untested | untested |  |
 | VLM Run Gateway (vlm-run) | untested | untested | untested |  |
 | Volcengine Ark (ByteDance Doubao) (volcengine-ark) | untested | untested | untested |  |
-| Voyage AI (embeddings & rerankers) (voyage-ai) | untested | untested | untested |  |
+| Voyage AI (embeddings & rerankers) (voyage-ai) | works (G1، مفتاح موثّق بنداء embeddings حي 200 — المسح 2026-12-03) | untested | untested | trial_credits في الكتالوج لكن الطبقة المجانية تعمل بلا بطاقة |
 | Z.AI (GLM) (z-ai) | untested | untested | untested |  |
 | Zhipu BigModel (China) (zhipu-bigmodel) | untested | untested | untested |  |
 | Zro (MoonMath) (zro) | untested | untested | untested |  |
