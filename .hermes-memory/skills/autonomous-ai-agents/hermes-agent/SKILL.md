@@ -44,13 +44,6 @@ Never answer "Hermes can't do that" from memory. Hermes ships far more than this
 
 ## Quick Start
 
-**Heartbeat & Resume Workflow**
-When a session stalls for >10 minutes without visible progress, immediately send a one-line heartbeat status and any ready results. If stuck in a model call, terminate it and switch to an alternative strategy. Silence beyond this point results in session cancellation.
-
-*Rule:* Always acknowledge task receipt within 60 seconds. If no progress after 10 minutes, force-terminate long-running calls and restart with a fresh strategy. This prevents gateway timeout and maintains user awareness.
-
-*This rule added based on user session stall detection (Dec 2026).*
-
 ```bash
 # Install (shell installer — bootstraps PM, Python, dependencies, and the launcher)
 curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash

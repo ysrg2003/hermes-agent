@@ -12,7 +12,7 @@ onboarding:
 
 model:
   provider: free-router      # the local LiteLLM waterfall router (started by hermes.yml)
-  default: heavy-model       # alias served by the router; "fast-model" also available
+  default: fast-model       # alias served by the router; "fast-model" also available
 
 providers:
   free-router:
