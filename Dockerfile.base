@@ -14,7 +14,20 @@ RUN apt-get update -qq \
       poppler-utils imagemagick zip unzip sqlite3 \
       tesseract-ocr tesseract-ocr-ara \
       fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-liberation \
+      ripgrep tree wget less bc rsync iproute2 dnsutils lsof file nano sudo \
  && rm -rf /var/lib/apt/lists/*
+
+# --- Runtime installs (owner 54873885): the unprivileged hermes user may
+# install what a task needs without a password. apt via scoped sudo;
+# pip --user and npm -g land in the user home (PATH wired below). ---
+RUN echo 'hermes ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg' > /etc/sudoers.d/hermes \
+ && chmod 440 /etc/sudoers.d/hermes \
+ && printf 'prefix=/opt/data/.npm-global\n' > /opt/data/.npmrc
+# NOTE: no PIP_USER here - it would send the build-time pip installs below
+# into /root/.local where the runtime hermes user cannot see them. Runtime
+# agents use `pip install --user` (PEP 668 unblock via PIP_BREAK_SYSTEM_PACKAGES).
+ENV PATH="/opt/data/.local/bin:/opt/data/.npm-global/bin:${PATH}" \
+    PIP_BREAK_SYSTEM_PACKAGES=1
 
 # --- Python tooling: browser automation, STT, media, utils ---
 RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
@@ -72,5 +85,6 @@ RUN groupmod -g 1001 hermes \
  && usermod -u 1001 -g 1001 hermes \
  && mkdir -p /opt/data/.cache /opt/data/.config /opt/data/.local \
  && if [ -d /root/.cache/huggingface ]; then mv /root/.cache/huggingface /opt/data/.cache/; fi \
+ && mkdir -p /opt/data/.local/bin /opt/data/.npm-global \
  && chown -R hermes:hermes /opt/data /ms-playwright
 ENV HOME=/opt/data
