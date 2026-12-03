@@ -25,6 +25,12 @@ jobs:
             for t in rg tree wget bc rsync ss dig lsof file nano tmux jq ffmpeg pandoc sqlite3 cloudflared; do command -v $t >/dev/null || { echo "MISSING: $t"; exit 1; }; done
             echo TOOLSET_OK
           '
+      - name: Core MCP servers resolve globally (owner 55523968)
+        run: |
+          docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc '
+            for b in mcp-server-filesystem mcp-server-github agentmail-mcp; do command -v $b >/dev/null || ls /opt/data/.npm-global/bin | grep -q $b || { echo "MISSING MCP: $b"; exit 1; }; done
+            echo MCP_GLOBAL_OK
+          '
       - name: Buster extension present
         run: |
           docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc 'test -f /opt/buster/manifest.json && echo BUSTER_PRESENT'
