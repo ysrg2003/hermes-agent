@@ -20,7 +20,7 @@ jobs:
           docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc '
             set -e
             sudo -n apt-get update -qq && sudo -n apt-get install -y -qq sl >/dev/null 2>&1 && which sl && echo SUDO_APT_OK
-            python3 -m pip install --user -q cowsay && ~/.local/bin/cowsay hi >/dev/null && echo PIP_USER_OK
+            uv tool install -q cowsay 2>/dev/null && ~/.local/bin/cowsay hi >/dev/null && echo UV_TOOL_OK; uv run -q --with requests python3 -c 'import requests; print("UV_RUN_WITH_OK")'
             npm install -g -q cowsay >/dev/null 2>&1 && ~/.npm-global/bin/cowsay hi >/dev/null && echo NPM_USER_OK
             for t in rg tree wget bc rsync ss dig lsof file nano tmux jq ffmpeg pandoc sqlite3 cloudflared; do command -v $t >/dev/null || { echo "MISSING: $t"; exit 1; }; done
             echo TOOLSET_OK
