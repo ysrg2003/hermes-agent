@@ -52,6 +52,14 @@ RUN npm install -g -q repomix @playwright/mcp@latest \
 # Blender stays lazy: the blender-headless-mcp needs the ~300MB blender binary,
 # genuinely rare - install on demand (owner 53101403 exception).
 
+# --- Buster captcha solver (owner direction via parent, 2026-12-03):
+# solves reCAPTCHA audio challenges on signup flows. NOT Cloudflare Turnstile.
+# Loaded into the session chrome by hermes.yml via --load-extension. ---
+RUN curl -fsSL "https://github.com/dessant/buster/releases/download/v3.4.2/buster_captcha_solver_for_humans-3.4.2-chrome.zip" -o /tmp/buster.zip \
+ && unzip -q /tmp/buster.zip -d /opt/buster \
+ && rm /tmp/buster.zip \
+ && test -f /opt/buster/manifest.json
+
 # --- Tunnel ---
 RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
  && chmod +x /usr/local/bin/cloudflared
@@ -81,6 +89,18 @@ COPY knowledge/ /opt/hermes-config/knowledge/
 # matches the GitHub runner user and the agent-side file/git writes work.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN python3 -m patchright install chromium && rm -rf /root/.cache/ms-playwright
+
+# --- Build-time smoke test: the baked chromium must load /opt/buster and
+# register its extension target on CDP. Fails the build if it doesn't. ---
+RUN CHROME_BIN=$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome | head -1) \
+ && ( "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
+      --remote-debugging-port=9333 --load-extension=/opt/buster \
+      --disable-extensions-except=/opt/buster about:blank >/tmp/buster-smoke.log 2>&1 & ) \
+ && sleep 8 \
+ && ( curl -sf http://127.0.0.1:9333/json/list | grep -q "chrome-extension://" \
+      && echo "BUSTER LOAD SMOKE: OK" \
+      || { echo "BUSTER LOAD SMOKE: FAIL"; cat /tmp/buster-smoke.log; exit 1; } ) \
+ && pkill -f "remote-debugging-port=9333" || true
 RUN groupmod -g 1001 hermes \
  && usermod -u 1001 -g 1001 hermes \
  && mkdir -p /opt/data/.cache /opt/data/.config /opt/data/.local \
