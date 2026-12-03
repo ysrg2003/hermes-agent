@@ -31,3 +31,4 @@ __pycache__/
 .DS_Store
 node_modules/
 browser-profile/
+.hermes-memory/credentials-registry.md
