@@ -1,14 +1,41 @@
 # Prebuilt runtime base for live Hermes sessions. Bakes every slow
-# per-boot install (OS tools, patchright + chromium, cloudflared) into
-# the image so session runs boot in seconds. Rebuilt weekly and pushed
-# to GHCR by .github/workflows/build-base-image.yml.
+# per-boot install (OS tools, patchright + chromium, cloudflared, STT model,
+# query-tier tooling) into the image so session runs boot in seconds and a
+# run NEVER spends time installing tools (owner 53101403: if a run could
+# need it, it's in the image). Rebuilt weekly and pushed to GHCR by
+# .github/workflows/build-base-image.yml.
 FROM nousresearch/hermes-agent:latest
 USER root
+
+# --- OS tools: media, docs, OCR, Arabic-capable fonts, archives ---
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends tmux ffmpeg jq pandoc curl python3-pip \
- && rm -rf /var/lib/apt/lists/* \
- && (pip3 install -q --break-system-packages patchright || pip3 install -q patchright) \
+ && apt-get install -y -qq --no-install-recommends \
+      tmux ffmpeg jq pandoc curl python3-pip \
+      poppler-utils imagemagick zip unzip sqlite3 \
+      tesseract-ocr tesseract-ocr-ara \
+      fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-liberation \
+ && rm -rf /var/lib/apt/lists/*
+
+# --- Python tooling: browser automation, STT, media, utils ---
+RUN (pip3 install -q --break-system-packages patchright faster-whisper yt-dlp uv \
+      requests beautifulsoup4 lxml \
+      || pip3 install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml) \
  && patchright install chromium \
- && (patchright install-deps chromium || true) \
- && curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
+ && (patchright install-deps chromium || true)
+
+# --- STT model baked in: faster-whisper "small" (Arabic-capable, free, no key).
+# Pre-download so the first voice memo doesn't trigger a runtime download. ---
+RUN python3 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')" \
+ && python3 -c "import faster_whisper; print('faster-whisper import OK', faster_whisper.__version__)"
+
+# --- Query tier + media MCPs: pre-pull the uvx/npx packages used by
+# config/optional_mcps.yaml so first activation is seconds, not minutes. ---
+RUN npm install -g -q repomix @playwright/mcp@latest \
+ && (uvx --from git+https://github.com/oraios/serena serena-mcp-server --help >/dev/null 2>&1 || true) \
+ && (uvx mcp-server-ipython --help >/dev/null 2>&1 || true)
+# Blender stays lazy: the blender-headless-mcp needs the ~300MB blender binary,
+# genuinely rare - install on demand (owner 53101403 exception).
+
+# --- Tunnel ---
+RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
  && chmod +x /usr/local/bin/cloudflared
