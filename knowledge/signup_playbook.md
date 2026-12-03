@@ -147,3 +147,6 @@ Working OpenAI-compatible base is https://cheapllm.shop/v1 (HTTP 200 on /models)
 
 ## Site-specific: LLM.kiwi - measured 2026-12-03
 The dashboard blocks cross-origin browser calls (same-origin fetch trick needed for in-browser checks, see above). But the API itself verifies fine server-side: curl https://api.llm.kiwi/v1/models with the Bearer key returns 200. Rule: for LLM.kiwi, verify keys with curl; use the same-origin browser trick only for dashboard data.
+
+## Rule (owner-confirmed 2026-12-03): signups go through browser_exec, never raw requests
+Never attempt platform signups with raw HTTP (requests/curl POSTs to guessed endpoints). Real signup flows need JS, cookies, CSRF tokens and email verification - raw requests produce unrepairable garbage and false results (measured: run 9's execute_code signup script was sanitized to nothing). All signups: drive the real site with browser_exec on the CDP browser (127.0.0.1:9222), read the playbook's known-walls table first, and receive verification codes via agentmail tools.
