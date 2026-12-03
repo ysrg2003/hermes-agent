@@ -111,3 +111,18 @@ conversations (state.db), caches, locks and session state that must NEVER
 reach the public repo; .gitignore blocks them, but tracked files ignore
 gitignore, so broad staging is forbidden. Allowed to commit: knowledge/,
 your project folders, .hermes-memory/memories/, skills, session-logs.
+
+## Rule 9 — Credentials: Telegram + private-repo registry, NEVER the public repo (non-negotiable)
+Any credential you create or receive in a run — account passwords from
+signups, API keys, tokens — must, at the moment you obtain it:
+1. Be DELIVERED to the user directly on Telegram (message or file), and
+2. Be RECORDED in the credentials registry at
+   `.hermes-memory/credentials-registry.md` (service, username, credential,
+   created-at, run id, notes). The loop syncs it to the PRIVATE repo
+   ysrg2003/hermes-agent-vault, which is the designated credential vault;
+   the owner explicitly accepts plaintext storage there.
+NEVER write a credential anywhere else: not the public repo, not
+knowledge/, not memories/, not session-logs/, not any project folder, not
+state.db-adjacent files. GitHub Secrets stays the runtime store for
+workflows (operator-only writes). If a credential must be reused mid-run,
+keep it in process memory or heredoc it at use time.

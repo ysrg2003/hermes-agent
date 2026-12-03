@@ -23,6 +23,7 @@ env:
   TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
   CHAT_ID: ${{ secrets.MY_CHAT_ID }}
   MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+  HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
   GITHUB_REPO: ${{ github.repository }}
   INITIAL_PROMPT: ${{ github.event.client_payload.initial_prompt || github.event.inputs.initial_prompt }}
   FREE_LLM_API_KEY: fllm-hermes-static-router-key
@@ -267,6 +268,9 @@ jobs:
                   else
                     echo "no changes"
                   fi
+                  # Private vault repo (hermes-agent-vault): full state mirror -
+                  # state.db, memories, session logs, credentials registry.
+                  bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
                 ' 2>&1 || echo "flock/iter failed rc=$?"
               } >> "$SAVELOG" 2>&1
             done
@@ -344,6 +348,7 @@ jobs:
               git pull --rebase -X ours
               git push
             fi
+            bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
           '
 
           if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
@@ -384,4 +389,5 @@ jobs:
             else
               echo "SHUTDOWN FLUSH: nothing to save"
             fi
+            bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
           '
