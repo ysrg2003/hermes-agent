@@ -172,6 +172,14 @@ jobs:
             "$IMG" \
             -lc '
               mkdir -p /opt/data/cron /opt/data/memories /opt/data/skills && chmod -R a+rwX /opt/data
+              # Owner 54330172: the agent itself commits+pushes from inside the
+              # container. Mounted repo is owned by the runner user, so root in
+              # the container hits "dubious ownership" and identity is unset -
+              # both silently killed agent-side git in every run so far.
+              git config --global --add safe.directory /workspace
+              git config --global user.name "Hermes Agent"
+              git config --global user.email "hermes-bot@users.noreply.github.com"
+              git config --global pull.rebase true
               # Launch the baked patchright chromium with a CDP endpoint so the
               # gateway browser toolset attaches (auto-launch misses patchright paths).
               mkdir -p /workspace/.hermes-memory/session-logs
