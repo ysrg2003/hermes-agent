@@ -261,6 +261,12 @@ jobs:
               git config --global user.name "Hermes Agent"
               git config --global user.email "hermes-bot@users.noreply.github.com"
               git config --global pull.rebase true
+              # Owner 55475645: raw git push/pull from the bot must just work -
+              # never ask the user for a token or a manual push. Bake the PAT
+              # (GH_TOKEN is in the container env via .env) into a credential
+              # helper so every https github remote authenticates by itself.
+              printf "#!/bin/sh\necho \"username=x-access-token\"\necho \"password=%s\"\n" "${GH_TOKEN}" > /tmp/git-cred-helper.sh && chmod 700 /tmp/git-cred-helper.sh
+              git config --global credential.helper /tmp/git-cred-helper.sh
               # Launch the baked patchright chromium with a CDP endpoint so the
               # gateway browser toolset attaches (auto-launch misses patchright paths).
               mkdir -p "$HOME/workspace/.hermes-memory/session-logs"
