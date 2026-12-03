@@ -7,6 +7,10 @@ on:
         description: "First instruction for Hermes (optional)"
         required: false
         default: ""
+      model_tier:
+        description: "Model tier to pin: heavy (default) or light (fast-model chain)"
+        required: false
+        default: "heavy"
   repository_dispatch:
     types: [wake_hermes]
   schedule:
@@ -108,17 +112,34 @@ jobs:
           # runs the gateway instead.
           BRIEFING_MODE=0
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$(date -u +%H%M)" -ge 600 ] && [ "$(date -u +%H%M)" -lt 615 ]; then BRIEFING_MODE=1; fi
-          # Cold-start restore (owner 54819101 "disk+RAM" model): remount the
-          # private vault state (state.db, cron jobs, gateway state, memories,
-          # session logs) BEFORE boot so the session RESUMES instead of
-          # restarting empty. Vault has no .env/auth* (never synced), so the
-          # freshly prepared secrets stay intact.
+          # Cold-start restore (owner 54819101 "disk+RAM" model) + pause guard
+          # (owner 54844382). The private vault repo carries .hermes-memory
+          # (state.db, cron jobs, gateway state, memories, session logs); boot
+          # remounts it so the session RESUMES instead of restarting empty.
+          # A deliberate /stop records .hermes-memory/PAUSED in the vault; any
+          # wake (backup cron or chain) without a user message stays dark.
           if [ -n "${HERMES_VAULT_PAT:-}" ]; then
             rm -rf /tmp/hermes-vault-restore
-            git clone -q --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore 2>/dev/null \
-              && rsync -a /tmp/hermes-vault-restore/.hermes-memory/ .hermes-memory/ \
-              && echo "vault restore: state remounted" \
-              || echo "vault restore: no prior state (first boot)"
+            git clone -q --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore 2>/dev/null || true
+          fi
+          WAKE_REASON="${{ github.event.client_payload.reason }}"
+          if [ -f /tmp/hermes-vault-restore/.hermes-memory/PAUSED ]; then
+            if [ "$WAKE_REASON" = "user_message" ]; then
+              ( cd /tmp/hermes-vault-restore && rm -f .hermes-memory/PAUSED \
+                && git config user.name "Hermes Agent" && git config user.email "hermes-bot@users.noreply.github.com" \
+                && git add -A && git commit -q -m "unpause: user message" && git push -q origin main ) \
+                && echo "PAUSED cleared (user message)" || echo "pause clear failed - proceeding anyway (user message wins)"
+            else
+              echo "PAUSED flag set (deliberate /stop), wake reason '$WAKE_REASON' is not a user message - staying dark"
+              tg_send "⏸️ Hermes متوقف بطلبك (/stop). أرسل أي رسالة للبوت لإيقاظه فورًا."
+              curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
+              exit 0
+            fi
+          fi
+          if [ -d /tmp/hermes-vault-restore/.git ]; then
+            rsync -a /tmp/hermes-vault-restore/.hermes-memory/ .hermes-memory/ && echo "vault restore: state remounted" || echo "vault restore: rsync failed"
+          else
+            echo "vault restore: no prior state (first boot)"
           fi
           # The Cloudflare worker holds the Telegram webhook whenever the bot
           # is dark (re-armed at every session end + its 5-min watchdog). Drop
@@ -134,6 +155,20 @@ jobs:
               curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${cid}" -d "text=${text}" >/dev/null
             done
           }
+          # Owner 54835925: every failure path logs error + location + timestamp
+          # to session-logs/errors.log (pushed by saves/flush); critical ones
+          # also alert on Telegram so postmortems never guess again.
+          ERRLOG=.hermes-memory/session-logs/errors.log
+          log_err() { mkdir -p .hermes-memory/session-logs; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | $1 | $2" >> "$ERRLOG"; }
+          log_crit() { log_err "$1" "$2"; tg_send "🛑 خطأ ($1): $2"; }
+          # Owner 54835925 experiment: pin the LIGHT chain to isolate the
+          # wedged-stream pattern (light quiet-free => heavy streams at fault).
+          MODEL_TIER="${{ inputs.model_tier || 'heavy' }}"
+          echo "MODEL_TIER=$MODEL_TIER" | tee -a "$ERRLOG"
+          if [ "$MODEL_TIER" = "light" ]; then
+            sed -i 's/default: heavy-model/default: fast-model/' config/config.yaml .hermes-memory/config.yaml 2>/dev/null || true
+            log_err model-pin "default model pinned to fast-model (light chain) for this run"
+          fi
 
           # 1. Free-LLM router (last-resort fallback, port 4001).
           #    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
@@ -232,6 +267,10 @@ jobs:
               fi
               rc=$?
               echo "GATEWAY_EXIT_CODE=$rc" | tee -a "$GWLOG"
+              if [ "$rc" != "0" ]; then
+                echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | gateway | exited rc=$rc" >> "$HOME/workspace/.hermes-memory/session-logs/errors.log"
+                for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=🛑 gateway توقف بكود $rc — السجلات في session-logs" >/dev/null; done
+              fi
               mkdir -p "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime"
               cp -r "$HOME/logs/"* "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime/" 2>/dev/null || true
               exit $rc
@@ -259,7 +298,7 @@ jobs:
               # (one-shot ISO timestamp, subcommands/cron.py) - the gateway's
               # in-process ticker fires it when due. Source-verified.
               BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
-              ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || true ) &
+              ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
               tg_send "📨 مهمة التشغيل وصلت للـ gateway."
             fi
           else
@@ -288,14 +327,14 @@ jobs:
                     git config user.name "Hermes Agent"
                     git config user.email "hermes-bot@users.noreply.github.com"
                     git commit -m "chore(hermes): periodic memory save" 2>&1
-                    git pull --rebase -X ours 2>&1 && git push 2>&1 || echo "PUSH FAILED rc=$?"
+                    git pull --rebase -X ours 2>&1 && git push 2>&1 || { echo "PUSH FAILED rc=$?"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | push failed rc=$?" >> .hermes-memory/session-logs/errors.log; }
                   else
                     echo "no changes"
                   fi
                   # Private vault repo (hermes-agent-vault): full state mirror -
                   # state.db, memories, session logs, credentials registry.
                   bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
-                ' 2>&1 || echo "flock/iter failed rc=$?"
+                ' 2>&1 || { echo "flock/iter failed rc=$?"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | flock/exec failed rc=$? (possible git wedge)" >> .hermes-memory/session-logs/errors.log; }
               } >> "$SAVELOG" 2>&1
             done
           ) &
@@ -356,6 +395,12 @@ jobs:
           # request, container death) unless the user sent /stop or this was
           # the one-shot morning briefing. The 6-hourly cron is the backup if
           # a chain dispatch is ever missed.
+          # Owner 54844382: a deliberate /stop persists - record PAUSED in the
+          # vault repo (via the flush's sync) so the backup cron and any stray
+          # chain stay dark until he messages the bot again.
+          if [ -f "/tmp/user_stopped" ]; then
+            echo "paused at $(date -u +%Y-%m-%dT%H:%M:%SZ) by user /stop" > .hermes-memory/PAUSED
+          fi
           NEED_RELAY=0
           if [ ! -f "/tmp/user_stopped" ] && [ "$BRIEFING_MODE" != "1" ]; then
             NEED_RELAY=1
@@ -382,10 +427,11 @@ jobs:
           if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
             tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
             sleep 10
-            curl -s -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
+            rc=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
               -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
               -H "Accept: application/vnd.github+json" \
-              -d '{"event_type":"wake_hermes"}' >/dev/null
+              -d '{"event_type":"wake_hermes"}')
+            [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc — the 6-hourly cron is the only backup now"
           else
             tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
           fi
@@ -403,6 +449,8 @@ jobs:
           # for the persistence rule. Per-item pushes by the agent stay primary
           # (a hard kill of the runner itself is the only uncovered case).
           docker stop hermes-live >/dev/null 2>&1 || true
+          # Owner 54835925: flush failures must be visible too.
+          set -a && source .hermes-memory/.env 2>/dev/null && set +a || true
           flock /tmp/git_sync.lock -c '
             rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
             python3 config/archive_db.py || true
@@ -415,10 +463,15 @@ jobs:
             if ! git diff --staged --quiet; then
               git commit -m "brain(hermes): shutdown flush - final save"
               git pull --rebase -X ours
-              git push
+              git push || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | shutdown-flush | push failed rc=$?" >> .hermes-memory/session-logs/errors.log
               echo "SHUTDOWN FLUSH: pushed"
             else
               echo "SHUTDOWN FLUSH: nothing to save"
             fi
-            bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
+            bash config/sync_vault.sh 2>&1 || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | vault-sync | flush sync failed rc=$?" >> .hermes-memory/session-logs/errors.log
           '
+          if [ -s .hermes-memory/session-logs/errors.log ] && [ -n "${TELEGRAM_TOKEN:-}" ]; then
+            tail -n 3 .hermes-memory/session-logs/errors.log | while read -r line; do
+              for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=$line" >/dev/null; done
+            done
+          fi
