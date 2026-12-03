@@ -120,6 +120,11 @@ jobs:
               && echo "vault restore: state remounted" \
               || echo "vault restore: no prior state (first boot)"
           fi
+          # The Cloudflare worker holds the Telegram webhook whenever the bot
+          # is dark (re-armed at every session end + its 5-min watchdog). Drop
+          # it BEFORE the gateway starts or polling 409-conflicts until the
+          # next user message.
+          curl -s "${TG_API}/deleteWebhook" >/dev/null || true
           # CHAT_ID may hold several comma-separated Telegram chat ids; every
           # announcement must loop over them (a raw comma string is rejected).
           tg_send() {
@@ -383,9 +388,12 @@ jobs:
               -d '{"event_type":"wake_hermes"}' >/dev/null
           else
             tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
-            if [ -n "${{ secrets.WORKER_URL }}" ]; then
-              curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null
-            fi
+          fi
+          # Always hand the webhook back to the worker at session end: it is
+          # the cold-start path for user messages while no run is live (the
+          # chained run's boot deletes it again above).
+          if [ -n "${{ secrets.WORKER_URL }}" ]; then
+            curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
           fi
 
       - name: Shutdown flush - guaranteed final save (owner 54333004)
