@@ -74,7 +74,10 @@ def project_files(path):
                 continue
             full = os.path.join(dirpath, fn)
             try:
-                if os.path.getsize(full) > MAX_BYTES:
+                size = os.path.getsize(full)
+                # The Notebook API rejects empty sources (400 text_content
+                # required), so skip zero-byte files instead of failing.
+                if size == 0 or size > MAX_BYTES:
                     continue
             except OSError:
                 continue
