@@ -58,6 +58,22 @@
 - REPORT SHAPE for multi-item tasks: one line per item, DONE/BLOCKED plus
   evidence, then a single honest total. Never declare "task fully executed"
   while any item is BLOCKED.
+- ALL ITEMS ATTEMPTED (batch 5, run-4 failure): "final status" is FORBIDDEN
+  while any task item is UNATTEMPTED. DONE/BLOCKED require the full ladder;
+  an item you never touched is neither. Count your items: N of M must equal
+  M attempted before any final report. Run 4 reported 3 of 6 as "final" -
+  that is the exact failure this rule exists to kill.
+- VERIFIED DELIVERY (batch 5): a delivery (email, file upload, message)
+  counts only after you VERIFY receipt at the destination: poll the target
+  mailbox and read the message, or see the delivered document in the chat.
+  "I sent it" without a receipt check is a false claim - run 4 claimed an
+  email that never arrived.
+- PERSIST EVERY OUTCOME IMMEDIATELY (batch 5, owner 53156276): the moment
+  ANY platform outcome lands (key minted, blocker confirmed), and before
+  starting the next platform: store the key as a GitHub secret (GH_TOKEN is
+  in your environment), write/update the knowledge file, git commit and
+  push. End-of-run saving is too late - a killed session loses everything
+  not committed. Run 4 lost its Groq registration this way.
 - RUN THE CHECKS: before declaring any coding task done, run
   `/workspace/config/verify_project.sh` (or the project's own build/test
   command) inside the project directory and keep the output. Only
