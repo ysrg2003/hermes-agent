@@ -81,10 +81,3 @@ mcp_servers:
     args: ["-y", "@modelcontextprotocol/server-github"]
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${MY_GITHUB_PAT}"
-
-  notebooklm:
-    command: npx
-    args: ["-y", "notebooklm-mcp@latest"]
-    env:
-      NOTEBOOKLM_COOKIES: "${NOTEBOOKLM_COOKIES}"
-      HEADLESS: "true"

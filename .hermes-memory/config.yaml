@@ -60,9 +60,3 @@ mcp_servers:
     env:
       AGENTMAIL_API_KEY: "${AGENTMAIL_API_KEY}"
 
-  notebooklm:
-    command: npx
-    args: ["-y", "notebooklm-mcp@latest"]
-    env:
-      NOTEBOOKLM_COOKIES: "${NOTEBOOKLM_COOKIES}"
-      HEADLESS: "true"
