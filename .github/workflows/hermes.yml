@@ -221,7 +221,7 @@ jobs:
               # (one-shot ISO timestamp, subcommands/cron.py) - the gateway's
               # in-process ticker fires it when due. Source-verified.
               BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
-              ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > /workspace/.hermes-memory/session-logs/boot-cron-create.log 2>&1 || true ) &
+              ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || true ) &
               tg_send "📨 مهمة التشغيل وصلت للـ gateway."
             fi
           else
@@ -230,23 +230,29 @@ jobs:
 
           # 4. Periodic safe-save loop every 2 minutes (batch 5: run 4 lost
           # an outcome because nothing was committed before the session died)
+          SAVELOG=.hermes-memory/session-logs/save-loop.log
           (
             while true; do
               sleep 120
-              flock -n /tmp/git_sync.lock -c '
-                python3 config/sanitize.py || true
-                rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
-                # Owner 53156276: nothing Hermes builds in a run may be lost -
-                # commit the whole tree (sanitize.py already redacted secrets,
-                # .gitignore excludes env/auth/logs/sessions/outbox).
-                git add -A 2>/dev/null || true
-                if ! git diff --staged --quiet; then
-                  git config user.name "Hermes Agent"
-                  git config user.email "hermes-bot@users.noreply.github.com"
-                  git commit -m "chore(hermes): periodic memory save"
-                  git pull --rebase -X ours && git push || true
-                fi
-              ' || true
+              {
+                echo "=== save-loop tick $(date -u +%H:%M:%S) ==="
+                flock -n /tmp/git_sync.lock -c '
+                  python3 config/sanitize.py || true
+                  rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+                  # Owner 53156276: nothing Hermes builds in a run may be lost -
+                  # commit the whole tree (sanitize.py already redacted secrets,
+                  # .gitignore excludes env/auth/logs/sessions/outbox).
+                  git add -A 2>&1
+                  if ! git diff --staged --quiet; then
+                    git config user.name "Hermes Agent"
+                    git config user.email "hermes-bot@users.noreply.github.com"
+                    git commit -m "chore(hermes): periodic memory save" 2>&1
+                    git pull --rebase -X ours 2>&1 && git push 2>&1 || echo "PUSH FAILED rc=$?"
+                  else
+                    echo "no changes"
+                  fi
+                ' 2>&1 || echo "flock/iter failed rc=$?"
+              } >> "$SAVELOG" 2>&1
             done
           ) &
           BACKUP_PID=$!
