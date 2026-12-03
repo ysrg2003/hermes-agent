@@ -31,6 +31,35 @@ fallback_providers:
   - provider: free-router
     model: fast-model
 
+# Per-task routing (owner 55234012 - the plan's tier divisions wired up):
+# cheap side tasks ride the light chain, mid side tasks the fast chain,
+# MoA the heavy chain. Light/fast quotas do the bulk of the work; heavy
+# quota is touched only by heavy tasks and escalation. Unset blocks keep
+# upstream defaults (provider auto); the main-agent route is the built-in
+# last-resort fallback for every task.
+auxiliary:
+  # --- cheap classification / tiny-write tasks -> light chain
+  approval:            {provider: free-router, model: light-model}
+  group_router:        {provider: free-router, model: light-model}
+  memory_query_rewrite: {provider: free-router, model: light-model}
+  tts_audio_tags:      {provider: free-router, model: light-model}
+  profile_describer:   {provider: free-router, model: light-model}
+  goal_judge:          {provider: free-router, model: light-model}
+  monitor:             {provider: free-router, model: light-model}
+  mcp:                 {provider: free-router, model: light-model}
+  title_generation:    {provider: free-router, model: light-model}
+  # --- mid side tasks -> fast chain
+  compression:         {provider: free-router, model: fast-model}
+  curator:             {provider: free-router, model: fast-model}
+  kanban_decomposer:   {provider: free-router, model: fast-model}
+  triage_specifier:    {provider: free-router, model: fast-model}
+  background_review:   {provider: free-router, model: fast-model}
+  voice_chat:          {provider: free-router, model: fast-model}
+  vision:              {provider: free-router, model: fast-model}
+  # --- mixture-of-agents slots -> heavy chain
+  moa_reference:       {provider: free-router, model: heavy-model}
+  moa_aggregator:      {provider: free-router, model: heavy-model}
+
 toolsets:
   - web
   - file

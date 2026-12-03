@@ -8,7 +8,7 @@ on:
         required: false
         default: ""
       model_tier:
-        description: "Model tier to pin: heavy (default) or light (fast-model chain)"
+        description: "Model tier to pin: heavy (default), fast (everyday chain) or light (cheapest chain)"
         required: false
         default: "heavy"
   repository_dispatch:
@@ -170,8 +170,11 @@ jobs:
           MODEL_TIER="${{ inputs.model_tier || 'heavy' }}"
           echo "MODEL_TIER=$MODEL_TIER" | tee -a "$ERRLOG"
           if [ "$MODEL_TIER" = "light" ]; then
+            sed -i 's/default: heavy-model/default: light-model/' config/config.yaml .hermes-memory/config.yaml 2>/dev/null || true
+            log_err model-pin "default model pinned to light-model (light chain) for this run"
+          elif [ "$MODEL_TIER" = "fast" ]; then
             sed -i 's/default: heavy-model/default: fast-model/' config/config.yaml .hermes-memory/config.yaml 2>/dev/null || true
-            log_err model-pin "default model pinned to fast-model (light chain) for this run"
+            log_err model-pin "default model pinned to fast-model (fast chain) for this run"
           fi
 
           # 1. Free-LLM router (last-resort fallback, port 4001).
