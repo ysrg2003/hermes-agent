@@ -11,3 +11,5 @@ Browser/CDP session is not connected in this session; cannot use browser tools f
 NotebookLM OAuth env vars exist (NOTEBOOKLM_CLIENT_ID, NOTEBOOKLM_CLIENT_SECRET, NOTEBOOKLM_REFRESH_TOKEN, NOTEBOOKLM_PROJECT_ID) but the API lacks a delete endpoint.
 §
 Orphaned notebook notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950 (deleted centum-landing project) remains on NotebookLM cloud and cannot be deleted via available tools.
+§
+Onboarding path for manual Google login: /opt/data/workspace/config/onboarding_browser.sh starts Xvfb (:99), x11vnc (5900), websockify/noVNC (6080), headful Chromium with shared profile /opt/data/browser-profile opened on accounts.google.com/signin, and a cloudflared tunnel to http://localhost:6080. CDP on port 9222 is headless Chromium and does NOT expose its JSON API via cloudflared HTTP tunnel — use port 6080/noVNC for manual browser access. trycloudflare tunnels are ephemeral per session.
