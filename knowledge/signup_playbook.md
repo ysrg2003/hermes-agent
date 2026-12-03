@@ -63,6 +63,12 @@ detached, /browser connect) -> patchright python script -> plain requests
 
 
 
+## Key minting rules (owner 53333312)
+
+- Every API key minted on any platform MUST be created with NO expiry
+  date. If a platform defaults to an expiry, override it to none/max.
+  A key that expires silently kills the router later.
+
 ## Identity rules per platform (owner 53303878)
 
 - **Gemini / Google AI Studio - identity order (soft rule, owner 53315208):**
