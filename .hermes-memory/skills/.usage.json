@@ -5,14 +5,14 @@
     "created_by": null,
     "first_seen_at": null,
     "last_patched_at": "2026-12-03T16:57:29.464916+00:00",
-    "last_reused_patch_generation": 0,
-    "last_used_at": "2026-12-03T16:57:26.230304+00:00",
-    "last_viewed_at": "2026-12-03T16:57:26.229128+00:00",
+    "last_reused_patch_generation": 1,
+    "last_used_at": "2026-12-03T18:59:12.891172+00:00",
+    "last_viewed_at": "2026-12-03T18:59:12.889742+00:00",
     "patch_count": 1,
     "patch_generation": 1,
     "pinned": false,
     "state": "active",
-    "use_count": 3,
-    "view_count": 3
+    "use_count": 4,
+    "view_count": 4
   }
 }
