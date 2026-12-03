@@ -60,18 +60,17 @@ COPY AGENTS.md /opt/hermes-config/AGENTS.md
 COPY knowledge/ /opt/hermes-config/knowledge/
 
 # --- Standard desktop layout (owner 54342350) ---
-# A real unprivileged user (uid 1001 = GitHub runner uid, so bind-mount
-# ownership matches) with a proper home: upstream HERMES_HOME then resolves
-# to /home/hermes/.hermes exactly like a Linux desktop install, and XDG
-# dirs (~/.config, ~/.local, ~/.cache) behave normally. /opt/data remains
-# as a symlink for backward compatibility with existing prompts/docs.
+# Upstream already ships its desktop-equivalent user: hermes with home
+# /opt/data (upstream Dockerfile: useradd -u 10000 -m -d /opt/data hermes).
+# We run as THAT user so HERMES_HOME resolves to /opt/data/.hermes exactly
+# as upstream expects - /opt/data was never a custom path, it IS the
+# standard home. uid is remapped 10000 -> 1001 so bind-mount ownership
+# matches the GitHub runner user and the agent-side file/git writes work.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN python3 -m patchright install chromium \
- && rm -rf /root/.cache/ms-playwright \
- && mkdir -p /home/hermes/.cache \
- && if [ -d /root/.cache/huggingface ]; then mv /root/.cache/huggingface /home/hermes/.cache/; fi
-RUN useradd -m -u 1001 -s /bin/bash hermes \
- && mkdir -p /home/hermes/.hermes /home/hermes/workspace /home/hermes/.config /home/hermes/.local /home/hermes/.cache \
- && ln -sfn /home/hermes/.hermes /opt/data \
- && chown -R hermes:hermes /home/hermes /ms-playwright
-ENV HOME=/home/hermes
+RUN python3 -m patchright install chromium && rm -rf /root/.cache/ms-playwright
+RUN groupmod -g 1001 hermes \
+ && usermod -u 1001 -g 1001 hermes \
+ && mkdir -p /opt/data/.cache /opt/data/.config /opt/data/.local \
+ && if [ -d /root/.cache/huggingface ]; then mv /root/.cache/huggingface /opt/data/.cache/; fi \
+ && chown -R hermes:hermes /opt/data /ms-playwright
+ENV HOME=/opt/data
