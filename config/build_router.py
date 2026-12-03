@@ -302,6 +302,13 @@ def discover_all():
         "  num_retries: 1",
         "  allowed_fails: 1",
         "  cooldown_time: 60",
+        # Free providers often hang instead of failing; cap each attempt so
+        # the fallback chain reaches a healthy model in seconds instead of
+        # stalling on LiteLLM's 600s default (the cause of silent replies).
+        "  timeout: 45",
+        "",
+        "litellm_settings:",
+        "  request_timeout: 45",
     ])
 
     with open("/tmp/dynamic_router.yaml", "w") as f:
