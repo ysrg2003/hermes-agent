@@ -184,3 +184,10 @@ mcp_servers:
     args: ["-y", "@modelcontextprotocol/server-github"]
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${MY_GITHUB_PAT}"
+
+# Browser: attach to the container-launched patchright chromium (hermes.yml
+# starts it with --remote-debugging-port=9222 and the persistent profile at
+# /opt/data/browser-profile, owner 53207876). Without this the gateway never
+# connects and the bot believes it has no browser (owner 55515644).
+browser:
+  cdp_url: "http://127.0.0.1:9222"
