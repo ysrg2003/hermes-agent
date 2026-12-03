@@ -41,3 +41,5 @@ browser-profile/
 .hermes-memory/cron/ticker_last_success
 .hermes-memory/kanban.db-shm
 .hermes-memory/kanban.db-wal
+.hermes-memory/notebooks.json
+.hermes-memory/PROJECTS.md
