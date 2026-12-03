@@ -42,3 +42,19 @@ RUN npm install -g -q repomix @playwright/mcp@latest \
 # --- Tunnel ---
 RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
  && chmod +x /usr/local/bin/cloudflared
+
+# --- Hermes plugins/skills baked (owner 54320162: zero runtime installs) ---
+# Same set hermes.yml used to install at every boot.
+COPY config/plugins.txt /tmp/plugins.txt
+RUN hermes plugins install hermes-memory-wiki \
+ && while IFS= read -r plugin || [ -n "$plugin" ]; do \
+      case "$plugin" in ""|\#*|hermes-memory-wiki) continue ;; esac; \
+      hermes skills install "$plugin" || echo "skill bake failed: $plugin"; \
+    done < /tmp/plugins.txt \
+ && rm /tmp/plugins.txt
+
+# --- Default config baked at /opt/hermes-config (live copy still mounted
+# from the repo at /workspace; these are the image's self-contained defaults) ---
+COPY config/ /opt/hermes-config/config/
+COPY AGENTS.md /opt/hermes-config/AGENTS.md
+COPY knowledge/ /opt/hermes-config/knowledge/
