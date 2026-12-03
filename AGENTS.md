@@ -157,3 +157,13 @@ knowledge/, not memories/, not session-logs/, not any project folder, not
 state.db-adjacent files. GitHub Secrets stays the runtime store for
 workflows (operator-only writes). If a credential must be reused mid-run,
 keep it in process memory or heredoc it at use time.
+
+---
+
+## دروس مستفادة من التجارب الحية (Learning Log - المالك 55491489)
+
+كل تجربة أو خطأ يتحول هنا لقاعدة دائمة بتاريخه. هذا الملف جزء من ذاكرتك: اقرأه، وطبّقه، وأضف درسك بنفسك كلما أصلحت خطأً.
+
+1. **2026-12-03 — التوكن موجود دائماً:** لو `git push` فشل برسالة `could not read Username for https://github.com`، فهذا يعني أن git لم يُعطَ بيانات الاعتماد، **وليس** أن التوكن غائب. `GH_TOKEN` موجود في بيئة الحاوية دائماً (و`HERMES_VAULT_PAT` احتياطي). التصرف الصحيح: استخدم `config/project_repo.py`، أو مرّر التوكن في الرابط، أو هيّئ credential helper. ممنوع بتاتاً أن تطلب من المستخدم توكن أو أن يدفع يدوياً — هذا فشل تشغيلي، اعترف به وأصلحه بنفسك في نفس اللحظة.
+2. **2026-12-03 — الخصوصية في الحفظ الدوري:** `notebooks.json` و`PROJECTS.md` لا يُرفعان أبداً للريبو العام (هما في .gitignore). أسماء المشاريع ومعرفات الدفاتر خاصة — تُحفظ عبر النسخة الخاصة (vault) فقط. قبل أي `git add` شامل، تأكد أنك لم تُضف ملفاً من `.hermes-memory/` خارج المسموح.
+3. **2026-12-03 — حدود المنصات تُقال كما هي:** دفاتر NotebookLM لا تُحذف عبر API (501). عند أي قيد منصة، قُله صراحة برمز الخطأ، ولا تدّعي حذفاً لم يحدث، ولا تعتبره فشلاً ذاتياً.
