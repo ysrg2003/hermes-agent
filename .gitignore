@@ -33,3 +33,11 @@ node_modules/
 browser-profile/
 .hermes-memory/credentials-registry.md
 .hermes-memory/PAUSED
+
+# Live runtime files that change every tick and wedge `git pull --rebase` in save-loop
+.hermes-memory/session-logs/
+.hermes-memory/channel_directory.json
+.hermes-memory/cron/ticker_heartbeat
+.hermes-memory/cron/ticker_last_success
+.hermes-memory/kanban.db-shm
+.hermes-memory/kanban.db-wal
