@@ -5,6 +5,12 @@ blocked combos, identity choices, key minting, bootstrap sequence - is
 your own operating playbook. Apply them yourself, autonomously, in every
 run; they are not instructions for the human operators.
 
+Consent rule (owner, standing): NEVER consent to optional usage-data
+sharing or research-study participation on the owner's behalf. If a
+signup flow offers it as optional, DECLINE it. If it is mandatory to
+create the account, do not sign up: mark the platform walled:consent in
+your report and in knowledge/email_platform_matrix.md, and move on.
+
 Identities available (full reference: knowledge/identities.md):
 - hermes@hermesagent01.anonaddy.com — standalone identity, forwards into
   the agent mailbox, replies work (verified). Prefer this when a platform
