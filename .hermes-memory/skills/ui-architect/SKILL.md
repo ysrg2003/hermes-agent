@@ -1,9 +1,23 @@
 ---
 name: ui-architect
-description: بناء واجهات ويب حديثة واحترافية ومتجاوبة بمعايير Tailwind CSS و Shadcn UI
+description: Use when building web UIs. Enforces layout & PSI 100 gates.
 ---
 
-# بروتوكول تصميم وبناء الواجهات الاحترافية
-1. التهيئة القياسية: استخدم قالب Next.js (App Router) أو Vite + React + TypeScript مع Tailwind CSS (`npx create-next-app@latest --yes --ts --tailwind --eslint --app`).
-2. جودة التصميم: استخدم ألواناً متناسقة، حواف دائرية `rounded-xl`، أيقونات `lucide-react`، وتصميماً متجاوباً للهاتف والحاسوب.
-3. الفحص قبل النشر: شغّل `npm run build` و `npx tsc --noEmit` للتأكد من خلو الكود من أي أخطاء برمجية قبل الرفع.
+# بروتوكول تصميم وبناء الواجهات والصفحات
+
+## 1. اختيار البنية المناسبة
+- **صفحات الهبوط والمواقع التعريفية (Landing Pages):** التزم بملف HTML واحد ذاتي الاحتواء (`<40KB`) مع CSS مضمّن، خطوط النظام فقط (بدون Web Fonts)، وبدون أطر برمجية ثقيلة لتحقيق 100/100/100/100 على Lighthouse. راجع `knowledge/design_standard.md` وطبّق بنية الأقسام القياسية (skip link، هيدر ثابت، هيرو، إثبات أرقام، كروت مميزات، مقارنة، سعر واحد بقائمة، FAQ بـ `<details>`، CTA ختامي، فوتر).
+- **تطبيقات الويب التفاعلية الكاملة:** استخدم Next.js (App Router) أو Vite + React + TypeScript مع Tailwind CSS وShadcn UI، وتحقّق بـ `npm run build` و`npx tsc --noEmit`.
+
+## 2. قواعد التنفيذ والتباين
+- **الأيقونة المفضلة (Favicon):** أضف `<link rel="icon" href="data:image/svg+xml,...">` مضمّناً في أي صفحة مستقلة؛ غيابه يسبب 404 على `/favicon.ico` ويُسقط تقييم Best Practices في Lighthouse من 100 إلى 96 بسبب `errors-in-console`.
+- **الروابط والأزرار:** ممنوع `href="#"` أو أزرار بلا هدف؛ كل رابط داخلي يطابق `id` موجود، وكل زر شراء أو معاينة يشير لوجهة حقيقية.
+- **التباين والخطوط العربية:** لا تقل نسبة تباين النص الأساسي عن `7:1` والنص الثانوي عن `4.5:1`. في العناوين العربية التي تحتوي كلمات إنجليزية، اجعل `line-height` بين `1.2` و`1.25` وتجنب إنهاء العنوان بنقطة بعد الكلمة الإنجليزية حتى لا تنفصل بصرياً في RTL.
+
+## 3. بوابة الفحص والنشر الإلزامية قبل التسليم
+1. **اختبار المتصفح (Patchright/Playwright):**
+   - تحقّق من عدم وجود تمرير أفقي (`scrollWidth <= innerWidth`) عند عرض `320px` و`390px` و`1280px`.
+   - تحقّق من أن كل رابط وزر و`<summary>` له مساحة لمس `>= 44x44px` على عرض `390px` (بما فيها روابط الفوتر — أعطها `min-width: 44px; padding: 0 8px`).
+   - اضغط العناصر التفاعلية (مثل `<details>`) وتنقّل بالـ `Tab` للتأكد من ظهور `focus-visible` (`outline: 3px solid`).
+2. **الفحص البصري:** التقط سكرين شوت على عرض `390px` وافحصه عبر `vision_analyze` لاكتشاف أي تداخل أو قص أو تزاحم.
+3. **النشر والقياس الحي:** انشر عبر `bash config/deploy.sh <dir> <project>` وتأكد من رجوع `HTTP 200` على الرابط الحي. إذا أعاد PageSpeed Insights API خطأ `429`، شغّل `npx --yes lighthouse <live-url> --only-categories=performance,accessibility,best-practices,seo --chrome-flags="--headless --no-sandbox --disable-gpu"` باستخدام مسار Chromium من Patchright.
