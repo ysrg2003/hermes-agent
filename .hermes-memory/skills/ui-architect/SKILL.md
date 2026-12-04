@@ -28,3 +28,10 @@ description: Use when building web UIs. Enforces layout & PSI 100 gates.
 3. كل رقم في الصفحة له سطر مصدر في FACTS.md.
 4. انشر على الرابط الحي (`config/deploy.sh`) وبعدين شغّل `python3 config/seo_check.py <الرابط> --facts <الرابط>/FACTS.md` وكرّر الإصلاح لحد ما FAIL = 0.
 5. قيّم الرابط الحي في pagespeed.web.dev موبايل وديسكتوب، وقدّم الأرقام الفعلية فقط.
+
+## 9. بوابة الخطة قبل البناء (إلزامية — قرار المالك 2026-12-05)
+قبل ما تكتب أي HTML، اكتب `plan.md` في جذر مساحة العمل، وخلّي `python3 config/plan_check.py plan.md` يطلع `FAIL = 0`. البناء ممنوع قبل كده، والحد الأقصى جولتين مراجعة.
+- العناوين المطلوبة في الخطة: `# Plan` وبعده `## Sections` (3 عناصر على الأقل)، `## Copy` (النصوص الفعلية)، `## Facts` (كل رقم ومصدره + `FACTS.md`)، `## Motion` (8 تأثيرات على الأقل من `knowledge/motion_kit.css`)، `## SEO` (`meta description, canonical, og:title, og:description, og:image, og:url, og:type, twitter:card`)، `## JSON-LD` (`Organization/Person, WebSite/WebPage, Product/SoftwareApplication/Article, FAQPage` والـ FAQ في `<details>`)، `## GEO` (`robots.txt, sitemap.xml, llms.txt`)، `## Font + CLS` (خطوط النظام أو self-host، ممنوع Tailwind من CDN، ومساحة محجوزة للصور)، `## Mobile` (390px وبدون تمرير أفقي)، `## Host order` (cloudflare ثم vercel ثم gh-pages).
+- الفحص بيقرا الخطة بالكلمات المفتاحية دي بالإنجليزي، فاكتبها زي ما هي حتى لو الشرح بالعربي.
+- لو المهمة مش بناء صفحة، اكتب سطر واحد في `plan.md`: `no page: <السبب>`.
+- بعد الخطة والبناء والنشر: نفس الفحص على الرابط الحي (`seo_check` + PSI موبايل وديسكتوب) وجولتين إصلاح تلقائي. الخطة اللي ما اتنفذتش = الصفحة مش مسلّمة.
