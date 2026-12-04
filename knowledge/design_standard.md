@@ -108,6 +108,8 @@ without it is below the bar.
   borders, every state from section 4 still visible.
 
 ## 9. Motion and scroll effects (required, within the performance rules)
+Start from the exact snippet in section 12 below: it is the exact CSS/JS of the Centum reference
+page (https://centum-template.vercel.app/), which holds PSI 100 on all 8 with every effect on.
 Both reference sites ship them. They must make the page feel alive without
 costing a single point.
 - Allowed properties: `transform` and `opacity` only. Never animate width,
@@ -238,3 +240,89 @@ that nobody checked (a brief once said 5 home layouts; the product has 8).
 - A live URL exists and is reachable. A page with no URL is not delivered.
 - Grade stated in the report: pass or fail against this file, with the failing
   item named. Below the bar is not delivered.
+
+## 12. Motion snippet (copied from the Centum reference page, PSI 100 on all 8)
+
+Source: https://centum-template.vercel.app/ (inline CSS + 3 inline scripts, read 2026-12-04).
+That page holds Lighthouse/PSI 100 mobile and desktop with all of this on. Copy these
+patterns, rename the selectors to your page, keep the rules: transform and opacity
+only, hero never hidden, everything off under reduced motion.
+
+## What the reference does (and what it does not)
+- Reveal on scroll: one IntersectionObserver, `.rv` -> `.in`, stagger via `--d`, 0.8s,
+  removes the classes 1.9s later so hover transforms are not blocked. Fail-safe
+  keyframe `fail` shows everything after 3.5s even if JS dies.
+- Hero entrance: CSS keyframes `up` / `hi`, staggered by nth-child, no JS.
+- Sticky nav: `position:sticky;top:0`. Nav link underline grows on hover/focus
+  (`scaleX`, transform only).
+- Buttons: lift + scale on hover, press scale .97 on :active. Cards lift -9px with a
+  glow. Images lift. FAQ `details` fade/slide open.
+- Smooth scroll: `html{scroll-behavior:smooth}`.
+- Page-to-page fade: `@view-transition{navigation:auto}`.
+- Theme toggle: `.tg` button, `data-t` on <html>, saved in localStorage, set by an
+  inline script in <head> BEFORE first paint (no flash), meta theme-color updated.
+- Reduced motion: one block kills all animation and transition.
+- NOT in the reference: shrinking header, active-section link highlight. Add them
+  only with the small additions at the bottom, and re-measure.
+
+## CSS
+```css
+html{scroll-behavior:smooth}
+.nav{position:sticky;top:0;z-index:9;background:rgba(11,16,32,.92);border-bottom:1px solid #1d2745}
+nav a:hover{color:#fff}
+.btn.p:hover{background:#4ade80}
+.btn.o:hover{border-color:#7cc4ff}
+/* motion: CSS only, transform/opacity only, no layout shift, off under reduced-motion */
+@media(prefers-reduced-motion:no-preference){
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:vtout .18s ease both}::view-transition-new(root){animation:vtin .28s ease both}
+@keyframes vtout{to{opacity:0}}@keyframes vtin{from{opacity:0}}
+@keyframes up{from{transform:translateY(44px)}to{transform:none}}@keyframes hi{from{transform:translateX(60px) scale(.92)}to{transform:none}}@keyframes fail{to{opacity:1;transform:none}}
+@keyframes rise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.hero .hg>div:first-child>*{animation:up .9s cubic-bezier(.2,.7,.2,1) both}
+.hero .hg>div:first-child>:nth-child(2){animation-delay:.12s}.hero .hg>div:first-child>:nth-child(3){animation-delay:.24s}.hero .hg>div:first-child>:nth-child(4){animation-delay:.36s}.hero .hg>div:first-child>:nth-child(5){animation-delay:.48s}.hero .hg>div:last-child{animation:hi 1.1s cubic-bezier(.2,.7,.2,1) .2s both}
+.nav{transition:box-shadow .3s}
+nav a{position:relative;transition:color .2s}nav a:after{content:"";position:absolute;left:0;right:0;bottom:-5px;height:2px;background:#22c55e;transform:scaleX(0);transform-origin:left;transition:transform .25s}nav a:hover:after,nav a:focus-visible:after{transform:scaleX(1)}
+.btn{transition:transform .18s,background .2s,border-color .2s,box-shadow .25s}
+.btn:hover{transform:translateY(-4px) scale(1.04)}.btn.p:hover,.btn.s:hover{box-shadow:0 12px 34px rgba(34,197,94,.5)}.btn:active{transform:scale(.97)}
+.card,.sg div,.lgc{transition:transform .25s,border-color .25s,box-shadow .25s}
+.card:hover,.sg div:hover,.lgc:hover{transform:translateY(-9px) scale(1.02);border-color:#22c55e;box-shadow:0 22px 48px rgba(0,0,0,.45),0 0 0 1px #22c55e,0 0 34px rgba(34,197,94,.22)}
+.shot,.shots img{transition:transform .35s,box-shadow .35s}.shots img:hover{transform:translateY(-8px) scale(1.03);box-shadow:0 24px 60px rgba(0,0,0,.5)}
+details{transition:border-color .25s,background .25s}details[open],details:hover{border-color:#2f4aa0}details[open] p{animation:up .3s ease both}
+summary{transition:color .2s}summary:hover{color:#7cc4ff}
+.js .rv{opacity:0;transform:translateY(46px) scale(.97);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1);transition-delay:var(--d,0s);animation:fail 0s 3.5s forwards}
+.js .rv.in{opacity:1;transform:none}
+.js h2.rv{transform:translateX(-40px)}[dir=rtl] .js h2.rv,.js[dir=rtl] h2.rv{transform:translateX(40px)}.js h2.rv.in{transform:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
+
+.tg{width:36px;height:36px;border-radius:10px;border:1px solid #2a3560;background:transparent;color:inherit;cursor:pointer;font-size:18px;line-height:1;padding:0;flex:none;margin-inline-start:auto}
+.tg:before{content:"\2600"}
+html[data-t=light] .tg:before{content:"\263E"}
+```
+
+## JS 1: in <head> (theme before paint + reveal observer)
+```js
+try{var t=localStorage.getItem("ct");if(!t)t=matchMedia("(prefers-color-scheme:light)").matches?"light":"dark";document.documentElement.setAttribute("data-t",t)}catch(e){}
+```
+```js
+if(!matchMedia("(prefers-reduced-motion:reduce)").matches&&window.IntersectionObserver){document.documentElement.className+=" js";addEventListener("DOMContentLoaded",function(){var io=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){var t=x.target;t.classList.add("in");io.unobserve(t);setTimeout(function(){t.classList.remove("rv","in");t.style.removeProperty("--d")},1900)}})},{threshold:.12});document.querySelectorAll(".sec h2,.sec .sub,.sec .lead,.sec .card,.sec .shots img,.sec details,.sec .price,.sec .tw,.sg div,.lgc").forEach(function(el){el.classList.add("rv");el.style.setProperty("--d",(Array.prototype.indexOf.call(el.parentNode.children,el)%6)*.11+"s");io.observe(el)})})}
+```
+
+## JS 2: theme toggle click handler
+```js
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest(".tg");if(!b)return;var h=document.documentElement,t=h.getAttribute("data-t")==="light"?"dark":"light";h.setAttribute("data-t",t);b.setAttribute("aria-pressed",t==="light");try{localStorage.setItem("ct",t)}catch(x){}var m=document.querySelector("meta[name=theme-color]");if(m)m.content=t==="light"?"#f6f8fd":"#0b1020"})
+```
+
+## Optional small additions (not in the reference; measure PSI after adding)
+```css
+.nav.sc{box-shadow:0 6px 24px rgba(0,0,0,.28)}
+nav a.on{color:#fff}nav a.on:after{transform:scaleX(1)}
+```
+```js
+addEventListener("scroll",function(){document.querySelector(".nav").classList.toggle("sc",scrollY>8)},{passive:true});
+```
+Active link: observe each section id with a second IntersectionObserver
+(rootMargin "-40% 0px -55% 0px") and toggle `.on` on the matching `nav a[href="#id"]`.
+Header height stays fixed, so CLS stays 0.
