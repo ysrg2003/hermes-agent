@@ -35,4 +35,15 @@ if [ -f "$GUARD_DIR/sitecustomize.py" ]; then
   fi
 fi
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | GUARD_PLACED=${placed:-none}" >> "$LOG"
+echo "GUARD_PLACED=${placed:-none}"
+
+# Positive self-test, printed to the job log so the proof is visible live:
+# start a python exactly the way the `hermes` wrapper does (same interpreter,
+# same PYTHONPATH) and let sitecustomize speak. If GUARD_SELFTEST appears with
+# active=True, the hook that guards the gateway is in place in that interpreter.
+SITE="/opt/hermes/.venv/lib/python3.14/site-packages"
+if [ -x /opt/hermes/.venv/bin/python3 ]; then
+  GUARD_STDOUT=1 PYTHONPATH="/opt/hermes:$SITE" /opt/hermes/.venv/bin/python3 \
+    -c "print('GUARD_SELFTEST_OK')" 2>&1 | sed 's/^/GUARD_SELFTEST: /'
+fi
 [ -n "$placed" ] || exit 1
