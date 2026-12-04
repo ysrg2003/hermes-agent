@@ -79,6 +79,17 @@ RUN curl -fsSL "https://github.com/dessant/buster/releases/download/v3.4.2/buste
  && rm /tmp/buster.zip \
  && test -f /opt/buster/manifest.json
 
+# --- agent-browser (owner via main 2026-12-04): the driving and reading layer.
+# It attaches to OUR Chrome over CDP (agent-browser --cdp <port>), so its own
+# launch settings are ignored and our headed google-chrome on Xvfb plus the
+# encrypted persistent profile stay exactly as they are. Compact snapshot refs
+# and strict click verification (a click fails when the target is hidden,
+# disabled, off-screen or covered) - the dead-CTA class. Non-fatal on install:
+# a broken optional tool must never block the image.
+RUN (npm install -g -q --prefix /usr/local agent-browser@0.45.0 \
+      && agent-browser --version) \
+    || echo "agent-browser: install failed (non-fatal, image still usable)"
+
 # --- Tunnel ---
 RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
  && chmod +x /usr/local/bin/cloudflared
