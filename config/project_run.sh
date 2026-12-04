@@ -234,8 +234,8 @@ say "agent answer chars: ${ANSWER_CHARS:-0}"
 # language; a project run itself never speaks to him (rule 1).
 if [ "$RC" != "0" ]; then
   status blocked "agent exit code $RC"
-elif [ -z "$CHANGED" ] && [ "${ANSWER_CHARS:-0}" -lt 40 ]; then
-  status noop "agent exited 0 but changed nothing in the workspace and answered nothing"
+elif [ -z "$CHANGED" ] && [ "${ANSWER_CHARS:-0}" -lt 15 ]; then
+  status noop "agent exited 0, changed nothing in the workspace, and its answer was empty or one word"
 else
   status done "agent finished: workspace=$([ -n "$CHANGED" ] && echo changed || echo unchanged), answer_chars=${ANSWER_CHARS:-0}"
 fi
