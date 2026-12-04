@@ -215,6 +215,10 @@ that nobody checked (a brief once said 5 home layouts; the product has 8).
   replaces the PSI numbers in the report.
 - `python3 config/seo_check.py <live-url>` run on the published URL: zero FAIL,
   its TOTAL line and every WARN reported (section 10).
+- The layout lines of that same seo_check run all PASS: no sideways scroll at 390px and
+  1280px (scrollWidth equals the viewport), text visible on the first screen, theme switch
+  visible and on-screen at 390px. PSI scores of 100 do not prove this; a page can score
+  100 and still be blank on a phone. If a layout line FAILs, fix it and re-run before reporting.
 - Contrast checked against the ratios above; focus-visible checked by tabbing.
 - Title, meta description, Open Graph, canonical URL set.
 - A live URL exists and is reachable. A page with no URL is not delivered.
