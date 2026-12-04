@@ -524,6 +524,12 @@ fi
 if [ -n "${GATE_URL:-}" ]; then
   GATE_ROUND=0
   while : ; do
+    # Pages needs time to serve a fresh publish: gate-test round 0 read HTTP 404 right after
+    # "published" and counted 22 false failures. Wait up to 150s for 200 before checking.
+    for _W in 1 2 3 4 5 6 7 8 9 10; do
+      [ "$(curl -s -o /dev/null -w '%{http_code}' -L "$GATE_URL" 2>/dev/null)" = "200" ] && break
+      say "gate: waiting for $GATE_URL to serve (try ${_W})"; sleep 15
+    done
     FACTSARG=""
     [ -f "$GATE_DIR/FACTS.md" ] && FACTSARG="--facts $GATE_DIR/FACTS.md"
     # Local Lighthouse as a hard EARLY gate (owner decision via main, 2026-12-05).
