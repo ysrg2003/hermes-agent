@@ -1,0 +1,38 @@
+# Publish a built static artifact and print its live URL.
+# Direction (owner via main, 2026-12-04): publishing is Hermes's own
+# capability - a page with no URL is not delivered. config/deploy.sh owns
+# the order: Cloudflare Pages when the token really carries Pages:Edit,
+# otherwise gh-pages. This workflow is the entry point a live session calls.
+name: Deploy page
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: 'Directory holding the built artifact'
+        required: true
+        default: 'projects/centum-landing'
+      project:
+        description: 'Project slug used in the URL'
+        required: true
+        default: 'centum'
+permissions:
+  contents: write
+concurrency:
+  group: deploy-page
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '1ab604f5f1d18d7e37e3d92d06a1f0ec'
+        run: |
+          git config user.name "Hermes Agent"
+          git config user.email "hermes-bot@users.noreply.github.com"
+          bash config/deploy.sh "${{ inputs.path }}" "${{ inputs.project }}"
