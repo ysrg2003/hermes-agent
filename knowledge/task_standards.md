@@ -36,3 +36,14 @@ one, because a rejected plan costs one short pass instead of a full build.
 A one-step task (write a file, read a value, answer a question) declares `trivial: <why>`
 and skips both the plan gate and the build loop's plan reference. The narrate-then-stop
 guard still applies.
+
+## Ask-AI rule (owner directive via main, 2026-12-05)
+
+Applies to every task type, and is the last item of the generic standard. When the agent meets
+something new, is unsure, or hits a problem, it asks google.com/ai in the browser before guessing or
+giving up. Triggers: an unknown tool or error; the same error twice; a step with no standard in
+knowledge/; doubt about a fact or method; a post-build failure that survives repair round 1.
+Order: `python3 config/asked.py find <words>` first, then the query (short, plain, no secrets or
+account details), apply the answer, save Q and A to `knowledge/asked/<topic>.md`. The runner forces the
+step on repair round 2 (log line "ask-ai trigger"); the query itself is the agent's, because the
+runner has no signed-in browser. Skill: `.hermes-memory/skills/ask-ai/SKILL.md`.
