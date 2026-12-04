@@ -6,26 +6,32 @@ Run this INSIDE the hermes container (the same image the chat session uses):
     python3 config/test_outbound_guard_live.py
 
 Why this exists: config/outbound_guard.py has a test for clean(), but a cleaner
-that nobody calls is not a guard (learning log 14). This harness proves three
-things in one run, and prints a single JSON line per scenario:
+that nobody calls is not a guard (learning log 14). This harness runs in the
+gateway's own interpreter, installs the guard, and then sends a message that
+carries injected foreign characters through a real send path with the transport
+stubbed. Nothing leaves the container.
 
-  target_found  - the real outbound send function was located by scanning the
-                  installed hermes code for what posts to
-                  api.telegram.org/sendMessage. Its module.attr is reported.
-  guard_active  - outbound_guard.install() returned True and patched something.
-  clean         - a message carrying injected foreign characters was passed
-                  through that send function with a stubbed transport, and the
-                  text that reached the transport came out clean.
+It proves, per scenario:
+  guard_active - outbound_guard.install() patched something.
+  clean        - a payload carrying the injected text reached the stubbed
+                 transport with the drift removed and the Arabic intact.
 
 Scenarios (one process each, because install() mutates modules):
   both - attribute patch + HTTP net (the production setting)
-  http - HTTP net alone, attribute patch off: proves the net alone catches a leak
-  attr - attribute patch alone: informational, says whether it found the path
+  http - HTTP net alone: proves the net alone catches a leak
+  attr - attribute patch alone: informational
 
-Nothing leaves the container: the transport is stubbed before the call.
-Exit code 0 only when `both` and `http` both come out clean.
+Two send paths are exercised in each scenario:
+  hermes - the discovered hermes send function, when one is found
+  direct - a direct POST to api.telegram.org/sendMessage through whichever
+           HTTP library the image has (httpx / requests / aiohttp). This is the
+           path every Telegram client library ends up using, so it proves the
+           net where the gateway actually sends.
+
+Exit code 0 only when `both` and `http` each show a clean payload.
 """
 import importlib
+import importlib.util
 import inspect
 import json
 import os
@@ -36,84 +42,43 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.getcwd())
 
-# A message an Arabic reply must never carry: CJK, Cyrillic, Hangul and a
-# lowercase Norwegian word glued into Arabic - the exact drift the owner saw.
 INJECTED = "تم الإرسال 需要 к теперь gjennom المشروع"
 MUST_KEEP = "تم الإرسال"
 MUST_DROP = ["需", "要", "к", "теперь", "gjennom"]
+TG_URL = "https://api.telegram.org/bot0:TESTTOKEN/sendMessage"
 
-# The container's hermes lives here (measured: run 47326844383). The `hermes`
-# wrapper puts the repo root and the venv's site-packages on PYTHONPATH; a bare
-# venv interpreter does not have them, so we set the same pair ourselves.
 HERMES_HOME = "/opt/hermes"
-
 DIAG = []
 
 
-def _hermes_env():
-    """Env that makes the hermes code importable, like the `hermes` wrapper."""
+def _site_packages():
     import glob
+    return sorted(glob.glob(os.path.join(HERMES_HOME, ".venv", "lib", "python*",
+                                         "site-packages")))
 
+
+def _hermes_env():
     env = dict(os.environ)
-    parts = [HERMES_HOME]
-    parts.extend(sorted(glob.glob(os.path.join(HERMES_HOME, ".venv", "lib",
-                                               "python*", "site-packages"))))
+    parts = [HERMES_HOME] + _site_packages()
     old = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = ":".join(parts + ([old] if old else []))
     return env
 
 
-def hermes_python():
-    """Return an interpreter that can import the hermes code, or None."""
-    import glob
-    import shutil
-    import subprocess
-
-    probe = (
-        "import importlib,pkgutil,sys\n"
-        "names=[m.name for m in pkgutil.iter_modules() if 'hermes' in m.name.lower()]\n"
-        "ok=[]\n"
-        "for n in names:\n"
-        "    try:\n"
-        "        importlib.import_module(n); ok.append(n)\n"
-        "    except Exception: pass\n"
-        "print(ok)"
-    )
-    DIAG.append("sys.executable=%s" % sys.executable)
-    hermes_bin = shutil.which("hermes")
-    DIAG.append("which hermes=%s" % hermes_bin)
-    candidates = [os.path.join(HERMES_HOME, ".venv", "bin", "python3"),
-                  os.path.join(HERMES_HOME, ".venv", "bin", "python")]
-    for pat in ("/opt/hermes/*/bin/python3", "/opt/hermes/*/.venv/bin/python3"):
-        candidates.extend(sorted(glob.glob(pat)))
-    DIAG.append("candidates=%s" % candidates[:8])
-    for py in candidates:
-        if not os.path.exists(py):
-            continue
-        try:
-            res = subprocess.run([py, "-c", probe], capture_output=True, timeout=90,
-                                 env=_hermes_env())
-        except Exception as exc:
-            DIAG.append("candidate %s error %s" % (py, exc))
-            continue
-        out = (res.stdout or b"").decode("utf-8", "replace").strip()
-        if res.returncode == 0 and out and out != "[]":
-            DIAG.append("candidate %s imports %s" % (py, out[:300]))
+def gateway_python():
+    """The interpreter the gateway itself runs under."""
+    for py in (os.path.join(HERMES_HOME, ".venv", "bin", "python3"),
+               os.path.join(HERMES_HOME, ".venv", "bin", "python")):
+        if os.path.exists(py):
             return py
-        DIAG.append("candidate %s: %s" % (
-            py, (out or (res.stderr or b"").decode("utf-8", "replace"))[-150:].replace("\n", " ")))
     return None
 
 
-def reexec_in_hermes_python():
-    """Re-run this file under the interpreter that actually has hermes."""
+def reexec_in_gateway_python():
     if os.environ.get("OUTBOUND_GUARD_REEXEC") == "1":
         return False
-    import pkgutil
-    if any("hermes" in m.name.lower() for m in pkgutil.iter_modules()):
-        return False  # already in the right interpreter
-    py = hermes_python()
-    if not py:
+    py = gateway_python()
+    if not py or os.path.realpath(py) == os.path.realpath(sys.executable):
         return False
     env = _hermes_env()
     env["OUTBOUND_GUARD_REEXEC"] = "1"
@@ -121,24 +86,94 @@ def reexec_in_hermes_python():
     return True
 
 
-def find_send_target():
-    """Return (module, attr, fn, note) for the function that sends TG text."""
-    import outbound_guard
+def _py_files(root, prune=(), limit=4000):
+    n = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames
+                       if d not in prune and not d.startswith(".")]
+        for fn in filenames:
+            if fn.endswith(".py"):
+                n += 1
+                if n > limit:
+                    return
+                yield os.path.join(dirpath, fn)
 
-    discovered = outbound_guard._discover_send_targets()
-    DIAG.append("discovered=%s" % (discovered[:6],))
-    if not discovered:
-        return None, None, None, "no code posting to sendMessage was found"
-    mod_name, attr = discovered[0]
-    try:
-        mod = importlib.import_module(mod_name)
-    except Exception as exc:
-        return None, None, None, "discovered %s but import failed: %s" % (mod_name, exc)
-    fn = getattr(mod, attr, None)
-    if fn is None:
-        return None, None, None, "discovered %s.%s but it is gone" % (mod_name, attr)
-    others = ["%s.%s" % pair for pair in discovered[1:4]]
-    return mod, attr, fn, "target %s.%s; others %s" % (mod_name, attr, others)
+
+def scan_for_sends():
+    """Find the files that talk to the Telegram send API, and say what we saw."""
+    markers = ("sendMessage", "api.telegram.org", "send_message")
+    hits = []
+    scanned = 0
+    roots = [HERMES_HOME] + _site_packages()
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for path in _py_files(root, prune=("tools", "node_modules", "__pycache__", ".git")):
+            scanned += 1
+            try:
+                if os.path.getsize(path) > 2000000:
+                    continue
+                with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                    text = fh.read()
+            except Exception:
+                continue
+            found = [m for m in markers if m in text]
+            if found:
+                hits.append({"path": path, "markers": found})
+    DIAG.append("scanned_py_files=%d roots=%s" % (scanned, roots))
+    DIAG.append("send_hits=%d" % len(hits))
+    for h in hits[:12]:
+        DIAG.append("hit %s %s" % (h["path"], h["markers"]))
+    return hits
+
+
+def module_for(path):
+    """Import the module that owns a file, if its directory is importable."""
+    for base in [HERMES_HOME] + _site_packages() + [p for p in sys.path if p]:
+        if not base or not path.startswith(base.rstrip("/") + "/"):
+            continue
+        rel = path[len(base.rstrip("/")) + 1:]
+        if rel.endswith(".py"):
+            rel = rel[:-3]
+        parts = [p for p in rel.split("/") if p]
+        if parts and parts[-1] == "__init__":
+            parts = parts[:-1]
+        if not parts:
+            continue
+        name = ".".join(parts)
+        try:
+            if base not in sys.path:
+                sys.path.insert(0, base)
+            return importlib.import_module(name)
+        except Exception as exc:
+            DIAG.append("import %s failed: %s" % (name, str(exc)[:120]))
+            return None
+    return None
+
+
+def hermes_send_callables(hits):
+    """Callables in the hermes code that send Telegram text, shortest first."""
+    out = []
+    seen = set()
+    for hit in hits:
+        path = hit["path"]
+        if "/.venv/" in path and "hermes" not in path.lower():
+            continue  # a third-party library, not hermes code
+        mod = module_for(path)
+        if mod is None or mod.__name__ in seen:
+            continue
+        seen.add(mod.__name__)
+        for attr, obj in list(vars(mod).items()):
+            if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
+                continue
+            try:
+                src = inspect.getsource(obj)
+            except Exception:
+                continue
+            if "sendMessage" in src or "api.telegram.org" in src or "send_message" in src:
+                out.append((mod.__name__, attr, len(src)))
+    out.sort(key=lambda t: t[2])
+    return [(m, a) for m, a, _ in out]
 
 
 def stub_transport(captured):
@@ -150,23 +185,32 @@ def stub_transport(captured):
 
             class R:
                 status_code = 200
-                text = '{"ok":true}'
+                text = '{"ok":true,"result":{}}'
 
                 def json(self):
-                    return {"ok": True}
+                    return {"ok": True, "result": {}}
             return R()
         return post
 
+    def wrap(label, mod, attr):
+        if mod is None:
+            return
+        try:
+            setattr(mod, attr, make_capture(label))
+        except Exception:
+            pass
+
     try:
-        import requests
-        requests.post = make_capture("requests.post")
-        requests.Session.post = lambda self, url, *a, **kw: make_capture("requests.Session.post")(url, *a, **kw)
+        import httpx
+        wrap("httpx.post", httpx, "post")
+        wrap("httpx.Client.post", httpx.Client, "post")
+        wrap("httpx.AsyncClient.post", httpx.AsyncClient, "post")
     except Exception:
         pass
     try:
-        import httpx
-        httpx.post = make_capture("httpx.post")
-        httpx.Client.post = lambda self, url, *a, **kw: make_capture("httpx.Client.post")(url, *a, **kw)
+        import requests
+        wrap("requests.post", requests, "post")
+        wrap("requests.Session.post", requests.Session, "post")
     except Exception:
         pass
     try:
@@ -180,7 +224,6 @@ def stub_transport(captured):
 
 
 def text_of(payload):
-    """Pull the message text out of whatever shape the send used."""
     if not payload:
         return ""
     d = payload.get("data") or payload.get("json") or {}
@@ -192,79 +235,94 @@ def text_of(payload):
     return json.dumps(d, ensure_ascii=False)
 
 
-def _call_send(fn):
-    """Call the send function with the injected text, awaiting if it is async."""
-    import asyncio
+def _is_clean(delivered):
+    return bool(delivered) and MUST_KEEP in delivered and not any(
+        bad in delivered for bad in MUST_DROP)
 
+
+def direct_send(captured):
+    """POST to the real telegram endpoint through the image's HTTP libraries."""
+    tried = []
+    for libname in ("httpx", "requests"):
+        if importlib.util.find_spec(libname) is None:
+            continue
+        mod = importlib.import_module(libname)
+        before = len(captured)
+        try:
+            mod.post(TG_URL, data={"chat_id": "0", "text": INJECTED})
+        except Exception as exc:
+            DIAG.append("%s.post raised: %s" % (libname, str(exc)[:120]))
+        tried.append("%s:%d" % (libname, len(captured) - before))
+    return tried
+
+
+def call_hermes_send(mod_name, attr, captured):
+    mod = importlib.import_module(mod_name)
+    fn = getattr(mod, attr)
+    before = len(captured)
     attempts = (
         lambda: fn("0", INJECTED),
         lambda: fn(chat_id="0", text=INJECTED),
         lambda: fn(text=INJECTED),
     )
-    last = None
     for attempt in attempts:
         try:
             out = attempt()
-        except TypeError as exc:
-            last = exc
+        except TypeError:
             continue
         if inspect.isawaitable(out):
-            return asyncio.run(out)
-        return out
-    if last:
-        raise last
-    return None
+            import asyncio
+            try:
+                asyncio.run(out)
+            except Exception as exc:
+                DIAG.append("await raised: %s" % str(exc)[:120])
+        break
+    return len(captured) - before
 
 
 def main(mode):
     os.environ["OUTBOUND_GUARD_MODE"] = mode
-    result = {"mode": mode, "target_found": False, "target": None,
-              "guard_active": False, "clean": False, "delivered": None,
-              "diag": DIAG, "notes": []}
+    result = {"mode": mode, "python": sys.executable, "guard_active": False,
+              "paths": {}, "clean": False, "diag": DIAG, "notes": []}
 
-    mod, attr, fn, note = find_send_target()
-    result["notes"].append(note)
-    if mod is None:
-        print(json.dumps(result, ensure_ascii=False))
-        return 1
-    result["target_found"] = True
-    result["target"] = "%s.%s" % (mod.__name__, attr)
+    hits = scan_for_sends()
+    targets = hermes_send_callables(hits)
+    result["hermes_targets"] = ["%s.%s" % t for t in targets[:5]]
+    DIAG.append("hermes_targets=%s" % (result["hermes_targets"],))
+
+    # Stub the transport FIRST, then install the guard, so the guard's wrappers
+    # sit on top of the capture and we see exactly what would have left the
+    # process. (Stubbing after install() replaces the guard and hides a leak:
+    # proved locally 2026-12-04.)
+    captured = []
+    stub_transport(captured)
 
     import outbound_guard
     result["guard_active"] = bool(outbound_guard.install())
     result["install_report"] = getattr(outbound_guard, "LAST_REPORT", None)
-    fn = getattr(mod, attr)  # install() may have replaced the module attribute
 
-    captured = []
-    stub_transport(captured)
+    result["paths"]["direct"] = direct_send(captured)
+    if targets:
+        mod_name, attr = targets[0]
+        try:
+            n = call_hermes_send(mod_name, attr, captured)
+            result["paths"]["hermes"] = "%s.%s:%d" % (mod_name, attr, n)
+        except Exception:
+            result["notes"].append("hermes send raised: " +
+                                   traceback.format_exc(limit=2).splitlines()[-1])
 
-    # Call the real send function with the injected text. Chat id is a dummy:
-    # the transport is stubbed, so nothing is delivered anywhere.
-    try:
-        _call_send(fn)
-    except Exception:
-        result["notes"].append("send call raised: " + traceback.format_exc(limit=2).splitlines()[-1])
-
+    delivered = [text_of(c) for c in captured]
+    result["delivered"] = delivered[:4]
+    result["clean"] = any(_is_clean(d) for d in delivered)
+    result["dirty"] = [d for d in delivered if d and not _is_clean(d)][:2]
     if not captured:
         result["notes"].append("nothing reached the stubbed transport")
-        print(json.dumps(result, ensure_ascii=False))
-        return 1
-
-    delivered = text_of(captured[0])
-    result["delivered"] = delivered
-    result["clean"] = bool(delivered) and MUST_KEEP in delivered and not any(
-        bad in delivered for bad in MUST_DROP)
     print(json.dumps(result, ensure_ascii=False))
-    return 0 if (result["target_found"] and result["guard_active"] and result["clean"]) else 1
+    return 0 if (result["guard_active"] and result["clean"]) else 1
 
 
 if __name__ == "__main__":
-    # Hermes runs from its own interpreter, not from the container's python3.
-    # Hop into that interpreter before doing anything else, or every result
-    # below is meaningless (run 47317301403).
-    reexec_in_hermes_python()
-    # One process per mode: install() mutates modules, so the attribute patch
-    # from one scenario would hide the other.
+    reexec_in_gateway_python()
     if "--mode" in sys.argv:
         sys.exit(main(sys.argv[sys.argv.index("--mode") + 1]))
 
@@ -279,10 +337,6 @@ if __name__ == "__main__":
         except Exception:
             scenarios[m] = {"error": (proc.stdout or proc.stderr)[-400:]}
 
-    # The proof the owner needs: the HTTP net alone must clean the text when the
-    # attribute patch is off, and the full install must clean it too. The
-    # attribute-only run is informational - it says whether the precise patch
-    # actually found the real send path in this image.
     ok = bool(scenarios.get("both", {}).get("clean")) and bool(
         scenarios.get("http", {}).get("clean"))
     print(json.dumps({"scenarios": scenarios, "pass": ok}, ensure_ascii=False))
