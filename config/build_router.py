@@ -164,7 +164,9 @@ def is_vision(model_id):
 
 def fetch_json(url, headers=None, payload=None, timeout=8):
     data = json.dumps(payload).encode() if payload else None
-    req_headers = {"Content-Type": "application/json"}
+    # Groq (and other Cloudflare-fronted APIs) answer the default Python-urllib
+    # agent with 403 (error 1010); that silently dropped Groq from every verify.
+    req_headers = {"Content-Type": "application/json", "User-Agent": "hermes-router/1.0"}
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, data=data, headers=req_headers)
@@ -206,36 +208,83 @@ LITELLM_PREFIX = {
 }
 
 
-def ping_model(candidate):
+def ping_status(candidate):
+    """HTTP status of one tiny real completion (0 = no answer)."""
     provider, model, env_key, api_key = candidate
     if provider == "gemini":
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         status, _ = fetch_json(url, payload={
             "contents": [{"parts": [{"text": "hi"}]}],
             "generationConfig": {"maxOutputTokens": 4}}, timeout=6)
-        return candidate if status == 200 else None
+        return status
     if provider == "cohere":
         status, _ = fetch_json(
             "https://api.cohere.com/v2/chat",
             headers={"Authorization": f"Bearer {api_key}"},
             payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
             timeout=6)
-        return candidate if status == 200 else None
+        return status
     if provider == "cloudflare-ai":
         status, _ = fetch_json(
-            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/v1/chat/completions",
+            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1/chat/completions",
             headers={"Authorization": f"Bearer {api_key}"},
             payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
             timeout=6)
-        return candidate if status == 200 else None
+        return status
     if provider in CHAT_URLS:
         status, _ = fetch_json(
             CHAT_URLS[provider],
             headers={"Authorization": f"Bearer {api_key}"},
             payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
             timeout=6)
-        return candidate if status == 200 else None
-    return None
+        return status
+    return 0
+
+
+def ping_model(candidate):
+    return candidate if ping_status(candidate) == 200 else None
+
+
+def ping_key_group(group):
+    """One key's candidates are pinged ONE AT A TIME. Parallel pings on a
+    single key trip its own rate limit (trial keys allow ~20 req/min) and
+    the 429s were being counted as dead models (probe 2026-12-04: a key that
+    answers 11/11 one at a time lost most of its models in the parallel
+    verify). A 429/503 gets one retry after a short pause."""
+    # Candidates arrive strongest-first. Stop pinging a tier once a key has N working
+    # models in it: Gemini lists ~90 models per key and an uncapped ladder had 1371
+    # rungs (a 700-step fallback chain at 45s a step is not a ladder). Capping
+    # BEFORE the ping (first N by seed order) was worse: it dropped Gemini from
+    # 164 to 57 rungs because the first N were not all served on every key.
+    # The cap is per (key, tier): a flat per-key cap filled with fast-tier
+    # models would leave the light tier with no Gemini flash-lite rungs.
+    cap = int(os.environ.get("HERMES_MAX_MODELS_PER_TIER_PER_KEY", "6"))
+    ok = []
+    per_tier = {}
+    for cand in group:
+        t = tier(cand[1])
+        if per_tier.get(t, 0) >= cap:
+            continue
+        st = ping_status(cand)
+        if st in (429, 503):
+            time.sleep(3)
+            st = ping_status(cand)
+        if st == 200:
+            ok.append(cand)
+            per_tier[t] = per_tier.get(t, 0) + 1
+    return ok
+
+
+def verify_candidates(candidates):
+    groups = {}
+    for c in candidates:
+        groups.setdefault(c[2], []).append(c)
+    with ThreadPoolExecutor(max_workers=15) as ex:
+        results = list(ex.map(ping_key_group, groups.values()))
+    order = {id(c): i for i, c in enumerate(candidates)}
+    flat = [c for grp in results for c in grp]
+    flat.sort(key=lambda c: order.get(id(c), 0))
+    return flat
 
 
 def load_seed():
@@ -369,8 +418,7 @@ def discover_all():
     # defined only inside the cache branch - a STALE cache raised NameError,
     # swallowed by `|| true` in hermes.yml, and the router never rebuilt.
     if not valid:
-        with ThreadPoolExecutor(max_workers=15) as ex:
-            valid = [r for r in ex.map(ping_model, candidates) if r is not None]
+        valid = verify_candidates(candidates)
         os.makedirs("knowledge", exist_ok=True)
         with open(cache_path, "w") as cf:
             json.dump({"ts": time.time(),
