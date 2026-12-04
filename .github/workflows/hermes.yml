@@ -108,20 +108,13 @@ jobs:
           TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
           # Morning briefing (06:00 UTC cron) runs one-shot chat; every other
           # event (dispatch, wake_hermes chain, 6-hourly backup cron) runs the
-          # gateway session. The 06:00 fire is identified by its own cron
-          # string, so a late start still briefs (owner 2026-12-04).
+          # gateway session. Owner 2026-12-04: the 06:00 fire is identified by
+          # its own cron string and the test is date-based, so a queued fire that
+          # starts hours later still briefs instead of booting a dark gateway.
           BRIEFING_MODE=0
-          # Owner 2026-12-04: the briefing test is DATE-based, not clock-window
-          # based. A scheduled fire can wait hours behind the live session
-          # (concurrency group hermes-live-session, cancel-in-progress false,
-          # and a briefing may never cancel a session), so a late start must
-          # still brief instead of booting a dark gateway. Only the 06:00 UTC
-          # briefing cron qualifies; the 6-hourly backup cron still boots the
-          # gateway. Skip if a live session already delivered today's briefing.
           EVENT_CRON=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("schedule",""))' 2>/dev/null || true)
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$EVENT_CRON" = "0 6 * * *" ]; then
-            TODAY_CAIRO=$(TZ=Africa/Cairo date +%F)
-            if ! grep -qx "$TODAY_CAIRO" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then BRIEFING_MODE=1; fi
+            if ! grep -qx "$(TZ=Africa/Cairo date +%F)" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then BRIEFING_MODE=1; fi
           fi
           # Cold-start restore (owner 54819101 "disk+RAM" model) + pause guard
           # (owner 54844382). The private vault repo carries .hermes-memory
@@ -247,7 +240,6 @@ jobs:
           echo
           echo "=== END SMOKE TEST ==="
 
-          # GitHub template segment split (no runtime effect): run ${{ github.run_id }} attempt ${{ github.run_attempt }}
           # 3. Hermes gateway in its official Docker image.
           #    Data dir inside the image is /opt/data (NOT /root/.hermes).
           #    Pre-pull so the monitor never sees a missing container as dead.
@@ -309,7 +301,6 @@ jobs:
               GWLOG="$HOME/workspace/.hermes-memory/session-logs/gateway-console.log"
               if [ "$BRIEFING_MODE" = "1" ]; then
                 hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
-                mkdir -p "$HOME/workspace/.hermes-memory/session-logs" 2>/dev/null || true
                 TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
               else
                 hermes gateway run 2>&1 | tee "$GWLOG"
@@ -350,13 +341,10 @@ jobs:
               ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
               tg_send "📨 مهمة التشغيل وصلت للـ gateway."
             fi
-            # GitHub template segment split (no runtime effect): event ${{ github.event_name }}
-            # Owner 2026-12-04: the LIVE session owns the morning briefing. A
-            # scheduled briefing run can never start while this session holds
-            # the serialization lock, so the session must deliver it itself.
-            BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "today 08:00" +%s)
-            NOW_EPOCH=$(date +%s)
-            if [ "$BRIEF_EPOCH" -le "$NOW_EPOCH" ]; then BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "tomorrow 08:00" +%s); fi
+            # Owner 2026-12-04: the live session owns the 08:00 Cairo briefing. A
+            # scheduled run can never start while this session holds the lock.
+            BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "today 08:00" +%s); NOW_EPOCH=$(date +%s)
+            [ "$BRIEF_EPOCH" -le "$NOW_EPOCH" ] && BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "tomorrow 08:00" +%s)
             if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
               BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
               BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt"
@@ -407,51 +395,7 @@ jobs:
           BACKUP_PID=$!
 
           # 5. Outbox delivery + shutdown monitor
-          python3 - <<'PYEOF'
-          import os, time, glob, subprocess
-
-          token = os.environ["TELEGRAM_TOKEN"]
-          chat_ids = [c.strip() for c in os.environ["CHAT_ID"].split(",") if c.strip()]
-          tg_api = f"https://api.telegram.org/bot{token}"
-          start_time = time.time()
-          max_duration = 340 * 60
-
-          while (time.time() - start_time) < max_duration:
-              for filepath in sorted(glob.glob("outbox/*")):
-                  name = os.path.basename(filepath)
-                  if os.path.isfile(filepath) and not name.startswith("."):
-                      for cid in chat_ids:
-                          subprocess.run(["curl", "-s", "-X", "POST", f"{tg_api}/sendDocument",
-                                          "-F", f"chat_id={cid}", "-F", f"document=@{filepath}"])
-                      os.remove(filepath)
-
-              if os.path.exists("outbox/.stop_signal"):
-                  os.remove("outbox/.stop_signal")
-                  with open("/tmp/user_stopped", "w") as f:
-                      f.write("1")
-                  break
-
-              # Bot-initiated relay: the gateway catches SIGTERM and hangs in
-              # drain, so the bot must NOT kill it. It writes .relay_now
-              # (with .keep_alive) and this monitor force-stops the container.
-              if os.path.exists("outbox/.relay_now"):
-                  os.remove("outbox/.relay_now")
-                  break
-
-              insp = subprocess.run(
-                  ["docker", "inspect", "-f", "{{.State.Running}}", "hermes-live"],
-                  capture_output=True, text=True)
-              if insp.returncode != 0:
-                  # Container not created yet (image pull/startup) - keep
-                  # waiting, but not forever: 20 min startup grace.
-                  if time.time() - start_time > 1200:
-                      break
-              elif insp.stdout.strip() != "true":
-                  # Container existed and exited on its own.
-                  break
-
-              time.sleep(3)
-          PYEOF
+          python3 config/outbox_monitor.py
 
           docker stop hermes-live >/dev/null 2>&1 || true
           kill $BACKUP_PID $LITELLM_PID $FREE_ROUTER_PID $DOCKER_WRAPPER_PID >/dev/null 2>&1 || true
