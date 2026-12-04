@@ -39,6 +39,9 @@ MUST_KEEP = "تم الإرسال"
 MUST_DROP = ["需", "要", "к", "теперь", "gjennom"]
 
 
+DIAG = []
+
+
 def hermes_python():
     """Return an interpreter that can import hermes, or None.
 
@@ -48,29 +51,49 @@ def hermes_python():
     interpreter - and this harness must run there too, or it proves nothing.
     """
     import glob
+    import shutil
     import subprocess
 
+    DIAG.append("sys.executable=%s" % sys.executable)
+    hermes_bin = shutil.which("hermes")
+    DIAG.append("which hermes=%s" % hermes_bin)
+    if hermes_bin:
+        try:
+            with open(hermes_bin, "rb") as fh:
+                head = fh.read(200).decode("utf-8", "replace").splitlines()[:2]
+            DIAG.append("hermes head=%s" % head)
+        except Exception as exc:
+            DIAG.append("hermes head unreadable: %s" % exc)
     candidates = []
     try:
         from pm import project_venv_dir  # type: ignore
-        candidates.append(str(project_venv_dir()))
-    except Exception:
-        pass
+        pv = str(project_venv_dir())
+        DIAG.append("pm.project_venv_dir=%s" % pv)
+        candidates.append(os.path.join(pv, "bin", "python3"))
+        candidates.append(pv)
+    except Exception as exc:
+        DIAG.append("pm import failed: %s" % exc)
     for pat in ("/opt/hermes/.venv/bin/python3", "/opt/hermes/venv/bin/python3",
                 "/opt/hermes/*/bin/python3", "/opt/hermes/*/.venv/bin/python3",
+                "/opt/hermes/venv/*/bin/python3",
                 os.path.expanduser("~/.hermes/venv/bin/python3"),
+                os.path.expanduser("~/.hermes/*/bin/python3"),
                 os.path.expanduser("~/.local/share/uv/tools/*/bin/python3")):
         candidates.extend(sorted(glob.glob(pat)))
+    DIAG.append("candidates=%s" % candidates[:12])
     for py in candidates:
         if not os.path.exists(py):
             continue
         try:
             ok = subprocess.run([py, "-c", "import hermes"], capture_output=True,
                                 timeout=60)
-        except Exception:
+        except Exception as exc:
+            DIAG.append("candidate %s error %s" % (py, exc))
             continue
         if ok.returncode == 0:
+            DIAG.append("candidate %s imports hermes" % py)
             return py
+        DIAG.append("candidate %s: %s" % (py, (ok.stderr or b"").decode("utf-8", "replace")[-120:].replace("\n", " ")))
     return None
 
 
@@ -171,7 +194,7 @@ def main(mode):
     os.environ["OUTBOUND_GUARD_MODE"] = mode
     result = {"mode": mode, "target_found": False, "target": None,
               "guard_active": False, "clean": False, "delivered": None,
-              "notes": []}
+              "diag": DIAG, "notes": []}
 
     mod, attr, fn, note = find_send_target()
     result["notes"].append(note)
