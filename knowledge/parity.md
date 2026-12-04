@@ -32,3 +32,31 @@ Status: ON = same as desktop, DIFF = different on purpose, FIXED = was a gap, fi
 | Install sync warning | none | "install out of sync (ffmpeg/pnpm)", ffmpeg is in Dockerfile.base | DIFF (cosmetic) | probe output |
 
 Re-run: every project run prints `parity |` lines in its log. Update this file when a PROBE DIFF line appears that is not listed above.
+
+## Differences kept on purpose (37 keys at audit time) and why
+
+Matched to desktop after the 2026-12-04 audit: `tools.tool_search` (auto, no explicit defer list), `delegation.max_concurrent_children` (10), `checkpoints.enabled` (on, desktop default off).
+
+| Key(s) | Why we differ |
+|---|---|
+| model, providers, fallback_providers | The free LiteLLM router is the only model source. Aliases fast/heavy/light/vision/build. |
+| toolsets | Explicit list (desktop: hermes-cli composite) so every toolset incl. memory, skills, session_search, cronjob is on by name. |
+| agent.tool_use_enforcement, agent.intent_ack_continuation | Desktop "auto" keys on real model names (gpt/qwen/...). Our aliases match none, so auto would never enforce. |
+| browser.cdp_url | The container starts its own Chromium on 9222. |
+| auxiliary.* (19 entries) | Side tasks run on light/fast/heavy aliases so they do not burn the heavy-chain free quota. Desktop "auto" = main model. |
+| tts.edge, stt.local | Egyptian Arabic voice, whisper "small" for Arabic. |
+| memory.nudge_interval | 1 in one-shot project runs (one user turn only; desktop default 10 would never fire). Chat run keeps 10. |
+| delegation.model, gateway_mode, independent_completions | Children use the build chain; Telegram stays live and children report as they finish. |
+| approvals.mode | off by the owner's 2026-12-03 decision (no taps). Desktop is "smart". Open question to the owner: switch to smart? |
+| cron.allow_agent_scheduling | Hermes must schedule its own follow-ups (desktop default false). |
+| onboarding.* | Never re-offer first-contact menus after container restarts. |
+| mcp_servers, gateway.platforms | Our MCPs and the Telegram gateway. Not in desktop defaults. |
+
+## Streaming and tool calls (measured 2026-12-04, probe matrix, 5 trials each, real system prompt + tools)
+
+| Alias | non-stream tool/text/empty | stream tool/text/empty |
+|---|---|---|
+| fast-model | 5/0/0 and 5/0/0 (two runs) | 5/0/0 and 5/0/0 |
+| heavy-model | 2/0/3 and 5/0/0 | 2/0/3 and 5/0/0 |
+
+Streaming is not the cause: stream and non-stream give the same result per run. Heavy is flaky (empty replies on some runs), independent of streaming. Fast always returns a tool call at router level, so the text-only exits seen in the agent come from the agent's own full prompt, not the router path.
