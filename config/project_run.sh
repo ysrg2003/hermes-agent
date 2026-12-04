@@ -224,6 +224,17 @@ mkdir -p "/tmp/hermes-project-state/${SLUG}"
 cp -a .hermes-memory/. "/tmp/hermes-project-state/${SLUG}/" 2>/dev/null || true
 rm -f "/tmp/hermes-project-state/${SLUG}/.env" 2>/dev/null || true
 grep -vE '^(TELEGRAM|CHAT_ID|WORKER_URL)' .hermes-memory/.env > "/tmp/hermes-project-state/${SLUG}/.env" 2>/dev/null || true
+# Desktop-parity fix: force tool-use enforcement (router aliases never match the
+# model-name list Hermes uses for "auto"). Idempotent; see config/config.yaml.
+CFG="/tmp/hermes-project-state/${SLUG}/config.yaml"
+if [ -f "$CFG" ]; then
+  if grep -q '^agent:' "$CFG"; then
+    grep -q 'tool_use_enforcement' "$CFG" || sed -i '/^agent:/a\  tool_use_enforcement: true\n  intent_ack_continuation: true' "$CFG"
+  else
+    printf '\nagent:\n  tool_use_enforcement: true\n  intent_ack_continuation: true\n' >> "$CFG"
+  fi
+  say "config: $(grep -A2 '^agent:' "$CFG" | tr '\n' ' ')"
+fi
 if [ "$TIER" = "light" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: light-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 elif [ "$TIER" = "fast" ]; then
