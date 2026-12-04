@@ -184,7 +184,19 @@ GEO (generative engines quoting the page):
 - Clear authorship and contact: a real contact line in the footer, the maker
   named, update date visible.
 
+## 11a. Every number has a source (required, checkable)
+A number on a page is a claim. Before it ships it must be traced to a source:
+the product's own repo, its docs, or a measured result. Not memory, not a brief
+that nobody checked (a brief once said 5 home layouts; the product has 8).
+- The project keeps `FACTS.md` with one row per number on the page:
+  `| number | what it counts | source (URL or repo file) |`.
+- Count claims ("8 layouts", "9 providers", "24/7") are checked against the
+  source named in the row, opened and read in this run.
+- `python3 config/seo_check.py <url> --facts projects/<slug>/FACTS.md` fails on
+  any page number without a row and on any row without a source.
+
 ## 11. "Done" means all of this is true
+- FACTS.md exists and the facts check in seo_check.py has zero FAIL.
 - <main> landmark present, one h1, headings in order, skip link.
 - Every link and button clicked in a browser and verified to land somewhere
   real; no dead ends, no "#" stubs, no placeholder text anywhere.
