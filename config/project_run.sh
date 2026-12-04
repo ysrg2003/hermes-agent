@@ -354,7 +354,8 @@ touch /tmp/project-run-start
 : > "/tmp/project-${SLUG}.log"
 RUN_TASK="$TASK
 
-(تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.)"
+(تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.
+اتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.)"
 # One agent pass, factored out of the retry loop so the quality gate below can
 # send Hermes a repair pass with the same container, env and mounts.
 hermes_pass() {
@@ -383,6 +384,47 @@ hermes_pass() {
     hermes chat -q \"\$PROJECT_TASK\"
   " 2>&1 | tee -a "/tmp/project-${SLUG}.log"
 }
+# ---------------------------------------------------------------- pre-build plan gate
+# Owner directive via main, 2026-12-05: no page is written before a detailed plan
+# exists and passes a check against knowledge/design_standard.md. The plan is the
+# cheap place to catch what fenjan-v7 shipped (no JSON-LD, no motion kit, CDN font).
+# A task that does not build a page writes one line instead: "no page: <reason>".
+PLAN_TASK="$TASK
+
+(قبل أي كود أو صفحة: اكتب ملف plan.md في جذر مساحة العمل، خطة تفصيلية بالعربي، وبنفس العناوين والشكل ده بالظبط:
+# Plan
+## Sections        (قائمة الأقسام، 3 عناصر على الأقل)
+## Copy            (النصوص الفعلية اللي هتتحط في الصفحة)
+## Facts           (كل رقم ومصدره، ومسار FACTS.md)
+## Motion          (أسماء تأثيرات الحركة من motion_kit، 8 على الأقل)
+## SEO             (meta description, canonical, og:title, og:description, og:image, og:url, og:type, twitter:card)
+## JSON-LD         (Organization/Person, WebSite/WebPage, Product/SoftwareApplication/Article, FAQPage، والـ FAQ في <details>)
+## GEO             (robots.txt, sitemap.xml, llms.txt)
+## Font + CLS      (system font أو self-host، ممنوع Tailwind من CDN، ومساحة محجوزة للصور والنصوص)
+## Mobile          (390px، بدون تمرير أفقي)
+## Host order      (cloudflare ثم vercel ثم gh-pages)
+لو المهمة مش بناء صفحة، اكتب سطر واحد بس: no page: <السبب>. ما تبنيش أي صفحة في الرد ده.)"
+say "plan gate: asking for plan.md"
+hermes_pass "$PLAN_TASK"
+PLAN_RC=0; PLAN_ROUND=0
+while : ; do
+  PLAN_OUT="$(python3 config/plan_check.py "$WS/plan.md" 2>&1)"
+  PF="$(printf '%s\n' "$PLAN_OUT" | grep -ac '^FAIL' || true)"
+  say "plan gate round ${PLAN_ROUND}: ${PF:-0} failures"
+  printf '%s\n' "$PLAN_OUT" | grep -a '^FAIL' | while IFS= read -r L; do say "plan-fail | $L"; done
+  [ "${PF:-0}" -eq 0 ] && { say "plan gate: approved"; break; }
+  if [ "$PLAN_ROUND" -ge 2 ]; then
+    say "plan gate: rejected after 2 revisions - build will not start"
+    PLAN_RC=3; break
+  fi
+  PLAN_ROUND=$((PLAN_ROUND+1))
+  hermes_pass "$TASK
+
+(خطتك في plan.md اترفضت من فحص الخطة. أعد كتابة plan.md كامل بعد ما تصلح البنود دي بالظبط، وما تبنيش الصفحة لسه. البنود:
+$(printf '%s\n' "$PLAN_OUT" | grep -a '^FAIL' | head -30))"
+done
+
+if [ "${PLAN_RC:-0}" -eq 0 ]; then
 for ATTEMPT in 1 2 3; do
   hermes_pass "$RUN_TASK"
   RC=$?
@@ -398,6 +440,10 @@ for ATTEMPT in 1 2 3; do
   fi
   break
 done
+else
+  RC=99
+  say "build skipped: plan rejected after 2 revisions - nothing built, nothing published"
+fi
 # Diagnostics for the narrate-then-stop pattern: which model is first in the heavy chain,
 # and what the router logged (fallbacks/errors) while the agent ran.
 python3 - <<'PY' 2>/dev/null | sed 's/^/  router-diag | /'
