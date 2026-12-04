@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Publish a built static artifact and print a live URL.
+# Direction (owner via main, 2026-12-04): publishing is Hermes's own
+# capability. A page with no URL is not delivered.
+#
+# Order, and it is not negotiable:
+#   1. Cloudflare Pages - only if the token really carries Pages:Edit. The
+#      script asks Cloudflare at run time; it never assumes, and it never
+#      prints the token.
+#   2. GitHub Pages on the gh-pages branch - proven, no extra credential.
+#   3. Nothing else. A failure says so loudly; it does not invent a link.
+#
+# Usage:
+#   bash config/deploy.sh <dir> <project>     # publish, print URL
+#   bash config/deploy.sh --check             # say which path would serve
+#   bash config/deploy.sh --preview <dir>     # temporary cloudflared tunnel
+set -uo pipefail
+
+CF_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-1ab604f5f1d18d7e37e3d92d06a1f0ec}"
+REPO_SLUG="${DEPLOY_REPO_SLUG:-ysrg2003/hermes-agent}"
+PAGES_BASE="https://ysrg2003.github.io/hermes-agent"
+
+log() { echo "[deploy] $*"; }
+
+cf_pages_ok() {
+  # A Pages:Edit token can list Pages projects. A workers-only token gets an
+  # authentication/permission error here, which is exactly the signal we want.
+  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { log "cloudflare: no token in env"; return 1; }
+  local code
+  code=$(curl -s -o /tmp/cf_pages_probe.json -w '%{http_code}' --max-time 20 \
+    -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+    "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects")
+  if [ "$code" = "200" ]; then
+    log "cloudflare: token can reach Pages (Pages:Edit present)"
+    return 0
+  fi
+  log "cloudflare: Pages not permitted (http ${code}) - falling back to gh-pages"
+  return 1
+}
+
+cf_pages_deploy() {
+  local dir="$1" project="$2" out
+  log "cloudflare: deploying ${project} via wrangler"
+  out=$(npx --yes wrangler@3 pages deploy "$dir" --project-name "$project" \
+        --branch main --commit-dirty=true 2>&1)
+  echo "$out" | grep -vi 'token' | tail -20
+  echo "$out" | grep -oE 'https://[a-z0-9.-]+\.pages\.dev' | tail -1
+}
+
+gh_pages_deploy() {
+  local dir="$1" project="$2" tmp
+  tmp=$(mktemp -d /tmp/ghpages.XXXXXX)
+  if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+    git fetch -q origin gh-pages || { log "gh-pages: fetch failed"; return 1; }
+    git worktree add -q -B gh-pages "$tmp" origin/gh-pages || { log "gh-pages: worktree failed"; return 1; }
+  else
+    log "gh-pages: branch does not exist yet - creating it"
+    git worktree add -q --detach "$tmp" HEAD || { log "gh-pages: worktree failed"; return 1; }
+    ( cd "$tmp" && git checkout -q --orphan gh-pages && git rm -rqf . >/dev/null 2>&1 || true )
+  fi
+  mkdir -p "$tmp/$project"
+  rsync -a --delete "$dir"/ "$tmp/$project"/
+  : > "$tmp/.nojekyll"
+  ( cd "$tmp" \
+    && git add -A \
+    && { git diff --cached --quiet && log "gh-pages: no changes" || \
+         git commit -qm "publish ${project} (built artifact)" ; } \
+    && git push -q origin HEAD:gh-pages ) || { log "gh-pages: push failed"; return 1; }
+  git worktree remove --force "$tmp" 2>/dev/null || rm -rf "$tmp"
+  echo "${PAGES_BASE}/${project}/"
+}
+
+preview() {
+  local dir="$1" port url i
+  port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+  ( cd "$dir" && nohup python3 -m http.server "$port" >/tmp/preview_http.log 2>&1 & )
+  nohup cloudflared tunnel --url "http://127.0.0.1:${port}" --no-autoupdate >/tmp/preview_tunnel.log 2>&1 &
+  for i in $(seq 1 40); do
+    url=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/preview_tunnel.log | head -1)
+    [ -n "$url" ] && break
+    sleep 1
+  done
+  if [ -z "${url:-}" ]; then log "preview: tunnel did not come up (see /tmp/preview_tunnel.log)"; return 1; fi
+  echo "TEMPORARY PREVIEW (dies when the session ends): $url"
+}
+
+case "${1:-}" in
+  --check)
+    if cf_pages_ok; then echo "path: cloudflare-pages"; else echo "path: gh-pages"; fi
+    ;;
+  --preview)
+    [ -d "${2:-}" ] || { log "usage: deploy.sh --preview <dir>"; exit 2; }
+    preview "$2"
+    ;;
+  *)
+    DIR="${1:-}"; PROJECT="${2:-}"
+    [ -d "$DIR" ] || { log "no such directory: ${DIR:-<empty>}"; exit 2; }
+    [ -n "$PROJECT" ] || { log "usage: deploy.sh <dir> <project>"; exit 2; }
+    if cf_pages_ok; then
+      url=$(cf_pages_deploy "$DIR" "$PROJECT")
+      [ -n "$url" ] && { log "served by cloudflare-pages"; echo "$url"; exit 0; }
+      log "cloudflare deploy produced no URL - falling back to gh-pages"
+    fi
+    url=$(gh_pages_deploy "$DIR" "$PROJECT") || exit 1
+    log "served by gh-pages"
+    echo "$url"
+    ;;
+esac
