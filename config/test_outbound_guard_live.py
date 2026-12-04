@@ -7,24 +7,28 @@ Run this INSIDE the hermes container (the same image the chat session uses):
 
 Why this exists: config/outbound_guard.py has a test for clean(), but a cleaner
 that nobody calls is not a guard (learning log 14). This harness proves three
-things in one run, and prints a single JSON line:
+things in one run, and prints a single JSON line per scenario:
 
   target_found  - the real outbound send function was located by scanning the
-                  installed hermes package for the code that posts to
+                  installed hermes code for what posts to
                   api.telegram.org/sendMessage. Its module.attr is reported.
   guard_active  - outbound_guard.install() returned True and patched something.
   clean         - a message carrying injected foreign characters was passed
                   through that send function with a stubbed transport, and the
                   text that reached the transport came out clean.
 
+Scenarios (one process each, because install() mutates modules):
+  both - attribute patch + HTTP net (the production setting)
+  http - HTTP net alone, attribute patch off: proves the net alone catches a leak
+  attr - attribute patch alone: informational, says whether it found the path
+
 Nothing leaves the container: the transport is stubbed before the call.
-Exit code 0 only when all three are true.
+Exit code 0 only when `both` and `http` both come out clean.
 """
 import importlib
 import inspect
 import json
 import os
-import pkgutil
 import sys
 import traceback
 
@@ -38,62 +42,66 @@ INJECTED = "تم الإرسال 需要 к теперь gjennom المشروع"
 MUST_KEEP = "تم الإرسال"
 MUST_DROP = ["需", "要", "к", "теперь", "gjennom"]
 
+# The container's hermes lives here (measured: run 47326844383). The `hermes`
+# wrapper puts the repo root and the venv's site-packages on PYTHONPATH; a bare
+# venv interpreter does not have them, so we set the same pair ourselves.
+HERMES_HOME = "/opt/hermes"
 
 DIAG = []
 
 
-def hermes_python():
-    """Return an interpreter that can import hermes, or None.
+def _hermes_env():
+    """Env that makes the hermes code importable, like the `hermes` wrapper."""
+    import glob
 
-    The container's plain `python3` is pm's managed python and does NOT have
-    the hermes package (proved by run 47317301403, 2026-12-04). Hermes itself
-    runs from a project venv, so the guard can only ever be live in that
-    interpreter - and this harness must run there too, or it proves nothing.
-    """
+    env = dict(os.environ)
+    parts = [HERMES_HOME]
+    parts.extend(sorted(glob.glob(os.path.join(HERMES_HOME, ".venv", "lib",
+                                               "python*", "site-packages"))))
+    old = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = ":".join(parts + ([old] if old else []))
+    return env
+
+
+def hermes_python():
+    """Return an interpreter that can import the hermes code, or None."""
     import glob
     import shutil
     import subprocess
 
+    probe = (
+        "import importlib,pkgutil,sys\n"
+        "names=[m.name for m in pkgutil.iter_modules() if 'hermes' in m.name.lower()]\n"
+        "ok=[]\n"
+        "for n in names:\n"
+        "    try:\n"
+        "        importlib.import_module(n); ok.append(n)\n"
+        "    except Exception: pass\n"
+        "print(ok)"
+    )
     DIAG.append("sys.executable=%s" % sys.executable)
     hermes_bin = shutil.which("hermes")
     DIAG.append("which hermes=%s" % hermes_bin)
-    if hermes_bin:
-        try:
-            with open(hermes_bin, "rb") as fh:
-                head = fh.read(200).decode("utf-8", "replace").splitlines()[:2]
-            DIAG.append("hermes head=%s" % head)
-        except Exception as exc:
-            DIAG.append("hermes head unreadable: %s" % exc)
-    candidates = []
-    try:
-        from pm import project_venv_dir  # type: ignore
-        pv = str(project_venv_dir())
-        DIAG.append("pm.project_venv_dir=%s" % pv)
-        candidates.append(os.path.join(pv, "bin", "python3"))
-        candidates.append(pv)
-    except Exception as exc:
-        DIAG.append("pm import failed: %s" % exc)
-    for pat in ("/opt/hermes/.venv/bin/python3", "/opt/hermes/venv/bin/python3",
-                "/opt/hermes/*/bin/python3", "/opt/hermes/*/.venv/bin/python3",
-                "/opt/hermes/venv/*/bin/python3",
-                os.path.expanduser("~/.hermes/venv/bin/python3"),
-                os.path.expanduser("~/.hermes/*/bin/python3"),
-                os.path.expanduser("~/.local/share/uv/tools/*/bin/python3")):
+    candidates = [os.path.join(HERMES_HOME, ".venv", "bin", "python3"),
+                  os.path.join(HERMES_HOME, ".venv", "bin", "python")]
+    for pat in ("/opt/hermes/*/bin/python3", "/opt/hermes/*/.venv/bin/python3"):
         candidates.extend(sorted(glob.glob(pat)))
-    DIAG.append("candidates=%s" % candidates[:12])
+    DIAG.append("candidates=%s" % candidates[:8])
     for py in candidates:
         if not os.path.exists(py):
             continue
         try:
-            ok = subprocess.run([py, "-c", "import hermes"], capture_output=True,
-                                timeout=60)
+            res = subprocess.run([py, "-c", probe], capture_output=True, timeout=90,
+                                 env=_hermes_env())
         except Exception as exc:
             DIAG.append("candidate %s error %s" % (py, exc))
             continue
-        if ok.returncode == 0:
-            DIAG.append("candidate %s imports hermes" % py)
+        out = (res.stdout or b"").decode("utf-8", "replace").strip()
+        if res.returncode == 0 and out and out != "[]":
+            DIAG.append("candidate %s imports %s" % (py, out[:300]))
             return py
-        DIAG.append("candidate %s: %s" % (py, (ok.stderr or b"").decode("utf-8", "replace")[-120:].replace("\n", " ")))
+        DIAG.append("candidate %s: %s" % (
+            py, (out or (res.stderr or b"").decode("utf-8", "replace"))[-150:].replace("\n", " ")))
     return None
 
 
@@ -101,50 +109,36 @@ def reexec_in_hermes_python():
     """Re-run this file under the interpreter that actually has hermes."""
     if os.environ.get("OUTBOUND_GUARD_REEXEC") == "1":
         return False
-    try:
-        import hermes  # noqa: F401
+    import pkgutil
+    if any("hermes" in m.name.lower() for m in pkgutil.iter_modules()):
         return False  # already in the right interpreter
-    except Exception:
-        pass
     py = hermes_python()
     if not py:
         return False
-    os.environ["OUTBOUND_GUARD_REEXEC"] = "1"
-    os.execv(py, [py, os.path.abspath(__file__)] + sys.argv[1:])
+    env = _hermes_env()
+    env["OUTBOUND_GUARD_REEXEC"] = "1"
+    os.execve(py, [py, os.path.abspath(__file__)] + sys.argv[1:], env)
     return True
 
 
 def find_send_target():
-    """Return (module, attr, fn) for the function that sends Telegram text."""
-    found = []
-    try:
-        import hermes  # noqa: F401
-    except Exception as exc:
-        return None, None, None, f"hermes package not importable: {exc}"
+    """Return (module, attr, fn, note) for the function that sends TG text."""
+    import outbound_guard
 
-    root = os.path.dirname(importlib.import_module("hermes").__file__)
-    for mod_info in pkgutil.walk_packages([root], prefix="hermes."):
-        name = mod_info.name
-        try:
-            mod = importlib.import_module(name)
-        except Exception:
-            continue
-        for attr, obj in vars(mod).items():
-            fn = obj
-            if inspect.ismethod(fn) or inspect.isfunction(fn):
-                try:
-                    src = inspect.getsource(fn)
-                except Exception:
-                    continue
-                if "sendMessage" in src:
-                    found.append((mod, attr, fn, src))
-    # Prefer the shortest wrapper: it is the one the gateway calls.
-    found.sort(key=lambda t: len(t[3]))
-    if not found:
-        return None, None, None, "no function posting to sendMessage was found"
-    mod, attr, fn, _ = found[0]
-    others = [f"{m.__name__}.{a}" for m, a, _, _ in found[1:4]]
-    return mod, attr, fn, f"candidates: {[f'{mod.__name__}.{attr}'] + others}"
+    discovered = outbound_guard._discover_send_targets()
+    DIAG.append("discovered=%s" % (discovered[:6],))
+    if not discovered:
+        return None, None, None, "no code posting to sendMessage was found"
+    mod_name, attr = discovered[0]
+    try:
+        mod = importlib.import_module(mod_name)
+    except Exception as exc:
+        return None, None, None, "discovered %s but import failed: %s" % (mod_name, exc)
+    fn = getattr(mod, attr, None)
+    if fn is None:
+        return None, None, None, "discovered %s.%s but it is gone" % (mod_name, attr)
+    others = ["%s.%s" % pair for pair in discovered[1:4]]
+    return mod, attr, fn, "target %s.%s; others %s" % (mod_name, attr, others)
 
 
 def stub_transport(captured):
@@ -175,6 +169,14 @@ def stub_transport(captured):
         httpx.Client.post = lambda self, url, *a, **kw: make_capture("httpx.Client.post")(url, *a, **kw)
     except Exception:
         pass
+    try:
+        import aiohttp
+
+        async def aio_capture(self, url, *a, **kw):
+            return make_capture("aiohttp.ClientSession.post")(url, *a, **kw)
+        aiohttp.ClientSession.post = aio_capture
+    except Exception:
+        pass
 
 
 def text_of(payload):
@@ -190,6 +192,30 @@ def text_of(payload):
     return json.dumps(d, ensure_ascii=False)
 
 
+def _call_send(fn):
+    """Call the send function with the injected text, awaiting if it is async."""
+    import asyncio
+
+    attempts = (
+        lambda: fn("0", INJECTED),
+        lambda: fn(chat_id="0", text=INJECTED),
+        lambda: fn(text=INJECTED),
+    )
+    last = None
+    for attempt in attempts:
+        try:
+            out = attempt()
+        except TypeError as exc:
+            last = exc
+            continue
+        if inspect.isawaitable(out):
+            return asyncio.run(out)
+        return out
+    if last:
+        raise last
+    return None
+
+
 def main(mode):
     os.environ["OUTBOUND_GUARD_MODE"] = mode
     result = {"mode": mode, "target_found": False, "target": None,
@@ -202,7 +228,7 @@ def main(mode):
         print(json.dumps(result, ensure_ascii=False))
         return 1
     result["target_found"] = True
-    result["target"] = f"{mod.__name__}.{attr}"
+    result["target"] = "%s.%s" % (mod.__name__, attr)
 
     import outbound_guard
     result["guard_active"] = bool(outbound_guard.install())
@@ -215,13 +241,7 @@ def main(mode):
     # Call the real send function with the injected text. Chat id is a dummy:
     # the transport is stubbed, so nothing is delivered anywhere.
     try:
-        try:
-            fn("0", INJECTED)
-        except TypeError:
-            try:
-                fn(chat_id="0", text=INJECTED)
-            except TypeError:
-                fn(text=INJECTED)
+        _call_send(fn)
     except Exception:
         result["notes"].append("send call raised: " + traceback.format_exc(limit=2).splitlines()[-1])
 
@@ -239,9 +259,9 @@ def main(mode):
 
 
 if __name__ == "__main__":
-    # Hermes runs from a project venv, not from the container's python3. Hop
-    # into that interpreter before doing anything else, or every result below
-    # is meaningless (run 47317301403).
+    # Hermes runs from its own interpreter, not from the container's python3.
+    # Hop into that interpreter before doing anything else, or every result
+    # below is meaningless (run 47317301403).
     reexec_in_hermes_python()
     # One process per mode: install() mutates modules, so the attribute patch
     # from one scenario would hide the other.
@@ -250,12 +270,12 @@ if __name__ == "__main__":
 
     import subprocess
     scenarios = {}
-    for m in ("both", "attr", "http"):
+    for m in ("both", "http", "attr"):
         proc = subprocess.run([sys.executable, os.path.abspath(__file__),
                                "--mode", m], capture_output=True, text=True)
-        line = (proc.stdout or "").strip().splitlines()
+        lines = (proc.stdout or "").strip().splitlines()
         try:
-            scenarios[m] = json.loads(line[-1]) if line else {"error": proc.stderr[-400:]}
+            scenarios[m] = json.loads(lines[-1]) if lines else {"error": proc.stderr[-400:]}
         except Exception:
             scenarios[m] = {"error": (proc.stdout or proc.stderr)[-400:]}
 
