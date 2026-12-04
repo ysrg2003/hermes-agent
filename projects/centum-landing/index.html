@@ -73,9 +73,9 @@
         }
 
         /* Typography */
-        h1 { font-size: clamp(34px, 5vw, 56px); font-weight: 800; line-height: 1.15; margin-bottom: 24px; color: #fff; }
+        h1 { font-size: clamp(34px, 5vw, 56px); font-weight: 800; line-height: 1.25; margin-bottom: 24px; color: #fff; }
         h1 span { color: var(--ac); }
-        h2 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 800; margin-bottom: 12px; text-align: center; }
+        h2 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 800; line-height: 1.25; margin-bottom: 12px; text-align: center; }
         .sub-h2 { text-align: center; color: var(--mu); margin-bottom: 48px; max-width: 65ch; margin-inline: auto; font-size: 16px; }
         h3 { font-size: 20px; font-weight: 700; margin-bottom: 12px; }
 
@@ -105,6 +105,13 @@
         a { color: var(--link); transition: color 0.2s; text-underline-offset: 4px; }
         a:visited { color: var(--link-v); }
         a:hover { color: var(--ac-h); }
+        main a:not(.btn):not(.logo):not(.nav-link), .footer-bottom a {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+            min-width: 44px;
+            padding: 0 6px;
+        }
 
         /* Header */
         header.nav {
@@ -190,7 +197,7 @@
         /* Features */
         .features-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
             gap: 24px;
         }
         .card {
@@ -259,7 +266,7 @@
         footer { padding: 80px 0 40px; border-top: 1px solid var(--line); background: var(--bg); }
         .footer-grid { display: grid; grid-template-columns: 1.5fr repeat(3, 1fr); gap: 48px; margin-bottom: 64px; }
         .footer-brand p { color: var(--mu); margin-top: 20px; font-size: 14.5px; max-width: 320px; }
-        .footer-col h4 { font-size: 14px; font-weight: 800; color: #fff; margin-bottom: 24px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ac); }
+        .footer-col h2 { font-size: 14px; font-weight: 800; margin-bottom: 24px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--ac); text-align: right; }
         .footer-col ul { list-style: none; }
         .footer-col li { margin-bottom: 14px; }
         .footer-col a { color: var(--mu); text-decoration: none; font-size: 14.5px; min-height: 44px; display: inline-flex; align-items: center; min-width: 44px; }
@@ -276,7 +283,7 @@
             .footer-grid { grid-template-columns: 1fr; gap: 32px; }
             .proof-row { grid-template-columns: repeat(2, 1fr); gap: 12px; }
             .hero-btns { flex-direction: column; }
-            .btn { width: 100%; }
+            .hero-btns .btn, .cta-box .btn, .pricing-card .btn { width: 100%; }
             .pricing-card { padding: 32px 24px; }
             .logo { padding: 0; }
         }
@@ -423,7 +430,7 @@
                                 <td class="cross">~70 - 80</td>
                             </tr>
                             <tr>
-                                <td>نزياح المحتوى (CLS)</td>
+                                <td>انزياح المحتوى (CLS)</td>
                                 <td class="check">0 (ثابت)</td>
                                 <td class="cross">0.1+</td>
                             </tr>
@@ -546,7 +553,7 @@
                     <p>أسرع قالب بلوجر عربي وإنجليزي، مبني بتقنيات الويب الحديثة لضمان أفضل تجربة مستخدم وأعلى أرشفة في محركات البحث.</p>
                 </div>
                 <div class="footer-col">
-                    <h4>أقسام الصفحة</h4>
+                    <h2>أقسام الصفحة</h2>
                     <ul>
                         <li><a href="#features">المميزات</a></li>
                         <li><a href="#comparison">المقارنة الفنية</a></li>
@@ -555,7 +562,7 @@
                     </ul>
                 </div>
                 <div class="footer-col">
-                    <h4>الروابط السريعة</h4>
+                    <h2>الروابط السريعة</h2>
                     <ul>
                         <li><a href="https://centumtemplate.blogspot.com/">الديمو العربي</a></li>
                         <li><a href="https://centum-en.blogspot.com/">الديمو الإنجليزي</a></li>
@@ -564,7 +571,7 @@
                     </ul>
                 </div>
                 <div class="footer-col">
-                    <h4>الشراء والدعم</h4>
+                    <h2>الشراء والدعم</h2>
                     <ul>
                         <li><a href="https://payhip.com/b/jZEOJ">شراء النسخة العربية</a></li>
                         <li><a href="https://payhip.com/b/XuNBp">شراء النسخة الإنجليزية</a></li>
