@@ -34,6 +34,8 @@ while true; do
       # Private vault repo (hermes-agent-vault): full state mirror -
       # state.db, memories, session logs, credentials registry.
       bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
+      # Owner via main 2026-12-04: the browser profile must survive the run.
+      bash config/browser.sh save 2>&1 || echo "profile save rc=$?"
     ' 2>&1 || { echo "flock/iter failed rc=$?"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | flock/exec failed rc=$? (possible git wedge)" >> .hermes-memory/session-logs/errors.log; }
   } >> "$SAVELOG" 2>&1
 done
