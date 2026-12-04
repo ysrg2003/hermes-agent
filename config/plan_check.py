@@ -75,6 +75,19 @@ LIB = {
         bullets=0,
         req="ترتيب النشر cloudflare ثم vercel ثم gh-pages، وخطة رجوع لو النشر فشل",
         ex="## Host order\ncloudflare, then vercel, then gh-pages\nrollback: redeploy the previous commit"),
+    "proof": dict(
+        head=[r"proof", r"الدليل", r"الضمان"],
+        need=[(r"(social proof|testimonial|آراء|تقييمات|أرقام|عملاء)", "دليل اجتماعي"),
+              (r"(guarantee|ضمان|استرداد)", "ضمان")],
+        bullets=0,
+        req="دليل اجتماعي (آراء أو أرقام حقيقية) + ضمان مكتوب بشروطه — من إجابة google.com/ai لمعيار landing_page",
+        ex="## Proof\n- آراء عملاء حقيقية\n- أكثر من 1500 عميل\n- ضمان استرداد 14 يوم"),
+    "ideal": dict(
+        head=[r"ideal", r"المعيار المثالي"],
+        need=[(r"knowledge/ideal/[a-z_]+\.md", "مسار knowledge/ideal/<type>.md")],
+        bullets=0,
+        req="الخطة لازم تنص إنها اتبنت على ملف المعيار المثالي knowledge/ideal/<type>.md",
+        ex="## Ideal\nاتبنت على knowledge/ideal/landing_page.md (google.com/ai، 2026-12-05)"),
     "verify": dict(
         head=[r"verification", r"done", r"التحقق", r"التسليم"],
         need=[(r"(pass|fail|نجاح|فشل|رقم|number|score|rc\s*=?\s*0|0\s*(fail|خطأ)|>=|<=)", "معيار نجاح قابل للقياس")],
@@ -134,14 +147,14 @@ LIB = {
 }
 
 TYPES = {
-    "landing_page": ["steps", "copy", "facts", "motion", "seo", "jsonld", "details", "geo", "font", "mobile", "host"],
-    "research": ["steps", "sources", "facts", "verify"],
-    "writing": ["steps", "copy", "facts", "verify"],
-    "code": ["steps", "files", "tests", "verify"],
-    "data": ["steps", "schema", "facts", "verify"],
-    "automation": ["steps", "trigger", "tests", "verify"],
-    "deployment": ["steps", "host", "tests", "verify"],
-    "generic": ["steps", "verify", "risks"],
+    "landing_page": ["ideal", "steps", "copy", "facts", "proof", "motion", "seo", "jsonld", "details", "geo", "font", "mobile", "host"],
+    "research": ["ideal", "steps", "sources", "facts", "verify"],
+    "writing": ["ideal", "steps", "copy", "facts", "verify"],
+    "code": ["ideal", "steps", "files", "tests", "verify"],
+    "data": ["ideal", "steps", "schema", "facts", "verify"],
+    "automation": ["ideal", "steps", "trigger", "tests", "verify"],
+    "deployment": ["ideal", "steps", "host", "tests", "verify"],
+    "generic": ["ideal", "steps", "verify", "risks"],
 }
 
 EFFECTS = r"scroll progress|\bprog\b|marquee|\bmq\b|stagger|reveal|counter|data-count|tilt|lift|ripple|gradient|float|nav shrink|shrink|active.?section|active.?link|parallax|view-transition|page transition|شريط التقدم|شريط متحرك|عدّاد|عداد"
@@ -193,6 +206,10 @@ def main():
 
     ttype, how = detect_type(t, low)
     print(f"TYPE  {ttype}  ({how})")
+    import os
+    if not os.path.exists(f"knowledge/ideal/{ttype}.md"):
+        print(f"NOTE  knowledge/ideal/{ttype}.md مش موجود بعد: أول خطوة هي استعلام google.com/ai")
+        print(f"      (إزاي أنجز المهمة، الخطوات اللي بتطلع أفضل نتيجة، شكل أفضل نتيجة بمثال) وبعدين اكتب الملف.")
     bullets = len(re.findall(r"(?m)^\s*[-*+]\s+\S", t))
     arabic = len(re.findall(r"[\u0600-\u06FF]", t))
     fails = 0
