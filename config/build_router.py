@@ -241,6 +241,44 @@ def ping_status(candidate):
     return 0
 
 
+TOOL_OK = {}  # (provider, model) -> True/False, measured by a real tool-call request
+
+
+def tool_ping(candidate):
+    """True when the model answers a tiny request with a real tool call.
+    Measured per (provider, model) on a working key; used to rank the heavy chain
+    (owner via main 2026-12-04: tool-calling-capable models first for heavy)."""
+    provider, model, env_key, api_key = candidate
+    prompt = "Call the get_time tool now. Do not answer in text."
+    tool = {"type": "function", "function": {"name": "get_time", "description": "Return the time",
+            "parameters": {"type": "object", "properties": {}, "required": []}}}
+    try:
+        if provider == "gemini":
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            st, d = fetch_json(url, payload={"contents": [{"parts": [{"text": prompt}]}],
+                "tools": [{"functionDeclarations": [{"name": "get_time", "description": "Return the time",
+                                                     "parameters": {"type": "object", "properties": {"x": {"type": "string"}}}}]}],
+                "generationConfig": {"maxOutputTokens": 64}}, timeout=10)
+            parts = (((d or {}).get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+            return st == 200 and any("functionCall" in x for x in parts)
+        if provider == "cohere":
+            st, d = fetch_json("https://api.cohere.com/v2/chat", headers={"Authorization": f"Bearer {api_key}"},
+                payload={"model": model, "messages": [{"role": "user", "content": prompt}], "tools": [tool], "max_tokens": 64}, timeout=10)
+            return st == 200 and bool(((d or {}).get("message") or {}).get("tool_calls"))
+        if provider == "cloudflare-ai":
+            url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1/chat/completions"
+        elif provider in CHAT_URLS:
+            url = CHAT_URLS[provider]
+        else:
+            return False
+        st, d = fetch_json(url, headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": prompt}], "tools": [tool], "max_tokens": 64}, timeout=10)
+        ch = ((d or {}).get("choices") or [{}])[0]
+        return st == 200 and bool((ch.get("message") or {}).get("tool_calls"))
+    except Exception:
+        return False
+
+
 def ping_model(candidate):
     return candidate if ping_status(candidate) == 200 else None
 
@@ -272,6 +310,10 @@ def ping_key_group(group):
         if st == 200:
             ok.append(cand)
             per_tier[t] = per_tier.get(t, 0) + 1
+            if t == "heavy" and (cand[0], cand[1]) not in TOOL_OK:
+                TOOL_OK[(cand[0], cand[1])] = tool_ping(cand)
+            elif t == "heavy" and not TOOL_OK[(cand[0], cand[1])]:
+                TOOL_OK[(cand[0], cand[1])] = tool_ping(cand)  # retry on another key
     return ok
 
 
@@ -407,6 +449,8 @@ def discover_all():
             cached = None
     valid = []
     if cached and time.time() - cached.get("ts", 0) < 20 * 3600:
+        for pm in cached.get("tool_ok", []):
+            TOOL_OK[(pm[0], pm[1])] = True
         for provider, model, env_key in cached.get("valid", []):
             val = os.environ.get(env_key)
             if val:
@@ -422,7 +466,8 @@ def discover_all():
         os.makedirs("knowledge", exist_ok=True)
         with open(cache_path, "w") as cf:
             json.dump({"ts": time.time(),
-                       "valid": [[p, m, k] for p, m, k, _ in valid]}, cf)
+                       "valid": [[p, m, k] for p, m, k, _ in valid],
+                       "tool_ok": [[p, m] for (p, m), ok in TOOL_OK.items() if ok]}, cf)
         # Probe truth (owner override 2026-12-03 22:28): on every FULL verify
         # the seed file itself is rebuilt from what actually answered - per
         # key, the exact model list that returned a tiny real completion on
@@ -437,6 +482,37 @@ def discover_all():
         for provider, model, env_key, _ in valid:
             union.setdefault(provider, []).append((strength_rank(model), model))
         here = os.path.dirname(os.path.abspath(__file__))
+        # Per-key refresh report: what each key discovered (listed), what answered
+        # (working), what vanished or appeared since the previous full verify.
+        old_pk = {}
+        try:
+            with open(os.path.join(here, "verified_models.json")) as of:
+                old_pk = json.load(of).get("per_key", {})
+        except Exception:
+            pass
+        listed_n, work_n, tool_n, added_n, gone_n = {}, {}, {}, {}, {}
+        for c in candidates:
+            listed_n[c[0]] = listed_n.get(c[0], 0) + 1
+        for ek, ent in per_key.items():
+            pv = ent["provider"]
+            work_n[pv] = work_n.get(pv, 0) + len(ent["models"])
+            old = set((old_pk.get(ek) or {}).get("models", []))
+            new = set(ent["models"])
+            added_n[pv] = added_n.get(pv, 0) + len(new - old)
+            gone_n[pv] = gone_n.get(pv, 0) + len(old - new)
+            ent["tool_calling"] = [m for m in ent["models"] if TOOL_OK.get((pv, m))]
+            tool_n[pv] = tool_n.get(pv, 0) + len(ent["tool_calling"])
+        for ek in old_pk:
+            if ek not in per_key:
+                pv = old_pk[ek].get("provider", "?")
+                gone_n[pv] = gone_n.get(pv, 0) + len(old_pk[ek].get("models", []))
+        refresh = {pv: {"listed": listed_n.get(pv, 0), "working": work_n.get(pv, 0),
+                        "tool_calling": tool_n.get(pv, 0), "added": added_n.get(pv, 0),
+                        "vanished": gone_n.get(pv, 0)}
+                   for pv in sorted(set(listed_n) | set(work_n))}
+        for pv, r in refresh.items():
+            print(f"model refresh {pv}: listed {r['listed']} working {r['working']} "
+                  f"tool-calling(heavy) {r['tool_calling']} +{r['added']} -{r['vanished']}")
         seed_doc = {
             "note": ("PROBE TRUTH - regenerated on every full verify "
                      "(FORCE_MODEL_VERIFY=1 or the daily scheduled run). "
@@ -446,6 +522,7 @@ def discover_all():
                      "Official docs are secondary hints (owner 22:28)."),
             "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "per_key": per_key,
+            "refresh": refresh,
             "verified": {p: [m for _, m in sorted(v)]
                          for p, v in union.items()},
         }
@@ -469,7 +546,11 @@ def discover_all():
         tier_groups[tier(model)].append(group)
     chains = {}
     for t, groups in tier_groups.items():
-        groups.sort(key=lambda g: strength_rank(g[0][1]))
+        if t == "heavy":
+            # tool-calling-capable first (measured), then by strength
+            groups.sort(key=lambda g: (0 if TOOL_OK.get((g[0][0], g[0][1])) else 1, strength_rank(g[0][1])))
+        else:
+            groups.sort(key=lambda g: strength_rank(g[0][1]))
         chains[t] = [c for g in groups for c in g]
     ordered = [c for g in by_pair.values() for c in g]
 
