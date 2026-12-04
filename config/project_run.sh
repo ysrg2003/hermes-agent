@@ -178,22 +178,32 @@ def call(model, system, stream):
     req = urllib.request.Request("http://127.0.0.1:4000/v1/chat/completions", json.dumps(body).encode(), {"Content-Type":"application/json"})
     t = time.time()
     try:
-        r = urllib.request.urlopen(req, timeout=120); raw = r.read().decode("utf-8","replace")
+        r = urllib.request.urlopen(req, timeout=60); raw = r.read().decode("utf-8","replace")
+        hdr = r.headers.get("x-litellm-model-api-base","") + "|" + r.headers.get("x-litellm-response-cost","")[:0]
     except Exception as e:
-        return f"ERR {str(e)[:100]} {round(time.time()-t,1)}s"
+        return ("ERR", 0, str(e)[:60], round(time.time()-t,1), "")
     dt = round(time.time()-t, 1)
+    ntc = 0; txt = 0; served = ""
     if stream:
-        tc = raw.count('"tool_calls"'); fr = [l for l in raw.splitlines() if "finish_reason" in l and '"stop"' in l or '"tool_calls"' in l and "finish_reason" in l]
-        return f"stream tool_calls_chunks={tc} bytes={len(raw)} {dt}s head={raw[:160]!r}"
-    try:
-        j = json.loads(raw); c = j["choices"][0]; m = c["message"]
-        return f"model={j.get('model')} finish={c.get('finish_reason')} tool_calls={len(m.get('tool_calls') or [])} text={(m.get('content') or '')[:80]!r} {dt}s"
-    except Exception as e:
-        return f"BAD {raw[:160]!r}"
-for model in ("heavy-model", "fast-model"):
-    print(model, "small-system:", call(model, "", False))
-    print(model, f"AGENTS.md({len(big)}ch):", call(model, big, False))
-    print(model, "AGENTS.md stream:", call(model, big, True))
+        for l in raw.splitlines():
+            if not l.startswith("data:") or "[DONE]" in l: continue
+            try: j = json.loads(l[5:])
+            except Exception: continue
+            served = j.get("model", served)
+            for c in j.get("choices", []):
+                d = c.get("delta") or {}
+                ntc += len(d.get("tool_calls") or []); txt += len(d.get("content") or "")
+    else:
+        try:
+            j = json.loads(raw); m = j["choices"][0]["message"]; served = j.get("model","")
+            ntc = len(m.get("tool_calls") or []); txt = len(m.get("content") or "")
+        except Exception: return ("BAD", 0, raw[:60], dt, "")
+    return ("TOOL" if ntc else ("TEXT" if txt else "EMPTY"), ntc, txt, dt, hdr[:50])
+for model in ("fast-model", "heavy-model"):
+    for stream in (False, True):
+        res = [call(model, big, stream) for _ in range(5)]
+        kinds = [r[0] for r in res]
+        print(model, "stream" if stream else "nonstream", "tool=%d text=%d empty=%d err=%d of %d" % (kinds.count("TOOL"), kinds.count("TEXT"), kinds.count("EMPTY"), sum(k in ("ERR","BAD") for k in kinds), len(res)), "avg %.1fs" % (sum(r[3] for r in res)/len(res)), [r[2] if r[0] in ("ERR","BAD") else "" for r in res if r[0] in ("ERR","BAD")][:2])
 PY
 
 # ---------------------------------------------------------------- workspace
