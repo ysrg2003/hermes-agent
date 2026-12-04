@@ -61,6 +61,20 @@ PY
 # ------------------------------------------------- rule 1: no Telegram, ever
 unset TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN CHAT_ID TELEGRAM_ALLOWED_USERS WORKER_URL 2>/dev/null || true
 
+# ------------------------------------------------- provider keys
+# The chat run sources this before anything else; the project run never did,
+# so build_router.py probed with ZERO provider keys, wrote a router with no
+# model aliases, and every request died with "Invalid model name passed in
+# model=light-model" (run 47314983864, 2026-12-04). Source it here.
+if [ -f .hermes-memory/.env ]; then
+  set -a; . .hermes-memory/.env; set +a
+  say "provider keys loaded from .hermes-memory/.env"
+  # rule 1 again: the env file must never resurrect Telegram
+  unset TELEGRAM_TOKEN TELEGRAM_BOT_TOKEN CHAT_ID TELEGRAM_ALLOWED_USERS WORKER_URL 2>/dev/null || true
+else
+  say "WARNING: no .hermes-memory/.env - the router will have no provider keys"
+fi
+
 # ------------------------------------------------- rule 4: silent pause guard
 if [ -f /tmp/hermes-vault-restore/.hermes-memory/PAUSED ]; then
   say "PAUSED flag set - project $SLUG stays dark (no Telegram message by design)"
@@ -111,6 +125,24 @@ if [ "$ROUTER_OK" != "1" ]; then
   exit 3
 fi
 say "router up"
+
+# A live model round-trip before the agent boots. A router built from zero
+# verified models rejects every alias with HTTP 400 and the agent dies in 30s
+# with nothing built, so prove the alias the agent will use actually answers.
+SMOKE_ALIAS=heavy-model
+[ "$TIER" = "light" ] && SMOKE_ALIAS=light-model
+[ "$TIER" = "fast" ] && SMOKE_ALIAS=fast-model
+if curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions \
+     -H "Content-Type: application/json" \
+     -d "{\"model\":\"$SMOKE_ALIAS\",\"messages\":[{\"role\":\"user\",\"content\":\"say ok\"}],\"max_tokens\":8}" \
+     | grep -q '"choices"'; then
+  say "router smoke test ok for $SMOKE_ALIAS"
+else
+  say "router smoke test FAILED for $SMOKE_ALIAS - no working model behind the alias"
+  tail -20 /tmp/litellm.log 2>/dev/null | sed 's/^/  litellm | /'
+  status blocked "router has no working model for $SMOKE_ALIAS"
+  exit 5
+fi
 
 # ---------------------------------------------------------------- workspace
 # The project's own repo is the workspace when one is configured, so nothing
@@ -178,7 +210,7 @@ tail -60 "/tmp/project-${SLUG}.log" 2>/dev/null | sed 's/^/  | /' >> "${LOG:-/de
 # rc=0 is not proof of work: a one-shot CLI that falls into interactive mode and
 # hits EOF exits 0 having done nothing (run 47313887834, 2026-12-04). The only
 # honest signal is that the workspace changed during the run.
-CHANGED="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' 2>/dev/null | head -5)"
+CHANGED="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -5)"
 if [ -n "$CHANGED" ]; then
   say "workspace changed: $(printf '%s' "$CHANGED" | tr '\n' ' ' | head -c 300)"
 else
