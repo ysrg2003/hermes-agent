@@ -21,3 +21,10 @@ description: Use when building web UIs. Enforces layout & PSI 100 gates.
    - اضغط العناصر التفاعلية (مثل `<details>`) وتنقّل بالـ `Tab` للتأكد من ظهور `focus-visible` (`outline: 3px solid`).
 2. **الفحص البصري:** التقط سكرين شوت على عرض `390px` وافحصه عبر `vision_analyze` لاكتشاف أي تداخل أو قص أو تزاحم.
 3. **النشر والقياس الحي:** انشر عبر `bash config/deploy.sh <dir> <project>` وتأكد من رجوع `HTTP 200` على الرابط الحي. إذا أعاد PageSpeed Insights API خطأ `429`، شغّل `npx --yes lighthouse <live-url> --only-categories=performance,accessibility,best-practices,seo --chrome-flags="--headless --no-sandbox --disable-gpu"` باستخدام مسار Chromium من Patchright.
+
+## 8. صفحة هبوط: الخطوات الإلزامية (معيار المستخدم)
+1. اقرأ `knowledge/design_standard.md` كاملاً قبل أي كتابة (الأقسام 11 و11a و13).
+2. انسخ `knowledge/motion_kit.css` و`knowledge/motion_kit.js` داخل الصفحة (12 تأثير حركة)، وأضف عناصر HTML اللي بيحتاجها الكيت (القسم 13).
+3. كل رقم في الصفحة له سطر مصدر في FACTS.md.
+4. انشر على الرابط الحي (`config/deploy.sh`) وبعدين شغّل `python3 config/seo_check.py <الرابط> --facts <الرابط>/FACTS.md` وكرّر الإصلاح لحد ما FAIL = 0.
+5. قيّم الرابط الحي في pagespeed.web.dev موبايل وديسكتوب، وقدّم الأرقام الفعلية فقط.
