@@ -56,6 +56,34 @@ class P(HTMLParser):
         if self._s: self._buf += d
         if not self._skip: self.text.append(d)
 
+PROBE = """<script>addEventListener('load',()=>setTimeout(()=>{
+const d=document.documentElement,vw=innerWidth;
+const vis=e=>{const r=e.getBoundingClientRect(),c=getComputedStyle(e);return r.width>1&&r.height>1&&c.visibility!=='hidden'&&c.display!=='none'&&+c.opacity>0.05};
+const inView=[...document.querySelectorAll('h1,h2,p,a,button')].filter(e=>{const r=e.getBoundingClientRect();return vis(e)&&r.bottom>0&&r.top<innerHeight&&r.left<vw&&r.right>0&&(e.innerText||'').trim()});
+const tb=[...document.querySelectorAll('[class*=theme],[id*=theme],[aria-label*=theme i],[aria-label*="الوضع"],[aria-label*="الداكن"],[aria-label*="داكن"]')].filter(e=>/button|a/i.test(e.tagName)||e.tagName==='INPUT'||e.getAttribute('role')==='button');
+const o={sw:d.scrollWidth,vw:vw,firstScreenText:inView.length,theme:tb.filter(vis).filter(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=vw+1}).length,themeFound:tb.length};
+const pre=document.createElement('pre');pre.id='__probe';pre.textContent=JSON.stringify(o);document.body.appendChild(pre)},1500))</script>"""
+
+def layout_probe(url, width, height):
+    """Render the live page headless at width x height and measure real layout."""
+    import os, shutil, subprocess, tempfile
+    chrome = next((c for c in ("google-chrome", "chromium", "chromium-browser", "chrome") if shutil.which(c)), None)
+    if not chrome: return None
+    code, html = get(url)
+    if code != 200: return None
+    base = url if url.endswith("/") or "." in url.rsplit("/", 1)[-1] else url + "/"
+    html = re.sub(r"(<head[^>]*>)", r'\1<base href="%s">' % base, html, count=1, flags=re.I) + PROBE
+    with tempfile.TemporaryDirectory() as td:
+        fp = os.path.join(td, "p.html"); open(fp, "w", encoding="utf-8").write(html)
+        try:
+            out = subprocess.run([chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
+                f"--window-size={width},{height}", "--virtual-time-budget=6000", "--allow-file-access-from-files",
+                "--dump-dom", "file://" + fp], capture_output=True, text=True, timeout=60).stdout
+        except Exception:
+            return None
+    m = re.search(r'<pre id="__probe">(.*?)</pre>', out, re.S)
+    return json.loads(m.group(1)) if m else None
+
 def main():
     args = sys.argv[1:]
     if not args: print(__doc__); return 2
@@ -156,6 +184,14 @@ def main():
         nosrc = sorted(n for n, src in rows.items() if not re.search(r"https?://|/|\.\w{2,4}", src))
         ck("every number on the page has a row in FACTS.md", not missing, missing[:12])
         ck("every FACTS.md row names a source (URL or file)", not nosrc, nosrc[:12])
+    for w, h, label in ((390, 800, "phone 390px"), (1280, 800, "desktop 1280px")):
+        o = layout_probe(url, w, h) if "--file" not in args else None
+        if o is None:
+            ck(f"layout probe at {label} (needs headless Chrome)", False, "could not run", warn=True); continue
+        ck(f"no sideways scroll at {label}", o["sw"] <= o["vw"] + 1, f"scrollWidth {o['sw']} vs viewport {o['vw']}")
+        ck(f"first screen shows text at {label}", o["firstScreenText"] >= 3, f"{o['firstScreenText']} visible text elements")
+        if w == 390:
+            ck("theme switch visible and on-screen at 390px", o["theme"] >= 1, f"found {o['themeFound']}, visible {o['theme']}")
     for r in res: print(f"{r[0]:5} {r[1]}  [{r[2]}]")
     f = sum(r[0] == "FAIL" for r in res); w = sum(r[0] == "WARN" for r in res)
     print(f"TOTAL: {len(res) - f - w} pass, {w} warn, {f} fail")
