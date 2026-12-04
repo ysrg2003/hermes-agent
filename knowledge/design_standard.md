@@ -132,6 +132,16 @@ costing a single point.
 - Optional, safe polish: `scroll-behavior:smooth` for anchors, a CSS-only
   `@view-transition{navigation:auto}` fade, keyframes with transform/opacity
   only. No autoplay video, no parallax libraries, no scroll-jacking.
+- Navigation effects (required, same transform/opacity rule, CSS-first):
+  sticky header (`position:sticky;top:0`) that shrinks or gains a shadow after
+  scrolling a few px (one class toggled by the same small script, no layout shift:
+  fixed header height, change only padding via transform or background/opacity);
+  active-link highlight for the section in view (the same IntersectionObserver, one
+  class swap); `scroll-behavior:smooth` plus `scroll-padding-top` for anchors;
+  hover/focus transitions on every link, button and card; a visible micro-interaction
+  on the main button (press scale .97) and on the theme switch.
+- Content is never hidden from crawlers: reveal only changes opacity/transform,
+  all text stays in the HTML, and nothing waits for JS to exist.
 - Measure AFTER adding motion: Lighthouse mobile and desktop, all four scores
   100, CLS 0, TBT under 50ms, LCP not delayed. If motion costs a point, cut the
   effect, never the score.
@@ -215,6 +225,10 @@ that nobody checked (a brief once said 5 home layouts; the product has 8).
   replaces the PSI numbers in the report.
 - `python3 config/seo_check.py <live-url>` run on the published URL: zero FAIL,
   its TOTAL line and every WARN reported (section 10).
+- Motion checklist, all present on the live page (seo_check "motion" lines PASS):
+  scroll reveal with IntersectionObserver, motion/hover transitions, micro-interactions,
+  sticky header, active-link highlight, smooth scroll, prefers-reduced-motion block.
+  With all of it on: all 8 PSI scores 100 (mobile and desktop, four each), TBT 0, CLS 0.
 - The layout lines of that same seo_check run all PASS: no sideways scroll at 390px and
   1280px (scrollWidth equals the viewport), text visible on the first screen, theme switch
   visible and on-screen at 390px. PSI scores of 100 do not prove this; a page can score
