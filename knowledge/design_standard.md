@@ -204,7 +204,15 @@ that nobody checked (a brief once said 5 home layouts; the product has 8).
   through the whole page (not just the top).
 - Theme switch works, survives a reload without a flash, and respects the
   system setting on the first visit; reduced-motion emulation tested.
-- Lighthouse run on mobile AND desktop: eight scores, all 100.
+- PageSpeed Insights is THE measurement (owner standing rule, 2026-12-04): on the
+  published live URL, open pagespeed.web.dev in the browser (no API key needed):
+  https://pagespeed.web.dev/analysis?url=<url-encoded live URL>&form_factor=mobile
+  and again with &form_factor=desktop. Wait for "Report from ...". Report the
+  eight PSI scores (Performance, Accessibility, Best Practices, SEO, mobile and
+  desktop), the report time, the live URL tested, and keep a screenshot of each
+  report. All eight must be 100. The PSI API without a key returns 429, so use
+  the page. Local Lighthouse is only a quick pre-check before publishing; it never
+  replaces the PSI numbers in the report.
 - `python3 config/seo_check.py <live-url>` run on the published URL: zero FAIL,
   its TOTAL line and every WARN reported (section 10).
 - Contrast checked against the ratios above; focus-visible checked by tabbing.
