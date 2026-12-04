@@ -136,6 +136,26 @@ def main():
         if ok and where == "next to the page" and name == "robots.txt":
             res.append(("WARN", "robots.txt only next to the page", "crawlers read it only at the host root; on a project site ysrg2003.github.io/<repo>/ it is not honoured"))
     ck("canonical/og:url use https", all(x.startswith("https://") for x in canon + [p.meta.get("og:url", "https://")]))
+    # --- every number on the page must be traced to a source (FACTS.md) ---
+    # FACTS.md rows: `| number | what it counts | source (URL or repo file) |`.
+    # A number on the page with no row, or a row with an empty source, FAILS.
+    fx = args[args.index("--facts") + 1] if "--facts" in args else ""
+    if not fx:
+        ck("FACTS.md given (every number on the page traced to a source)", False, "pass --facts <FACTS.md path or URL>")
+    else:
+        if fx.startswith("http"): _, ftxt = get(fx)
+        else: ftxt = open(fx, encoding="utf-8").read()
+        tr = str.maketrans("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669", "0123456789")
+        page_nums = set(re.findall(r"\d+(?:[.,]\d+)?", body.translate(tr)))
+        page_nums = {n for n in page_nums if not re.fullmatch(r"(19|20)\d\d", n) and n not in ("0", "1", "100")}
+        rows = {}
+        for line in ftxt.translate(tr).splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 3 and re.fullmatch(r"\d+(?:[.,]\d+)?", cells[0]): rows[cells[0]] = cells[2]
+        missing = sorted(n for n in page_nums if n not in rows)
+        nosrc = sorted(n for n, src in rows.items() if not re.search(r"https?://|/|\.\w{2,4}", src))
+        ck("every number on the page has a row in FACTS.md", not missing, missing[:12])
+        ck("every FACTS.md row names a source (URL or file)", not nosrc, nosrc[:12])
     for r in res: print(f"{r[0]:5} {r[1]}  [{r[2]}]")
     f = sum(r[0] == "FAIL" for r in res); w = sum(r[0] == "WARN" for r in res)
     print(f"TOTAL: {len(res) - f - w} pass, {w} warn, {f} fail")
