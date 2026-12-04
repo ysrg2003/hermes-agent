@@ -60,3 +60,22 @@ Matched to desktop after the 2026-12-04 audit: `tools.tool_search` (auto, no exp
 | heavy-model | 2/0/3 and 5/0/0 | 2/0/3 and 5/0/0 |
 
 Streaming is not the cause: stream and non-stream give the same result per run. Heavy is flaky (empty replies on some runs), independent of streaming. Fast always returns a tool call at router level, so the text-only exits seen in the agent come from the agent's own full prompt, not the router path.
+
+## tools.tool_search A/B (measured 2026-12-04 23:37-23:53 EET, fast tier, 3 runs per arm)
+
+Task, identical in all 6 runs: `اعمل ملف اسمه hello.txt فيه سطر ترحيب قصير.`
+
+| slug | tools.tool_search | passes | pass-1 tool calls | final tool calls | rc | hello.txt |
+|---|---|---|---|---|---|---|
+| tsoff-1 | false | 1 | 2 | 2 | 0 | written |
+| tsoff-2 | false | 3 | 0 | 2 | 0 | written |
+| tsoff-3 | false | 1 | 2 | 2 | 0 | written |
+| tsauto-1 | auto | 1 | 2 | 2 | 0 | written |
+| tsauto-2 | auto | 2 | 0 | 2 | 0 | written |
+| tsauto-3 | auto | 2 | 0 | 2 | 0 | written |
+
+Pass-1 tool call: false 2/3, auto 1/3. Pooled 3/6 = 50%, the same rate measured before the switch, so tool_search does not explain narrate-then-stop. Kept at `auto` (desktop default). Side result: the 3-pass Arabic nudge loop rescued 3 of 3 runs that opened with a bare narration, and 6 of 6 runs delivered the file.
+
+## Quality gate (2026-12-05, config/project_run.sh)
+
+fenjan-v7 (run 47409969537) published a page that measured 16 pass / 0 warn / 27 fail on seo_check: no meta description, no canonical, no og/twitter tags, no `<main>`, zero JSON-LD, no FAQ, no FACTS.md, 0 of 12 motion effects. The agent wrote one HTML file and ran no check of its own. Standards are not guaranteed by the prompt, so the runner now enforces them: after publishing, run seo_check against the live URL, send Hermes one Arabic repair pass naming the failing items, republish and recheck, max 2 rounds. Excluded from the bar: repo-root files (robots.txt, sitemap.xml, llms.txt) and the browser-probe checks that need chromium the runner may not have. Both still appear in the log.
