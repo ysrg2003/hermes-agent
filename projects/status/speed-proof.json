@@ -1,7 +1,7 @@
 {
   "slug": "speed-proof",
   "state": "done",
-  "note": "agent finished: workspace=unchanged, answer_chars=55",
-  "run_id": "47396422312",
-  "updated_at": "2026-12-04T18:26:01Z"
+  "note": "agent finished: workspace=changed, answer_chars=237",
+  "run_id": "47397928952",
+  "updated_at": "2026-12-04T18:33:16Z"
 }
