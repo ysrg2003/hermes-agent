@@ -342,6 +342,7 @@ docker run --rm --user hermes -e HOME=/opt/data -v "/tmp/hermes-project-state/${
   echo "PROBE nudge-src: $(grep -rhoE "[A-Za-z_.]*(creation_nudge|skill_nudge|nudge_interval|background_review)[A-Za-z_]*" /opt/hermes --include=*.py 2>/dev/null | sort | uniq -c | sort -rn | head -25 | tr "\n" ";")"
   echo "PROBE review-src: $(grep -rlE "background_review" /opt/hermes --include=*.py 2>/dev/null | head -6 | tr "\n" ";")"
   echo "PROBE hermes version: $(hermes --version 2>&1 | head -1)"
+  echo "PROBE prompt-size: $(timeout 60 hermes prompt-size 2>&1 | tr "\n" "~" | cut -c1-2000)"
   for c in "tools list" "skills list" "plugins list" "hooks list" "cron list" "mcp list" "memory status" "curator status" "checkpoints" "config check"; do echo "PROBE cmd [hermes $c]: $(timeout 25 hermes $c 2>&1 | head -12 | tr "\n" "~" | cut -c1-600)"; done
 ' 2>&1 | sed 's/^/  parity | /' | tee -a "${LOG:-/dev/null}" | head -230 || true
 
@@ -383,7 +384,7 @@ RC=$?
   if [ "$ATTEMPT" -lt 3 ]; then
     CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -1)"
     if [ -z "$CH1" ] && grep -aq '0 tool calls' "/tmp/project-${SLUG}.log"; then
-      say "attempt 1 made 0 tool calls and changed nothing - second pass with a nudge"
+      say "attempt ${ATTEMPT} made 0 tool calls and changed nothing - pass $((ATTEMPT+1)) with a nudge"
       RUN_TASK="$TASK
 
 (ردّك السابق كان كلام بدون تنفيذ. ابدأ الشغل فعلياً بالأدوات الآن، وما توقفش بعد أول رد لحد ما الشغل يخلص.)"
