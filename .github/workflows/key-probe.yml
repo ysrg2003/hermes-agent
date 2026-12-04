@@ -1,0 +1,56 @@
+name: Key Probe
+
+# Manual one-shot: probes each provider key once (HTTP status + short reason).
+# Prints provider + ordinal only, never key names or values. Independent of the
+# chat session, so it never queues behind it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe keys
+        env:
+          GEMINI_KEY_1: ${{ secrets.GEMINI_KEY_1 }}
+          GEMINI_KEY_2: ${{ secrets.GEMINI_KEY_2 }}
+          GEMINI_KEY_3: ${{ secrets.GEMINI_KEY_3 }}
+          GEMINI_KEY_4: ${{ secrets.GEMINI_KEY_4 }}
+          GEMINI_KEY_5: ${{ secrets.GEMINI_KEY_5 }}
+          GEMINI_KEY_6: ${{ secrets.GEMINI_KEY_6 }}
+          GEMINI_KEY_7: ${{ secrets.GEMINI_KEY_7 }}
+          GEMINI_KEY_8: ${{ secrets.GEMINI_KEY_8 }}
+          GEMINI_KEY_9: ${{ secrets.GEMINI_KEY_9 }}
+          GEMINI_KEY_10: ${{ secrets.GEMINI_KEY_10 }}
+          GEMINI_KEY_11: ${{ secrets.GEMINI_KEY_11 }}
+          GEMINI_KEY_12: ${{ secrets.GEMINI_KEY_12 }}
+          GEMINI_KEY_13: ${{ secrets.GEMINI_KEY_13 }}
+          GEMINI_KEY_14: ${{ secrets.GEMINI_KEY_14 }}
+          GEMINI_KEY_15: ${{ secrets.GEMINI_KEY_15 }}
+          GEMINI_KEY_16: ${{ secrets.GEMINI_KEY_16 }}
+          GEMINI_KEY_17: ${{ secrets.GEMINI_KEY_17 }}
+          GEMINI_KEY_18: ${{ secrets.GEMINI_KEY_18 }}
+          COHERE_KEY_2: ${{ secrets.COHERE_KEY_2 }}
+          COHERE_KEY_3: ${{ secrets.COHERE_KEY_3 }}
+          COHERE_KEY_4: ${{ secrets.COHERE_KEY_4 }}
+          NVIDIA_KEY_2: ${{ secrets.NVIDIA_KEY_2 }}
+          NVIDIA_KEY_3: ${{ secrets.NVIDIA_KEY_3 }}
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
+          CEREBRAS_KEY_1: ${{ secrets.CEREBRAS_KEY_1 }}
+          MISTRAL_KEY_2: ${{ secrets.MISTRAL_KEY_2 }}
+          SAMBANOVA_KEY_2: ${{ secrets.SAMBANOVA_KEY_2 }}
+          OPENROUTER_KEY_1: ${{ secrets.OPENROUTER_KEY_1 }}
+          OPENROUTER_KEY_2: ${{ secrets.OPENROUTER_KEY_2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID_4: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_4 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_AI_KEY_3: ${{ secrets.CLOUDFLARE_AI_KEY_3 }}
+          CLOUDFLARE_AI_KEY_4: ${{ secrets.CLOUDFLARE_AI_KEY_4 }}
+          CLOUDFLARE_KEY_2: ${{ secrets.CLOUDFLARE_KEY_2 }}
+        run: |
+          python3 config/key_probe.py
