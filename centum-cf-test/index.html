@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="no-js">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Centum - قالب بلوجر الاحترافي فائق السرعة</title>
+    <meta name="description" content="قالب Centum هو أسرع قالب بلوجر في العالم، أداء 100/100 على PSI، دعم كامل للعربية والإنجليزية، وتوافق تام مع محركات البحث.">
+    <link rel="canonical" href="https://ysrg2003.github.io/hermes-agent/centum-landing/">
+    
+    <!-- Open Graph -->
+    <meta property="og:title" content="Centum - قالب بلوجر الاحترافي فائق السرعة">
+    <meta property="og:description" content="أداء 100/100 PSI، دعم RTL كامل، وتصميم عصري.">
+    <meta property="og:image" content="https://ysrg2003.github.io/hermes-agent/centum-landing/og-image.png">
+    <meta property="og:url" content="https://ysrg2003.github.io/hermes-agent/centum-landing/">
+    <meta property="og:type" content="website">
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://ysrg2003.github.io/hermes-agent/centum-landing/og-image.png">
+    
+    <link rel="icon" href="logo.png" type="image/png">
+    <meta name="theme-color" content="#0b1020">
+
+    <script>
+        (function() {
+            try {
+                var theme = localStorage.getItem('centum-theme');
+                var supportDarkMode = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                if (!theme) theme = supportDarkMode ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-theme', theme);
+                document.documentElement.style.colorScheme = theme;
+                document.documentElement.classList.replace('no-js', 'js');
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) meta.setAttribute('content', theme === 'dark' ? '#0b1020' : '#f8fafc');
+            } catch (e) {}
+        })();
+    </script>
+
+    <style>
+        :root {
+            /* Dark Theme (Default) */
+            --bg: #0b1020;
+            --surface: #0e1530;
+            --surface-alt: #111a36;
+            --border: #22305c;
+            --text: #eceef4;
+            --text-muted: #a9afc0;
+            --primary: #22c55e;
+            --primary-glow: #04210f;
+            --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        }
+
+        [data-theme="light"] {
+            --bg: #f8fafc;
+            --surface: #eef2f6;
+            --surface-alt: #ffffff;
+            --border: #cbd5e1;
+            --text: #0f172a;
+            --text-muted: #475569;
+            --primary: #166534;
+            --primary-glow: #ffffff;
+            --accent-1: #1d4ed8;
+            --accent-2: #6d28d9;
+            --accent-3: #be123c;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html { scroll-behavior: smooth; }
+        body { 
+            font-family: var(--font); 
+            background: var(--bg); 
+            color: var(--text); 
+            line-height: 1.6;
+            text-align: right;
+            transition: color 0.3s ease;
+            overflow-x: hidden;
+        }
+        
+        a { color: inherit; text-decoration: none; transition: 0.2s; }
+        button { cursor: pointer; border: none; background: none; font-family: inherit; }
+
+        .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+        /* Header */
+        header { 
+            position: sticky; top: 0; z-index: 100; 
+            background: var(--bg); border-bottom: 1px solid var(--border);
+            height: 70px; display: flex; align-items: center;
+        }
+        nav { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+        .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.25rem; }
+        .logo img { width: 32px; height: 32px; border-radius: 6px; }
+
+        .nav-links { display: flex; gap: 20px; align-items: center; }
+        .nav-links a:hover { color: var(--primary); }
+
+        #theme-toggle {
+            width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+            border-radius: 50%; border: 1px solid var(--border); color: var(--text);
+            min-width: 44px; min-height: 44px;
+        }
+        #theme-toggle svg { width: 20px; height: 20px; }
+        [data-theme="dark"] .sun { display: block; }
+        [data-theme="dark"] .moon { display: none; }
+        [data-theme="light"] .sun { display: none; }
+        [data-theme="light"] .moon { display: block; }
+
+        /* Sections */
+        section { padding: 80px 0; }
+        .hero { padding: 100px 0 60px; text-align: center; }
+        h1 { font-size: clamp(2.2rem, 7vw, 4rem); line-height: 1.1; margin-bottom: 20px; font-weight: 900; }
+        .hero p { font-size: 1.2rem; color: var(--text-muted); max-width: 700px; margin: 0 auto 30px; }
+        .btn-group { display: flex; gap: 15px; justify-content: center; margin-bottom: 40px; flex-wrap: wrap; }
+        .btn { 
+            padding: 12px 28px; border-radius: 8px; font-weight: 700; font-size: 1rem;
+            display: inline-flex; align-items: center; justify-content: center;
+            min-height: 44px;
+        }
+        .btn-primary { background: var(--primary); color: #fff; }
+        .btn-secondary { border: 1px solid var(--border); }
+        
+        .proof-row { 
+            display: flex; gap: 30px; justify-content: center; flex-wrap: wrap; 
+            margin-top: 40px; padding: 20px; background: var(--surface); border-radius: 12px;
+        }
+        .proof-item { text-align: center; }
+        .proof-val { display: block; font-size: 1.5rem; font-weight: 800; color: var(--primary); }
+        .proof-lbl { font-size: 0.85rem; color: var(--text-muted); }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 30px; }
+        .card { padding: 30px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; transition: transform 0.3s, border-color 0.3s; }
+        .card:hover { transform: translateY(-5px); border-color: var(--primary); }
+        h2 { font-size: 2.25rem; margin-bottom: 15px; text-align: center; }
+        .sub-h2 { text-align: center; color: var(--text-muted); margin-bottom: 50px; }
+
+        /* FAQ */
+        .faq { max-width: 800px; margin: 0 auto; }
+        details { margin-bottom: 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+        summary { padding: 18px 24px; cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; min-height: 48px; }
+        summary::after { content: '+'; font-size: 1.2rem; }
+        details[open] summary::after { content: '−'; }
+        .faq-content { padding: 0 24px 18px; color: var(--text-muted); }
+
+        /* Pricing */
+        .pricing-card { position: relative; z-index: 10; margin-top: 40px; box-shadow: 0 20px 40px rgba(0,0,0,0.2);  position: relative; z-index: 10;  
+            max-width: 500px; margin: 0 auto; padding: 40px; 
+            background: linear-gradient(135deg, var(--surface), var(--surface-alt));
+            border: 2px solid var(--primary); border-radius: 24px; text-align: center;
+        }
+        .price { font-size: clamp(3rem, 10vw, 4rem); font-weight: 900; margin: 20px 0; display: block; }
+        .price span { font-size: 1.5rem; text-decoration: line-through; color: var(--text-muted); margin-right: 10px; }
+
+        /* Motion */
+        @media (prefers-reduced-motion: no-preference) {
+            html.js .reveal:not(.in) { opacity: 0; transform: translateY(30px); }
+            .reveal { transition: transform 0.65s cubic-bezier(.2,.7,.2,1), opacity 0.65s cubic-bezier(.2,.7,.2,1); transition-delay: var(--d); }
+            .reveal.in { opacity: 1; transform: translateY(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+            .reveal { opacity: 1 !important; transform: none !important; }
+        }
+        /* Fail-safe */
+        html.js .reveal:not(.in) { animation: reveal-fail 0s 3.5s forwards; }
+        @keyframes reveal-fail { to { opacity: 1; transform: translateY(0); } }
+
+        footer { padding: 60px 0; border-top: 1px solid var(--border); text-align: center; color: var(--text-muted); }
+        .footer-links { display: flex; gap: 20px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+        .footer-links a { min-width: 44px; min-height: 44px; display: flex; align-items: center; }
+
+        @media (max-width: 600px) {
+            .nav-links { display: none; }
+            .btn-group { flex-direction: column; align-items: stretch; }
+            .btn { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <nav>
+                <div class="logo">
+                    <img src="logo.png" alt="لوجو Centum">
+                    <span>Centum</span>
+                </div>
+                <div class="nav-links">
+                    <a href="#features">المميزات</a>
+                    <a href="#comparison">المقارنة</a>
+                    <a href="#faq">الأسئلة</a>
+                    <a href="https://payhip.com/b/jZEOJ" class="btn btn-secondary">شراء القالب</a>
+                </div>
+                <button type="button" id="theme-toggle" aria-label="تبديل الوضع الليلي" aria-pressed="false">
+                    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <main>
+        <section class="hero">
+            <div class="container">
+                <h1>أسرع قالب بلوجر <br><span style="color:var(--primary)">للمدونات الاحترافية</span></h1>
+                <p>قالب Centum يجمع بين الأداء الخارق وتجربة المستخدم المثالية. وداعاً للبطء، أهلاً بتصدر نتائج البحث.</p>
+                <div class="btn-group">
+                    <a href="https://payhip.com/b/jZEOJ" class="btn btn-primary">اشترِ الآن (9$)</a>
+                    <a href="https://centumtemplate.blogspot.com/" class="btn btn-secondary" target="_blank">معاينة مباشرة</a>
+                </div>
+                <div class="proof-row">
+                    <div class="proof-item">
+                        <span class="proof-val" dir="ltr">100/100</span>
+                        <span class="proof-lbl">أداء PSI</span>
+                    </div>
+                    <div class="proof-item">
+                        <span class="proof-val" dir="ltr">0 ms</span>
+                        <span class="proof-lbl">زمن الحظر الكلي (TBT)</span>
+                    </div>
+                    <div class="proof-item">
+                        <span class="proof-val" dir="ltr">SEO</span>
+                        <span class="proof-lbl">مهيأ تماماً</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        
+        <section id="features">
+            <div class="container">
+                <h2 class="reveal">لماذا تختار Centum؟</h2>
+                <p class="sub-h2 reveal">تم بناء القالب ليكون الأداة الأقوى في يد كل مدون يسعى للنجاح.</p>
+                <div class="grid">
+                    <div class="card reveal" style="--d:0s">
+                        <h3>سرعة البرق</h3>
+                        <p>كود نظيف تماماً بلا مكتبات ثقيلة، مما يضمن ظهور موقعك في أجزاء من الثانية.</p>
+                    </div>
+                    
+                    <div class="card reveal" style="--d:0.1s">
+                        <h3>8 تخطيطات رئيسية</h3>
+                        <p>اختر من بين 8 تخطيطات رئيسية عصرية تناسب تخصص مدونتك، سواء كانت تقنية، إخبارية، أو شخصية.</p>
+                    </div>
+
+                    <div class="card reveal" style="--d:0.2s">
+                        <h3>تصميم متجاوب</h3>
+                        <p>تخطيط مرن يتكيف مع جميع الشاشات من الموبايل حتى أجهزة المكتب بدقة متناهية.</p>
+                    </div>
+                    <div class="card reveal" style="--d:0.3s">
+                        <h3>RTL حقيقي</h3>
+                        <p>دعم كامل للغة العربية من الصفر، مع اتجاهات صحيحة وتصميمات عربية جذابة.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+
+        <section id="comparison">
+            <div class="container">
+                <h2 class="reveal">مقارنة مع القوالب الأخرى</h2>
+                <div class="card reveal" style="padding:0; overflow-x:auto;">
+                    <table style="width:100%; border-collapse: collapse; text-align: right; min-width: 500px;">
+                        <thead style="background: var(--surface-alt);">
+                            <tr>
+                                <th style="padding:20px; border-bottom: 1px solid var(--border);">الخاصية</th>
+                                <th style="padding:20px; border-bottom: 1px solid var(--border); color: var(--primary);">قالب Centum</th>
+                                <th style="padding:20px; border-bottom: 1px solid var(--border);">القوالب العادية</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">أداء Lighthouse</td>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">100/100</td>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">غير منشور</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">دعم العربية</td>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">كامل وشامل</td>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">جزئي/معدل</td>
+                            </tr>
+                            <tr>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">الوضع الليلي</td>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">تلقائي ويدوي</td>
+                                <td style="padding:15px 20px; border-bottom: 1px solid var(--border);">نادر</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div style="text-align: center; margin-top: 30px;">
+                    <a href="https://centum-template.vercel.app/compare/" class="reveal">شاهد المقارنة الموسعة</a>
+                </div>
+            </div>
+        </section>
+
+        <section id="pricing">
+            <div class="container">
+                <div class="pricing-card reveal">
+                    <h2>العرض المحدود</h2>
+                    <p>احصل على الترخيص الكامل مع تحديثات مدى الحياة.</p>
+                    <span class="price">9$ <span>19$</span></span>
+                    <p style="margin-bottom: 30px; font-weight: bold; color: var(--primary);">يسري هذا العرض حتى 16 ديسمبر 2026</p>
+                    <a href="https://payhip.com/b/jZEOJ" class="btn btn-primary" style="width:100%">امتلك القالب الآن</a>
+                </div>
+            </div>
+        </section>
+
+        <section id="faq">
+            <div class="container">
+                <h2 class="reveal">الأسئلة الشائعة</h2>
+                <div class="faq">
+                    <details class="reveal" style="--d:0s">
+                        <summary>هل يدعم القالب اللغة العربية والإنجليزية؟</summary>
+                        <div class="faq-content">نعم، القالب مصمم ليدعم اللغتين العربية (RTL) والإنجليزية (LTR) بشكل كامل وتلقائي حسب لغة المدونة.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.11s">
+                        <summary>ما هو مستوى أداء القالب على PSI؟</summary>
+                        <div class="faq-content">يحقق القالب درجة 100/100 في جميع المقاييس (الأداء، الوصول، الممارسات، SEO) حسب فحص Google PageSpeed Insights.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.22s">
+                        <summary>هل توجد تحديثات للقالب؟</summary>
+                        <div class="faq-content">نعم، يحصل جميع المشترين على تحديثات دورية ومجانية مدى الحياة لضمان توافق القالب مع تحديثات بلوجر المستمرة.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.33s">
+                        <summary>هل أحتاج لخبرة برمجية لتركيب القالب؟</summary>
+                        <div class="faq-content">إطلاقاً، التركيب يتم عبر خطوات بسيطة مشروحة في ملف المساعدة المرفق، ولن تحتاج لتعديل سطر كود واحد.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.44s">
+                        <summary>هل القالب متوافق مع AdSense؟</summary>
+                        <div class="faq-content">نعم، القالب مهيأ تماماً لوضع الإعلانات في أماكن استراتيجية تزيد من أرباحك دون التأثير على سرعة التحميل.</div>
+                    </details>
+                    <details class="reveal" style="--d:0s">
+                        <summary>هل يدعم القالب الوضع الليلي؟</summary>
+                        <div class="faq-content">نعم، يحتوي القالب على ميزة التبديل بين الوضع الليلي والنهاري بضغطة زر مع حفظ خيار المستخدم.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.11s">
+                        <summary>ما هي طرق الدفع المتاحة؟</summary>
+                        <div class="faq-content">يمكنك الشراء بسهولة عبر Payhip باستخدام البطاقات البنكية أو PayPal مع استلام القالب فوراً.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.22s">
+                        <summary>هل يمكنني استخدام القالب على أكثر من مدونة؟</summary>
+                        <div class="faq-content">الرخصة العادية تسمح بالاستخدام على مدونة واحدة، وتوجد خيارات لرخص متعددة عند الطلب.</div>
+                    </details>
+                    <details class="reveal" style="--d:0.33s">
+                        <summary>كيف يمكنني الحصول على الدعم الفني؟</summary>
+                        <div class="faq-content">نوفر دعماً فنياً متميزاً لجميع عملائنا عبر البريد الإلكتروني المخصص للإجابة على أي استفسارات أو مشاكل.</div>
+                    </details>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container">
+            <div class="footer-links">
+                <a href="https://centumtemplate.blogspot.com/">ديمو عربي</a>
+                <a href="https://centum-en.blogspot.com/">ديمو إنجليزي</a>
+                <a href="https://centum-template.vercel.app/speed/">إثبات السرعة</a>
+            </div>
+            <p>© 2026 Centum. جميع الحقوق محفوظة.</p>
+            <p>آخر تحديث: 4 ديسمبر 2026 | <a href="mailto:support@centum.com">اتصل بنا</a></p>
+        </div>
+    </footer>
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://ysrg2003.github.io/hermes-agent/centum-landing/#org",
+          "name": "Centum",
+          "url": "https://ysrg2003.github.io/hermes-agent/centum-landing/",
+          "logo": "https://ysrg2003.github.io/hermes-agent/centum-landing/logo.png"
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://ysrg2003.github.io/hermes-agent/centum-landing/#site",
+          "url": "https://ysrg2003.github.io/hermes-agent/centum-landing/",
+          "name": "Centum - قالب بلوجر الاحترافي",
+          "publisher": { "@id": "https://ysrg2003.github.io/hermes-agent/centum-landing/#org" }
+        },
+        {
+          "@type": "Product",
+          "name": "Centum Template",
+          "image": "https://ysrg2003.github.io/hermes-agent/centum-landing/og-image.png",
+          "description": "أسرع قالب بلوجر في العالم، أداء 100/100 PSI.",
+          "offers": {
+            "@type": "Offer",
+            "price": "9.00",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock",
+            "url": "https://payhip.com/b/jZEOJ",
+            "priceValidUntil": "2026-12-16"
+          }
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "هل يدعم القالب اللغة العربية والإنجليزية؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "نعم، القالب مصمم ليدعم اللغتين العربية (RTL) والإنجليزية (LTR) بشكل كامل وتلقائي حسب لغة المدونة."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "ما هو مستوى أداء القالب على PSI؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "يحقق القالب درجة 100/100 في جميع المقاييس (الأداء، الوصول، الممارسات، SEO) حسب فحص Google PageSpeed Insights."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "هل توجد تحديثات للقالب؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "نعم، يحصل جميع المشترين على تحديثات دورية ومجانية مدى الحياة لضمان توافق القالب مع تحديثات بلوجر المستمرة."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "هل أحتاج لخبرة برمجية لتركيب القالب؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "إطلاقاً، التركيب يتم عبر خطوات بسيطة مشروحة في ملف المساعدة المرفق، ولن تحتاج لتعديل سطر كود واحد."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "هل القالب متوافق مع AdSense؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "نعم، القالب مهيأ تماماً لوضع الإعلانات في أماكن استراتيجية تزيد من أرباحك دون التأثير على سرعة التحميل."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "هل يدعم القالب الوضع الليلي؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "نعم، يحتوي القالب على ميزة التبديل بين الوضع الليلي والنهاري بضغطة زر مع حفظ خيار المستخدم."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "ما هي طرق الدفع المتاحة؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "يمكنك الشراء بسهولة عبر Payhip باستخدام البطاقات البنكية أو PayPal مع استلام القالب فوراً."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "هل يمكنني استخدام القالب على أكثر من مدونة؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "الرخصة العادية تسمح بالاستخدام على مدونة واحدة، وتوجد خيارات لرخص متعددة عند الطلب."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "كيف يمكنني الحصول على الدعم الفني؟",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "نوفر دعماً فنياً متميزاً لجميع عملائنا عبر البريد الإلكتروني المخصص للإجابة على أي استفسارات أو مشاكل."
+              }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Theme Toggle
+            const toggle = document.getElementById('theme-toggle');
+            toggle.addEventListener('click', () => {
+                const current = document.documentElement.getAttribute('data-theme');
+                const next = current === 'dark' ? 'light' : 'dark';
+                document.documentElement.setAttribute('data-theme', next);
+                document.documentElement.style.colorScheme = next;
+                localStorage.setItem('centum-theme', next);
+                toggle.setAttribute('aria-pressed', next === 'dark');
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) meta.setAttribute('content', next === 'dark' ? '#0b1020' : '#f8fafc');
+            });
+            toggle.setAttribute('aria-pressed', document.documentElement.getAttribute('data-theme') === 'dark');
+
+            // Reveal Observer
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('in');
+                        observer.unobserve(entry.target);
+                    }
+                });
+            }, { threshold: 0.12 });
+            document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+        });
+    </script>
+</body>
+</html>
