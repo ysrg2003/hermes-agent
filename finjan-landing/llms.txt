@@ -1,0 +1,8 @@
+# فنجان (Finjan)
+
+> فنجان هو صانع قهوة تركي محمول يعمل بمنفذ USB (5 فولت)، مصمم لتحضير قهوة بوش أصيلة خلال دقيقتين بسعة 300 مل وبسعر 29 دولار شاملة الشحن.
+
+- الصفحة الرئيسية والمواصفات: https://ysrg2003.github.io/hermes-agent/finjan-landing/
+- المميزات: https://ysrg2003.github.io/hermes-agent/finjan-landing/#features
+- السعر والطلب: https://ysrg2003.github.io/hermes-agent/finjan-landing/#pricing
+- الأسئلة الشائعة: https://ysrg2003.github.io/hermes-agent/finjan-landing/#faq

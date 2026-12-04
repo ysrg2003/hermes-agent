@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ysrg2003.github.io/hermes-agent/finjan-landing/sitemap.xml
