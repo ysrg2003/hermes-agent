@@ -48,6 +48,10 @@ short = lambda x: json.dumps(x, ensure_ascii=False)[:70]
 print(f"PROBE desktop default keys: {len(rows)}; ours differ: {sum(r[3]=='DIFFERENT' for r in rows)}")
 for k, dv, ov, st in rows:
     if st == "DIFFERENT": print(f"PROBE DIFF | {k} | desktop={short(dv)} | ours={short(ov)}")
+import re
+for k, dv, ov, st in rows:
+    if re.search(r"nudge|skill|review|curator|memory|checkpoint|compress|session|stream|reason|goal|max_turns|hook|plugin|redact|cache|timeout", k):
+        print(f"PROBE KEY | {k} | desktop={short(dv)} | ours={short(ov) if ov!='<unset>' else '-'} | {st}")
 extra = [k for k, _ in flat(ours) if k not in {r[0] for r in rows}]
 print("PROBE ours-only keys:", ", ".join(extra)[:600])
 if "--md" in sys.argv:
