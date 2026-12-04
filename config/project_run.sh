@@ -216,6 +216,11 @@ if [ -n "$CHANGED" ]; then
 else
   say "workspace UNCHANGED during the run"
 fi
+# A workspace change is not the only honest evidence: a reporting task answers
+# without writing anything, and calling that "noop" is a false negative (runs
+# 47326844383, 47328049472). Measure the agent's own answer as well.
+ANSWER_CHARS="$(awk '/^â¤ Hermes/{flag=1; next} flag' "/tmp/project-${SLUG}.log" 2>/dev/null | tr -d '[:space:]' | wc -c | tr -d ' ')"
+say "agent answer chars: ${ANSWER_CHARS:-0}"
 
 # ---------------------------------------------------------------- report back
 # Results are pushed to the project's own repo only. The chat run reads
@@ -223,10 +228,10 @@ fi
 # language; a project run itself never speaks to him (rule 1).
 if [ "$RC" != "0" ]; then
   status blocked "agent exit code $RC"
-elif [ -z "$CHANGED" ]; then
-  status noop "agent exited 0 but changed nothing in the workspace"
+elif [ -z "$CHANGED" ] && [ "${ANSWER_CHARS:-0}" -lt 120 ]; then
+  status noop "agent exited 0 but changed nothing in the workspace and answered nothing"
 else
-  status done "agent finished: $(printf '%s' "$CHANGED" | tr '\n' ' ' | head -c 200)"
+  status done "agent finished: workspace=$([ -n "$CHANGED" ] && echo changed || echo unchanged), answer_chars=${ANSWER_CHARS:-0}"
 fi
 
 # Publish the status file to its OWN branch, never to main (rule 2). The chat
