@@ -317,7 +317,9 @@ fi
 cp config/parity_probe.py "/tmp/hermes-project-state/${SLUG}/parity_probe.py" 2>/dev/null || true
 docker run --rm --user hermes -e HOME=/opt/data -v "/tmp/hermes-project-state/${SLUG}:/opt/data" --entrypoint /bin/bash "$IMG" -lc '
   PY=/opt/hermes/.venv/bin/python3; [ -x $PY ] || PY=python3
-  $PY /opt/data/parity_probe.py /opt/data/config.yaml --md /opt/data/parity_keys.md 2>&1 | head -150
+  $PY /opt/data/parity_probe.py /opt/data/config.yaml --md /opt/data/parity_keys.md 2>&1 | head -400
+  echo "PROBE nudge-src: $(grep -rhoE "[A-Za-z_.]*(creation_nudge|skill_nudge|nudge_interval|background_review)[A-Za-z_]*" /opt/hermes --include=*.py 2>/dev/null | sort | uniq -c | sort -rn | head -25 | tr "\n" ";")"
+  echo "PROBE review-src: $(grep -rlE "background_review" /opt/hermes --include=*.py 2>/dev/null | head -6 | tr "\n" ";")"
   echo "PROBE hermes version: $(hermes --version 2>&1 | head -1)"
   for c in "tools list" "skills list" "plugins list" "hooks list" "cron list" "mcp list" "memory status" "curator status" "checkpoints" "config check"; do echo "PROBE cmd [hermes $c]: $(timeout 25 hermes $c 2>&1 | head -12 | tr "\n" "~" | cut -c1-600)"; done
 ' 2>&1 | sed 's/^/  parity | /' | tee -a "${LOG:-/dev/null}" | head -230 || true
