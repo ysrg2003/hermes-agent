@@ -160,6 +160,42 @@ else
   exit 5
 fi
 
+# Tool-call probe (diagnostic, never fatal): the agent sometimes answers with text and
+# makes 0 tool calls. Send the SAME kind of request the agent sends (tools + the big
+# system prompt) through the router and print what comes back, so the router's
+# handling of tool_calls is measured, not guessed.
+python3 - <<'PY' 2>&1 | sed 's/^/  toolprobe | /' || true
+import json, time, urllib.request
+big = ""
+try: big = open("AGENTS.md", encoding="utf-8").read()
+except Exception: pass
+tools = [{"type":"function","function":{"name":"terminal","description":"Run a shell command","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
+         {"type":"function","function":{"name":"write_file","description":"Write a file","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}}]
+task = "اعمل ملف hello.txt فيه كلمة تمام. استخدم الأدوات."
+def call(model, system, stream):
+    msgs = ([{"role":"system","content":system}] if system else []) + [{"role":"user","content":task}]
+    body = {"model":model,"messages":msgs,"tools":tools,"tool_choice":"auto","max_tokens":300,"stream":stream}
+    req = urllib.request.Request("http://127.0.0.1:4000/v1/chat/completions", json.dumps(body).encode(), {"Content-Type":"application/json"})
+    t = time.time()
+    try:
+        r = urllib.request.urlopen(req, timeout=120); raw = r.read().decode("utf-8","replace")
+    except Exception as e:
+        return f"ERR {str(e)[:100]} {round(time.time()-t,1)}s"
+    dt = round(time.time()-t, 1)
+    if stream:
+        tc = raw.count('"tool_calls"'); fr = [l for l in raw.splitlines() if "finish_reason" in l and '"stop"' in l or '"tool_calls"' in l and "finish_reason" in l]
+        return f"stream tool_calls_chunks={tc} bytes={len(raw)} {dt}s head={raw[:160]!r}"
+    try:
+        j = json.loads(raw); c = j["choices"][0]; m = c["message"]
+        return f"model={j.get('model')} finish={c.get('finish_reason')} tool_calls={len(m.get('tool_calls') or [])} text={(m.get('content') or '')[:80]!r} {dt}s"
+    except Exception as e:
+        return f"BAD {raw[:160]!r}"
+for model in ("heavy-model", "fast-model"):
+    print(model, "small-system:", call(model, "", False))
+    print(model, f"AGENTS.md({len(big)}ch):", call(model, big, False))
+    print(model, "AGENTS.md stream:", call(model, big, True))
+PY
+
 # ---------------------------------------------------------------- workspace
 # The project's own repo is the workspace when one is configured, so nothing
 # this run builds can land on the public repo's main branch (rule 2).
