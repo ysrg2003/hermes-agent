@@ -1,0 +1,131 @@
+name: Hermes Project Run
+
+# One run per project, in parallel with the always-on chat session.
+# Design approved by the owner via main 2026-12-04 12:03.
+#
+# Why this file exists separately from hermes.yml: hermes.yml is the chat run.
+# It owns the Telegram gateway (the only poller), the vault sync and the main
+# branch. A project run owns none of those. Keeping them in two workflow files
+# means a project can start, finish or fail without ever queueing behind - or
+# disturbing - the chat session.
+#
+# Concurrency is per project, so project A and project B run at the same time
+# while two tasks for the same project serialise.
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Project slug (folder name, e.g. centum-landing)"
+        required: true
+      task:
+        description: "What to do, in plain user language"
+        required: true
+      model_tier:
+        description: "heavy | fast | light"
+        required: false
+        default: "heavy"
+      project_repo:
+        description: "owner/name of the project's own private repo (optional)"
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [project_task]
+
+concurrency:
+  group: hermes-project-${{ github.event.inputs.project || github.event.client_payload.project }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  PROJECT_SLUG: ${{ github.event.inputs.project || github.event.client_payload.project }}
+  PROJECT_TASK: ${{ github.event.inputs.task || github.event.client_payload.task }}
+  PROJECT_TIER: ${{ github.event.inputs.model_tier || github.event.client_payload.model_tier || 'heavy' }}
+  PROJECT_REPO: ${{ github.event.inputs.project_repo || github.event.client_payload.project_repo }}
+  GH_TOKEN: ${{ secrets.MY_GITHUB_PAT }}
+  GITHUB_REPO: ${{ github.repository }}
+  FREE_LLM_API_KEY: fllm-hermes-static-router-key
+  FREE_LLM_PORT: "4001"
+  LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY: "true"
+  # Rule 1: a project run must never poll Telegram. The token is deliberately
+  # NOT exported here; project_run.sh also unsets anything it inherits.
+  TELEGRAM_TOKEN: ""
+
+jobs:
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Cache tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: hermes-project-cache-${{ runner.os }}
+          restore-keys: |
+            hermes-project-cache-
+
+      - name: Prepare environment (no Telegram)
+        env:
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: |
+          set -e
+          mkdir -p .hermes-memory/skills .hermes-memory/memories knowledge config outbox custom_skills projects/status
+          chmod -R a+rwX outbox 2>/dev/null || true
+          cp -rn custom_skills/* .hermes-memory/skills/ 2>/dev/null || true
+          [ -f config/config.yaml ] && cp config/config.yaml .hermes-memory/config.yaml
+          [ -f config/system_prompt.md ] && cp config/system_prompt.md .hermes-memory/SOUL.md
+          python3 - <<'PYEOF'
+          import json, os
+          secrets = json.loads(os.environ["SECRETS_JSON"])
+          # Rule 1: every Telegram-related secret is dropped on the floor here.
+          DROP = {"GITHUB_TOKEN", "TELEGRAM_TOKEN", "MY_CHAT_ID", "WORKER_URL", "WORKER_DEPLOY_TOKEN"}
+          with open(".hermes-memory/.env", "w") as f:
+              def emit(k, v):
+                  f.write(f"{k}={str(v).strip()}\n")
+              for k, v in secrets.items():
+                  if k in DROP or not v:
+                      continue
+                  emit(k, v)
+              if "GROQ_KEY_1" in secrets: emit("GROQ_API_KEY", secrets["GROQ_KEY_1"])
+              if "GEMINI_KEY_1" in secrets: emit("GEMINI_API_KEY", secrets["GEMINI_KEY_1"])
+              if "OPENROUTER_KEY_1" in secrets: emit("OPENROUTER_API_KEY", secrets["OPENROUTER_KEY_1"])
+              if "CEREBRAS_KEY_1" in secrets: emit("CEREBRAS_API_KEY", secrets["CEREBRAS_KEY_1"])
+              if "MY_GITHUB_PAT" in secrets: emit("GH_TOKEN", secrets["MY_GITHUB_PAT"])
+          print("project env written without Telegram secrets")
+          PYEOF
+
+      - name: Restore state read-only (never written back)
+        run: |
+          set +e
+          if [ -n "${HERMES_VAULT_PAT:-}" ]; then
+            rm -rf /tmp/hermes-vault-restore
+            git clone -q --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore
+            echo "vault state cloned read-only (rule 3: this run never pushes it back)"
+          else
+            echo "no vault PAT - project run starts from repo state"
+          fi
+        env:
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+
+      - name: Run the project (one-shot agent, no gateway)
+        run: bash config/project_run.sh
+
+      - name: Upload run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-log-${{ github.run_id }}
+          path: |
+            .hermes-memory/session-logs/project-*.log
+            projects/status/*.json
+          if-no-files-found: warn
