@@ -320,6 +320,22 @@ ANSWER_CHARS="$(grep -a -A100000 '^☤ Hermes' "/tmp/project-${SLUG}.log" 2>/dev
   | tr -d '[:space:]' | wc -c | tr -d ' ')"
 say "agent answer chars: ${ANSWER_CHARS:-0}"
 
+# ---------------------------------------------------------------- publish safety net
+# A page with no live URL is not delivered. The container cannot always push (run
+# 47407816665 built a page and ended with "push permission incomplete"). The runner
+# can: for every changed project folder that holds an index.html, run the same
+# config/deploy.sh (Cloudflare Pages when the token allows, else gh-pages) and log the URL.
+if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 ]; }; then
+  for IDX in $(find "$WS/projects" -maxdepth 2 -name index.html -newer /tmp/project-run-start 2>/dev/null | head -3); do
+    PDIR="$(dirname "$IDX")"; PNAME="$(basename "$PDIR")"
+    case "$PNAME" in status|queue) continue;; esac
+    git config user.name "Hermes Agent"; git config user.email "hermes-bot@users.noreply.github.com"
+    PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
+    sed 's/^/  deploy | /' "/tmp/deploy-$PNAME.log" | tail -6
+    say "published: ${PNAME} -> ${PUB_URL:-NO URL}"
+  done
+fi
+
 # ---------------------------------------------------------------- rule 5
 # A project run NEVER modifies .github/workflows. A broken workflow file takes
 # the live bot down (run 47337759459 changed hermes.yml in its workspace).
