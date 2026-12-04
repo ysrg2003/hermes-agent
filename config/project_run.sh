@@ -329,8 +329,10 @@ touch /tmp/project-run-start
 # sometimes answers "I will start now" and exits with 0 tool calls. If the first pass
 # changed nothing and made no tool call, run ONE more pass with a plain Arabic nudge.
 : > "/tmp/project-${SLUG}.log"
-RUN_TASK="$TASK"
-for ATTEMPT in 1 2; do
+RUN_TASK="$TASK
+
+(تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.)"
+for ATTEMPT in 1 2 3; do
   docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
   --network host \
@@ -356,7 +358,7 @@ for ATTEMPT in 1 2; do
     hermes chat -q \"\$PROJECT_TASK\"
   " 2>&1 | tee -a "/tmp/project-${SLUG}.log"
 RC=$?
-  if [ "$ATTEMPT" = 1 ]; then
+  if [ "$ATTEMPT" -lt 3 ]; then
     CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -1)"
     if [ -z "$CH1" ] && grep -aq '0 tool calls' "/tmp/project-${SLUG}.log"; then
       say "attempt 1 made 0 tool calls and changed nothing - second pass with a nudge"
