@@ -72,7 +72,7 @@ def router_call(i, results):
         "model": "fast-model",
         "messages": [{"role": "user", "content": PROMPT}],
         "temperature": TEMPERATURE,
-        "max_tokens": 500,
+        "max_tokens": 2000,
     }
     t0 = time.time()
     try:
@@ -115,7 +115,7 @@ def direct_call(i, results):
            f"{DIRECT['model']}:generateContent?key={key}")
     body = {
         "contents": [{"parts": [{"text": PROMPT}]}],
-        "generationConfig": {"temperature": TEMPERATURE, "maxOutputTokens": 500},
+        "generationConfig": {"temperature": TEMPERATURE, "maxOutputTokens": 2000},
     }
     t0 = time.time()
     try:
