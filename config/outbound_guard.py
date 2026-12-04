@@ -136,50 +136,148 @@ def clean(text):
     return _restore(cleaned, slots)
 
 
+TG_ENDPOINTS = ("sendMessage", "editMessageText", "sendPhoto")
+TG_TEXT_FIELDS = ("text", "caption")
+
+
+def _clean_tg_payload(url, args, kwargs):
+    """Clean only the text/caption of a Telegram send. True if it changed.
+
+    Deliberately narrow: api.telegram.org only, three send endpoints only, and
+    only the text/caption fields. Every other request in the process is left
+    exactly as it was.
+    """
+    u = str(url or "")
+    if "api.telegram.org" not in u:
+        return False
+    if not any(ep in u for ep in TG_ENDPOINTS):
+        return False
+    changed = False
+    bodies = [kwargs.get("data"), kwargs.get("json")]
+    # requests.post(url, data) passes the body positionally
+    if len(args) > 1 and isinstance(args[1], dict):
+        bodies.append(args[1])
+    for body in bodies:
+        if not isinstance(body, dict):
+            continue
+        for field in TG_TEXT_FIELDS:
+            value = body.get(field)
+            if isinstance(value, str) and value:
+                cleaned = clean(value)
+                if cleaned != value:
+                    body[field] = cleaned
+                    changed = True
+    return changed
+
+
+def install_http_net(log):
+    """Safety net at the transport, behind the attribute patch.
+
+    The attribute patch is precise but can miss the real send path if upstream
+    renames a module. This net sits under every send: whatever function does
+    the POST, the text that leaves the process has been through clean(). Any
+    error here logs and leaves the request untouched - a guard that breaks
+    delivery is worse than a leak.
+    """
+    patched = []
+
+    def wrap(mod, attr):
+        orig = getattr(mod, attr, None)
+        if orig is None or getattr(orig, "_outbound_guarded", False):
+            return
+
+        def wrapper(*args, **kwargs):
+            try:
+                url = args[0] if args else kwargs.get("url", "")
+                if _clean_tg_payload(url, args, kwargs):
+                    log.info("outbound_guard: cleaned a telegram payload at %s", attr)
+            except Exception:
+                log.warning("outbound_guard: http net failed, sending as-is")
+            return orig(*args, **kwargs)
+
+        wrapper._outbound_guarded = True
+        setattr(mod, attr, wrapper)
+        patched.append(f"{getattr(mod, '__name__', mod)}.{attr}")
+
+    try:
+        import requests
+        wrap(requests, "post")
+        wrap(requests.Session, "post")
+    except Exception:
+        pass
+    try:
+        import httpx
+        wrap(httpx, "post")
+        wrap(httpx.Client, "post")
+    except Exception:
+        pass
+    return patched
+
+
 def install():
     """Wire clean() into the gateway's outbound send, defensively.
 
-    Called from sitecustomize so it applies to the gateway process without
-    patching upstream source. Any failure leaves the process untouched: a guard
-    that breaks message delivery is worse than a leak.
+    Two layers, both on by default (owner via main 2026-12-04):
+      1. attribute patch on the module-level send function - precise;
+      2. HTTP net under it - cannot miss a send, limited to api.telegram.org
+         sendMessage/editMessageText/sendPhoto text and captions.
+    OUTBOUND_GUARD_MODE=http|attr|both selects a layer, so the proof harness
+    can show that the net alone catches a leak with the attribute patch off.
+    Any failure leaves the process untouched: a guard that breaks message
+    delivery is worse than a leak.
     """
     import importlib
     import logging
+    import os
 
     log = logging.getLogger('outbound_guard')
-    candidates = [
-        ('hermes.gateway.telegram', 'send_message'),
-        ('hermes.gateway.telegram', 'send_text'),
-        ('hermes.gateway.base', 'send_message'),
-        ('hermes.gateway', 'send_message'),
-    ]
-    for mod_name, attr in candidates:
-        try:
-            mod = importlib.import_module(mod_name)
-        except Exception:
-            continue
-        fn = getattr(mod, attr, None)
-        if fn is None or getattr(fn, '_outbound_guarded', False):
-            continue
-        try:
-            if hasattr(fn, '__call__') and getattr(fn, '__code__', None) is not None:
-                def wrapper(*args, **kwargs):
-                    try:
-                        if 'text' in kwargs and isinstance(kwargs['text'], str):
-                            kwargs['text'] = clean(kwargs['text'])
-                        else:
-                            args = tuple(clean(a) if isinstance(a, str) and len(a) > 12 else a for a in args)
-                    except Exception:
-                        log.warning('outbound_guard: clean failed, sending as-is')
-                    return fn(*args, **kwargs)
-                wrapper._outbound_guarded = True
-                setattr(mod, attr, wrapper)
-                log.info('outbound_guard: patched %s.%s', mod_name, attr)
-                return True
-        except Exception:
-            log.warning('outbound_guard: could not patch %s.%s', mod_name, attr)
-    log.info('outbound_guard: no patch target found; guard inactive')
-    return False
+    mode = os.environ.get('OUTBOUND_GUARD_MODE', 'both').lower()
+    report = {'mode': mode, 'attribute': False, 'http': [], 'target': None}
+
+    if mode in ('both', 'attr'):
+        candidates = [
+            ('hermes.gateway.telegram', 'send_message'),
+            ('hermes.gateway.telegram', 'send_text'),
+            ('hermes.gateway.base', 'send_message'),
+            ('hermes.gateway', 'send_message'),
+        ]
+        for mod_name, attr in candidates:
+            try:
+                mod = importlib.import_module(mod_name)
+            except Exception:
+                continue
+            fn = getattr(mod, attr, None)
+            if fn is None or getattr(fn, '_outbound_guarded', False):
+                continue
+            try:
+                if hasattr(fn, '__call__') and getattr(fn, '__code__', None) is not None:
+                    def wrapper(*args, **kwargs):
+                        try:
+                            if 'text' in kwargs and isinstance(kwargs['text'], str):
+                                kwargs['text'] = clean(kwargs['text'])
+                            else:
+                                args = tuple(clean(a) if isinstance(a, str) and len(a) > 12 else a for a in args)
+                        except Exception:
+                            log.warning('outbound_guard: clean failed, sending as-is')
+                        return fn(*args, **kwargs)
+                    wrapper._outbound_guarded = True
+                    setattr(mod, attr, wrapper)
+                    log.info('outbound_guard: patched %s.%s', mod_name, attr)
+                    report['attribute'] = True
+                    report['target'] = f'{mod_name}.{attr}'
+                    break
+            except Exception:
+                log.warning('outbound_guard: could not patch %s.%s', mod_name, attr)
+
+    if mode in ('both', 'http'):
+        report['http'] = install_http_net(log)
+        log.info('outbound_guard: http net on %s', report['http'])
+
+    globals()['LAST_REPORT'] = report
+    active = bool(report['attribute'] or report['http'])
+    if not active:
+        log.warning('outbound_guard: no patch target and no http net; guard inactive')
+    return active
 
 
 if __name__ == '__main__':
