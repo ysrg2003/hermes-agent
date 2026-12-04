@@ -405,7 +405,8 @@ PLAN_TASK="$TASK
 ## Font + CLS      (system font أو self-host، ممنوع Tailwind من CDN، ومساحة محجوزة للصور والنصوص)
 ## Mobile          (390px، بدون تمرير أفقي)
 ## Host order      (cloudflare ثم vercel ثم gh-pages)
-لو المهمة بسيطة من خطوة واحدة، اكتب سطر واحد بس: trivial: <السبب>. ما تنفذش المهمة في الرد ده.)"
+لو المهمة بسيطة من خطوة واحدة، اكتب سطر واحد بس: trivial: <السبب>. ما تنفذش المهمة في الرد ده.
+لو نوع المهمة مفيش له ملف في knowledge/ideal/ أو فيه حاجة مش متأكد منها: اتبع مهارة ask-ai (شوف knowledge/asked/ الأول، وبعدين اسأل google.com/ai) قبل ما تكتب الخطة.)"
 say "plan gate: asking for plan.md"
 hermes_pass "$PLAN_TASK"
 PLAN_RC=0; PLAN_ROUND=0
@@ -544,10 +545,21 @@ if [ -n "${GATE_URL:-}" ]; then
       break
     fi
     GATE_ROUND=$((GATE_ROUND+1))
+    # Ask-AI trigger (owner directive via main, 2026-12-05): a failure that survives the first
+    # repair round means guessing did not work. Tell Hermes to look in knowledge/asked first,
+    # then ask google.com/ai in its browser, apply the answer and save it. The runner has no
+    # signed-in browser, so the query itself is the agent's step; the runner only forces it.
+    ASKNOTE=""
+    if [ "$GATE_ROUND" -ge 2 ]; then
+      ASKHIT="$(python3 config/asked.py find $(printf '%s\n' "$BAD" | head -8 | tr -c 'A-Za-z0-9\n' ' ') 2>/dev/null | head -3 | tr '\n' ' ')"
+      say "ask-ai trigger: failures survived round 1 (already asked: ${ASKHIT:-none})"
+      ASKNOTE="
+(البنود دي فضلت فاشلة بعد جولة الإصلاح الأولى، يعني التخمين ما نفعش. قبل ما تعدّل: شغّل python3 config/asked.py find بكلمات المشكلة وشوف knowledge/asked/. لو مفيش إجابة جاهزة، اسأل google.com/ai من المتصفح بسؤال قصير بدون أي مفتاح أو بيانات حساب، طبّق الإجابة، واحفظ السؤال والإجابة في knowledge/asked/<topic>.md. اتبع مهارة ask-ai. ملفات جاهزة ممكن تفيد: ${ASKHIT:-مفيش})"
+    fi
     hermes_pass "$TASK
 
 (مراجعة جودة إلزامية قبل التسليم. الصفحة منشورة على ${GATE_URL} وفيها ${N} بند فاشل في فحص الجودة. أصلح كل بند في ملفات المشروع، وكل رقم في الصفحة لازم يكون له سطر في FACTS.md بمصدره. لكل بند: المطلوب والمثال:
-$(printf '%s\n' "$FIXOUT" | head -80))"
+$(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
     say "gate repair pass ${GATE_ROUND} exit rc=$?"
     PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-${GATE_NAME}.log" | tail -4
