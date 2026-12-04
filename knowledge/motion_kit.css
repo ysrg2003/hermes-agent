@@ -1,0 +1,43 @@
+/* MOTION KIT v1: every effect is transform/opacity only; none moves layout. */
+/* 1 scroll progress bar (CSS scroll-driven, no JS) */
+.prog{position:fixed;inset:0 0 auto 0;height:3px;background:var(--ac);transform:scaleX(0);transform-origin:right;z-index:60;pointer-events:none}
+[dir=ltr] .prog{transform-origin:left}
+/* 2 marquee / ticker (content duplicated once, second copy aria-hidden) */
+.mq{overflow:hidden;border-block:1px solid var(--line);background:var(--bg2);padding:14px 0;direction:ltr}
+.mq-t{display:flex;width:max-content;gap:40px;padding-inline:20px;color:var(--mu);font-weight:700;white-space:nowrap}
+.mq-t span:before{content:"\2022";color:var(--ac);margin-inline-end:40px}
+/* 3 hero ambient: drifting gradient layer + floating art */
+.hero{position:relative;overflow:hidden;isolation:isolate}
+.hero:before{content:"";position:absolute;inset:-30% -20% auto auto;width:70%;height:140%;z-index:-1;background:radial-gradient(closest-side,rgba(34,197,94,.22),transparent 70%);will-change:transform}
+.float{will-change:transform}
+/* 4 tilt/lift on hover for cards, 5 ripple on buttons */
+.card,.stat{transform-style:preserve-3d}
+.btn{position:relative;overflow:hidden}
+.btn:after{content:"";position:absolute;left:var(--x,50%);top:var(--y,50%);width:12px;height:12px;margin:-6px;border-radius:50%;background:currentColor;opacity:0;transform:scale(0);pointer-events:none}
+/* 6 nav shrink on scroll (no height change: transform + shadow only) */
+.nav .wrap{transition:transform .25s}
+.nav.sc .wrap{transform:scale(.94)}
+/* 7 active section link */
+.links a.on{color:var(--tx)}.links a.on::after{transform:scaleX(1)}
+@media(prefers-reduced-motion:no-preference){
+  /* scroll-driven effects, progressive: browsers without support just skip them */
+  @supports (animation-timeline:scroll()){
+    .prog{animation:pg linear both;animation-timeline:scroll(root)}
+    @keyframes pg{to{transform:scaleX(1)}}
+    .float{animation:par linear both;animation-timeline:scroll(root);animation-range:0 80vh}
+    @keyframes par{to{transform:translateY(46px)}}
+  }
+  .mq-t{animation:mq 28s linear infinite}
+  .mq:hover .mq-t{animation-play-state:paused}
+  @keyframes mq{to{transform:translateX(-50%)}}
+  .hero:before{animation:drift 16s ease-in-out infinite alternate}
+  @keyframes drift{from{transform:translate(0,0) scale(1)}to{transform:translate(-6%,8%) scale(1.15)}}
+  .device-card svg{animation:flt 5s ease-in-out infinite}
+  @keyframes flt{50%{transform:translateY(-10px)}}
+  .card:hover,.stat:hover{transform:translateY(-8px) perspective(700px) rotateX(2.5deg) rotateY(-3deg)}
+  .btn:active:after{animation:rp .55s ease-out}
+  @keyframes rp{from{opacity:.28;transform:scale(0)}to{opacity:0;transform:scale(36)}}
+  .nav{transition:box-shadow .3s}
+  @view-transition{navigation:auto}
+}
+@media(prefers-reduced-motion:reduce){.mq-t{animation:none}.prog{display:none}}
