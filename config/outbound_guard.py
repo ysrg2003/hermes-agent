@@ -219,6 +219,101 @@ def install_http_net(log):
     return patched
 
 
+def _module_name_for(path, roots):
+    """Map a .py file back to an importable module name plus its sys.path root."""
+    for root in roots:
+        base = root.rstrip('/')
+        if not path.startswith(base + '/'):
+            continue
+        rel = path[len(base) + 1:]
+        if rel.endswith('.py'):
+            rel = rel[:-3]
+        parts = [p for p in rel.split('/') if p]
+        if parts and parts[-1] == '__init__':
+            parts = parts[:-1]
+        if parts:
+            return '.'.join(parts), base
+    return None, None
+
+
+def _discover_send_targets(log=None):
+    """Find the functions that actually post to api.telegram.org sendMessage.
+
+    Measured inside the container 2026-12-04 (run 47326844383): the hermes
+    package is `hermes_agent` 0.0.0 with top-level `hermes_*` modules under
+    /opt/hermes - there is no `hermes.gateway.*` at all. A hardcoded candidate
+    list therefore patches nothing, and a guard that patches nothing is inert
+    exactly like message_filter.py was. So the target is discovered, not
+    assumed. Bounded: skips stdlib, tools and node trees, caps the file count.
+    """
+    import glob
+    import importlib
+    import inspect
+    import os
+    import sys
+
+    roots = [p for p in sys.path if p and os.path.isdir(p)]
+    for extra in ('/opt/hermes',):
+        if os.path.isdir(extra) and extra not in roots:
+            roots.append(extra)
+    roots.extend(sorted(glob.glob('/opt/hermes/.venv/lib/python*/site-packages')))
+
+    skip = {'node_modules', '.git', '__pycache__', 'tests', 'test', 'docs', 'tools',
+            'site-packages-orig', '.venv-cache'}
+    hits, seen_files, seen_mods = [], 0, set()
+    budget = 3000
+    for root in roots:
+        if 'hermes' not in root and 'site-packages' not in root:
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames
+                           if d not in skip and not d.startswith(('.', 'python-3.'))]
+            for fn in filenames:
+                if not fn.endswith('.py'):
+                    continue
+                seen_files += 1
+                if seen_files > budget:
+                    break
+                path = os.path.join(dirpath, fn)
+                try:
+                    if os.path.getsize(path) > 2000000:
+                        continue
+                    with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+                        text = fh.read()
+                except Exception:
+                    continue
+                if 'sendMessage' not in text:
+                    continue
+                mod_name, base = _module_name_for(path, roots)
+                if not mod_name or mod_name in seen_mods:
+                    continue
+                seen_mods.add(mod_name)
+                try:
+                    if base not in sys.path:
+                        sys.path.insert(0, base)
+                    mod = importlib.import_module(mod_name)
+                except Exception as exc:
+                    if log:
+                        log.info('outbound_guard: %s not importable: %s', mod_name, exc)
+                    continue
+                for attr, obj in list(vars(mod).items()):
+                    if not (inspect.isfunction(obj) or inspect.ismethod(obj)):
+                        continue
+                    try:
+                        src = inspect.getsource(obj)
+                    except Exception:
+                        continue
+                    if 'sendMessage' in src:
+                        hits.append((mod_name, attr, len(src)))
+            if seen_files > budget:
+                break
+    # Shortest wrapper first: that is the one the gateway calls.
+    hits.sort(key=lambda h: h[2])
+    if log:
+        log.info('outbound_guard: discovered send targets %s', hits[:5])
+    return [(m, a) for m, a, _ in hits]
+
+
 def install():
     """Wire clean() into the gateway's outbound send, defensively.
 
@@ -246,6 +341,9 @@ def install():
             ('hermes.gateway.base', 'send_message'),
             ('hermes.gateway', 'send_message'),
         ]
+        for discovered in _discover_send_targets(log):
+            if discovered not in candidates:
+                candidates.append(discovered)
         for mod_name, attr in candidates:
             try:
                 mod = importlib.import_module(mod_name)
