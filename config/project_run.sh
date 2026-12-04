@@ -224,6 +224,78 @@ mkdir -p "/tmp/hermes-project-state/${SLUG}"
 cp -a .hermes-memory/. "/tmp/hermes-project-state/${SLUG}/" 2>/dev/null || true
 rm -f "/tmp/hermes-project-state/${SLUG}/.env" 2>/dev/null || true
 grep -vE '^(TELEGRAM|CHAT_ID|WORKER_URL)' .hermes-memory/.env > "/tmp/hermes-project-state/${SLUG}/.env" 2>/dev/null || true
+# ---------------------------------------------------------------- brain export / import
+# Desktop Hermes keeps ~/.hermes (skills/, memories/) between sessions. Import = the
+# cp above (the repo's .hermes-memory is the brain). Export = this function: it copies
+# what THIS run learned back to the repo, in a separate clone (never touches the run's
+# checkout), additive only (new skill files that do not exist on main yet; new memory
+# lines go to their own per-project file), secrets scrubbed, rebase-and-retry push.
+# Called every 5 minutes while the agent works, after it ends, and from the EXIT/INT/TERM
+# trap, so a failed or cancelled run still exports.
+STATE="/tmp/hermes-project-state/${SLUG}"
+cp "$STATE/memories/MEMORY.md" "/tmp/mem-base-${SLUG}" 2>/dev/null || : > "/tmp/mem-base-${SLUG}"
+BRAIN_DONE=0
+export_brain() {
+  [ -n "${GH_TOKEN:-}" ] && [ -d "$STATE" ] || return 0
+  local B=/tmp/brain-export-$$ n=0
+  rm -rf "$B"
+  git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY:-ysrg2003/hermes-agent}.git" "$B" 2>/dev/null || return 0
+  mkdir -p "$B/.hermes-memory/skills" "$B/.hermes-memory/memories"
+  if [ -d "$STATE/skills" ]; then
+    ( cd "$STATE/skills" && find . -type f \( -name '*.md' -o -name '*.py' -o -name '*.sh' -o -name '*.json' -o -name '*.yaml' \) -size -200k \
+        -not -path '*/.hub/*' -not -name '.*' ) | while read -r f; do
+      if [ ! -e "$B/.hermes-memory/skills/$f" ]; then
+        mkdir -p "$B/.hermes-memory/skills/$(dirname "$f")"; cp "$STATE/skills/$f" "$B/.hermes-memory/skills/$f"
+      fi
+    done
+    # Guard: the image may sync its bundled skills into the state dir at start. A run that
+    # "learns" dozens of files at once is that sync, not learning: do not commit it.
+    NEWSK=$(cd "$B" && git status --porcelain -uall .hermes-memory/skills | wc -l)
+    if [ "$NEWSK" -gt 40 ]; then
+      echo "brain export: ${NEWSK} new skill files at once (bundled sync?), skipping skills; top dirs: $(cd "$B" && git status --porcelain -uall .hermes-memory/skills | awk '{print $2}' | cut -d/ -f3 | sort -u | head -8 | tr '\n' ' ')" | sed 's/^/  brain | /'
+      (cd "$B" && git checkout -q -- .hermes-memory/skills 2>/dev/null; git clean -fdq .hermes-memory/skills)
+    fi
+  fi
+  python3 - "$STATE/memories/MEMORY.md" "/tmp/mem-base-${SLUG}" "$B/.hermes-memory/memories/from-project-${SLUG}.md" "$SLUG" <<'PY'
+import sys
+cur, base, out, slug = sys.argv[1:5]
+try: c = open(cur, encoding="utf-8", errors="ignore").read().splitlines()
+except Exception: sys.exit(0)
+try: b = set(open(base, encoding="utf-8", errors="ignore").read().splitlines())
+except Exception: b = set()
+new = [l for l in c if l.strip() and l not in b]
+if new:
+    open(out, "w", encoding="utf-8").write(f"# Learned in project run {slug}\n\n" + "\n".join(new) + "\n")
+PY
+  ( cd "$B" && python3 "$OLDPWD/config/sanitize.py" 2>/dev/null; true )
+  ( cd "$B" && git add -A .hermes-memory/skills .hermes-memory/memories 2>/dev/null
+    if ! git diff --staged --quiet; then
+      n=$(git diff --staged --name-only | wc -l)
+      git config user.name "Hermes Agent"; git config user.email "hermes-bot@users.noreply.github.com"
+      git commit -q -m "brain(project ${SLUG}): ${n} new skill/memory file(s)"
+      for t in 1 2 3 4; do
+        git push -q origin HEAD:main 2>/dev/null && { echo "brain export: pushed ${n} file(s)"; break; }
+        git pull -q --rebase origin main 2>/dev/null || true
+      done
+    else echo "brain export: nothing new"; fi ) 2>&1 | sed 's/^/  brain | /'
+  rm -rf "$B"
+}
+( while sleep 300; do export_brain; done ) &
+BRAIN_LOOP=$!
+brain_final() { [ "$BRAIN_DONE" = 1 ] && return; BRAIN_DONE=1; kill "$BRAIN_LOOP" 2>/dev/null; export_brain; }
+trap brain_final EXIT
+trap 'brain_final; exit 143' INT TERM
+
+# Learning triggers, same as desktop (docs: memory.nudge_interval counts user turns, default 10;
+# skills.creation_nudge_interval counts tool iterations, default 15). A one-shot project run has ONE
+# user turn, so the memory review would never fire at the default: set both low.
+CFG0="$STATE/config.yaml"
+if [ -f "$CFG0" ]; then
+  grep -q '^memory:' "$CFG0" || printf '\nmemory:\n  nudge_interval: 1\n' >> "$CFG0"
+  grep -q '^skills:' "$CFG0" || printf '\nskills:\n  creation_nudge_interval: 6\n' >> "$CFG0"
+  say "config: memory.nudge_interval=1 skills.creation_nudge_interval=6"
+fi
+
 # Desktop-parity fix: force tool-use enforcement (router aliases never match the
 # model-name list Hermes uses for "auto"). Idempotent; see config/config.yaml.
 CFG="/tmp/hermes-project-state/${SLUG}/config.yaml"
