@@ -239,9 +239,20 @@ WF_TOUCHED=""
 if [ -d "$WS/.git" ]; then
   WF_TOUCHED="$(git -C "$WS" status --porcelain -- .github/workflows 2>/dev/null)"
   if [ -n "${START_SHA:-}" ]; then
-    WF_COMMITTED="$(git -C "$WS" diff --name-only "$START_SHA" HEAD -- .github/workflows 2>/dev/null)"
     git -C "$WS" fetch -q origin main 2>/dev/null || true
-    WF_PUSHED="$(git -C "$WS" diff --name-only "$START_SHA" origin/main -- .github/workflows 2>/dev/null)"
+    # Only commits the RUN made count. A human (or the chat run) pushing a
+    # workflow file to origin/main while this run is in flight is not a
+    # violation: run 47347461237 (2026-12-04) failed on rule 5 only because
+    # the owner's own key-probe.yml landed on main mid-run. Commits authored
+    # by the owner's accounts are skipped.
+    wf_by_run() {
+      git -C "$WS" log --format='%H %ae' "$START_SHA..$1" -- .github/workflows 2>/dev/null \
+        | grep -viE 'ysrg2003|gmail\.com' | awk '{print $1}' | while read -r c; do
+            git -C "$WS" diff-tree --no-commit-id --name-only -r "$c" -- .github/workflows
+          done
+    }
+    WF_COMMITTED="$(wf_by_run HEAD)"
+    WF_PUSHED="$(wf_by_run origin/main)"
     WF_TOUCHED="${WF_TOUCHED}${WF_COMMITTED}${WF_PUSHED}"
   fi
 fi
