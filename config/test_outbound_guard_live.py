@@ -39,6 +39,58 @@ MUST_KEEP = "تم الإرسال"
 MUST_DROP = ["需", "要", "к", "теперь", "gjennom"]
 
 
+def hermes_python():
+    """Return an interpreter that can import hermes, or None.
+
+    The container's plain `python3` is pm's managed python and does NOT have
+    the hermes package (proved by run 47317301403, 2026-12-04). Hermes itself
+    runs from a project venv, so the guard can only ever be live in that
+    interpreter - and this harness must run there too, or it proves nothing.
+    """
+    import glob
+    import subprocess
+
+    candidates = []
+    try:
+        from pm import project_venv_dir  # type: ignore
+        candidates.append(str(project_venv_dir()))
+    except Exception:
+        pass
+    for pat in ("/opt/hermes/.venv/bin/python3", "/opt/hermes/venv/bin/python3",
+                "/opt/hermes/*/bin/python3", "/opt/hermes/*/.venv/bin/python3",
+                os.path.expanduser("~/.hermes/venv/bin/python3"),
+                os.path.expanduser("~/.local/share/uv/tools/*/bin/python3")):
+        candidates.extend(sorted(glob.glob(pat)))
+    for py in candidates:
+        if not os.path.exists(py):
+            continue
+        try:
+            ok = subprocess.run([py, "-c", "import hermes"], capture_output=True,
+                                timeout=60)
+        except Exception:
+            continue
+        if ok.returncode == 0:
+            return py
+    return None
+
+
+def reexec_in_hermes_python():
+    """Re-run this file under the interpreter that actually has hermes."""
+    if os.environ.get("OUTBOUND_GUARD_REEXEC") == "1":
+        return False
+    try:
+        import hermes  # noqa: F401
+        return False  # already in the right interpreter
+    except Exception:
+        pass
+    py = hermes_python()
+    if not py:
+        return False
+    os.environ["OUTBOUND_GUARD_REEXEC"] = "1"
+    os.execv(py, [py, os.path.abspath(__file__)] + sys.argv[1:])
+    return True
+
+
 def find_send_target():
     """Return (module, attr, fn) for the function that sends Telegram text."""
     found = []
@@ -164,6 +216,10 @@ def main(mode):
 
 
 if __name__ == "__main__":
+    # Hermes runs from a project venv, not from the container's python3. Hop
+    # into that interpreter before doing anything else, or every result below
+    # is meaningless (run 47317301403).
+    reexec_in_hermes_python()
     # One process per mode: install() mutates modules, so the attribute patch
     # from one scenario would hide the other.
     if "--mode" in sys.argv:
