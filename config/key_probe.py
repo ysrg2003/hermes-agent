@@ -68,3 +68,54 @@ for i, t in enumerate(toks, 1):
                       {"model": "@cf/meta/llama-3.1-8b-instruct", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4})
         out += f" | acct{j} chat={c2}" + ("" if c2 == 200 else " " + reason(c2, t2)[:80])
     print(out, flush=True)
+
+# ---- Section 2: per-model sequential pings (the router pings 15 in parallel) ----
+import time, collections
+def hist(codes):
+    return dict(collections.Counter(codes))
+
+def seq_probe(label, list_url, chat_url, key, pick, extra_hdr=None, per_model_sleep=0.0, limit=40, cohere=False):
+    code, text = call(list_url, key)
+    try:
+        ids = pick(json.loads(text))
+    except Exception:
+        print(f"{label}: list={code} unparsed", flush=True); return
+    codes, ok = [], []
+    for m in ids[:limit]:
+        body = {"model": m, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4}
+        c, t = call(chat_url, key, body)
+        codes.append(c)
+        if c == 200: ok.append(m)
+        time.sleep(per_model_sleep)
+    print(f"{label}: listed={len(ids)} tried={len(codes)} status_hist={hist(codes)} ok={len(ok)}", flush=True)
+
+for k in sorted(e for e in env if e.startswith("GROQ_KEY_") and env[e]):
+    seq_probe("groq seq", "https://api.groq.com/openai/v1/models", "https://api.groq.com/openai/v1/chat/completions", env[k],
+              lambda d: [m["id"] for m in d["data"] if not any(x in m["id"] for x in ["whisper","guard","tts","vision"])], per_model_sleep=1.0)
+for i, k in enumerate(sorted(e for e in env if e.startswith("COHERE_KEY_") and env[e]), 1):
+    seq_probe(f"cohere seq #{i}", "https://api.cohere.com/v2/models", "https://api.cohere.com/v2/chat", env[k],
+              lambda d: [m["name"] for m in d["models"] if "chat" in (m.get("endpoints") or [])], per_model_sleep=3.2)
+for i, k in enumerate(sorted(e for e in env if e.startswith("OPENROUTER_KEY_") and env[e]), 1):
+    code, text = call("https://openrouter.ai/api/v1/models", env[k])
+    try:
+        free = [m["id"] for m in json.loads(text)["data"] if m["id"].endswith(":free")]
+    except Exception:
+        free = []
+    codes = []
+    for m in free[:8]:
+        c, t = call("https://openrouter.ai/api/v1/chat/completions", env[k], {"model": m, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4})
+        codes.append((c, reason(c, t)[:60] if c != 200 else ""))
+        time.sleep(1)
+    print(f"openrouter chat #{i}: free_listed={len(free)} tried={len(codes)} ok={sum(1 for c,_ in codes if c==200)} first_errors={[x for x in codes if x[0]!=200][:2]}", flush=True)
+accts2 = [env[k] for k in sorted(env) if k.startswith("CLOUDFLARE_ACCOUNT_ID") and env[k]]
+for i, t in enumerate(toks, 1):
+    for j, a in enumerate(accts2, 1):
+        c, tx = call(f"https://api.cloudflare.com/client/v4/accounts/{a}/ai/models/search?per_page=40", t)
+        names = []
+        try: names = [m["name"] for m in json.loads(tx)["result"] if m.get("task", {}).get("name") == "Text Generation"]
+        except Exception: pass
+        res = "no-models"
+        if names:
+            c2, t2 = call(f"https://api.cloudflare.com/client/v4/accounts/{a}/ai/v1/chat/completions", t, {"model": names[0], "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4})
+            res = f"chat={c2}" + ("" if c2 == 200 else " " + reason(c2, t2)[:70])
+        print(f"cloudflare token #{i} acct{j}: search={c} text_models={len(names)} {res}", flush=True)
