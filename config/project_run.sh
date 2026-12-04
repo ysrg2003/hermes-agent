@@ -316,6 +316,11 @@ if [ -f "$CFG" ]; then
   fi
   say "config: $(grep -A2 '^agent:' "$CFG" | tr '\n' ' ')"
 fi
+# A/B experiment switch (narrate-then-stop): slugs starting with "tsoff-" run with tool_search disabled.
+case "$SLUG" in tsoff-*)
+  sed -i -E 's/^(    enabled:) auto.*/\1 false/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
+  say "experiment: $(grep -A1 'tool_search:' "/tmp/hermes-project-state/${SLUG}/config.yaml" | tr '\n' ' ')";;
+esac
 if [ "$TIER" = "light" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: light-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 elif [ "$TIER" = "fast" ]; then
