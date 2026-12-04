@@ -290,6 +290,9 @@ jobs:
               # session-logs (allowlisted, pushed by the flush) so a failed boot
               # always leaves its reason behind.
               GWLOG="$HOME/workspace/.hermes-memory/session-logs/gateway-console.log"
+              # Language guard: place it before the first outbound message; its
+              # GUARD_PLACED / guard-boot lines go to this log as live proof.
+              REPO_DIR=/opt/data/workspace bash config/guard/install_guard.sh 2>&1 | tee -a "$GWLOG" || true
               if [ "$BRIEFING_MODE" = "1" ]; then
                 hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
                 TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
