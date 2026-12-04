@@ -334,3 +334,12 @@ addEventListener("scroll",function(){document.querySelector(".nav").classList.to
 Active link: observe each section id with a second IntersectionObserver
 (rootMargin "-40% 0px -55% 0px") and toggle `.on` on the matching `nav a[href="#id"]`.
 Header height stays fixed, so CLS stays 0.
+
+## 13. Motion kit (REQUIRED on every landing page; checked by seo_check)
+
+Files: `knowledge/motion_kit.css` (paste into the page's <style>) and `knowledge/motion_kit.js` (paste into an inline <script defer> at the end of body). 12 effects, all transform/opacity or IntersectionObserver, reduced-motion safe, no layout shift:
+scroll progress bar, marquee/ticker, staggered section reveal (your base reveal + `transition-delay` per child), animated counters, hover tilt (3D), hover lift, button ripple, animated gradient hero, floating hero art, nav shrink on scroll, active-section highlight, parallax-lite via scroll-driven transform, page transitions (`@view-transition`).
+
+HTML hooks the kit needs: `<div class="prog"></div>` as first child of body; `<nav class="nav">` with `.links a[href^="#"]` pointing at section ids; `.hero` with a `.float` child (art); `<div class="mq"><div class="mq-t"><span>..</span>...</div></div>` (duplicate the spans once, second copy aria-hidden); numbers as `<span data-count="120">120</span>` (the real number stays in the text, so no-JS and crawlers see it); `.card`, `.stat`, `.btn` classes on cards, stat boxes and buttons.
+
+Rule: seo_check requires at least 8 of the 12 distinct effects on the live page (line "motion kit: at least 8 distinct effects"). A page below 8 is not Done. After adding the kit, measure PSI mobile + desktop on the live URL again (must stay 100 / TBT 0 / CLS 0). If PSI drops, remove the most expensive effect (parallax, tilt) first, never the reduced-motion block.
