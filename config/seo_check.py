@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""SEO / GEO / AEO checker for a built page. Standard library only.
+
+Usage: python3 config/seo_check.py <live-url> [--file local.html]
+Prints one line per check: PASS / FAIL / WARN with the measured value, then a
+total. Exit code 0 only when nothing FAILs. This is the measurement behind
+section 10 of knowledge/design_standard.md: say "pass" only when this says so.
+"""
+import json, re, sys, urllib.request, urllib.parse
+from html.parser import HTMLParser
+
+UA = {"User-Agent": "Mozilla/5.0 (compatible; seo-check/1.0)"}
+
+def get(url):
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=25)
+        return r.status, r.read().decode("utf-8", "replace")
+    except Exception as e:
+        code = getattr(e, "code", 0)
+        return code, ""
+
+class P(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.meta = {}; self.links = []; self.title = ""; self._t = False
+        self.h = []; self._h = None; self.ld = []; self._ld = False
+        self.details = 0; self.summaries = []; self._s = False
+        self.html = {}; self.main = 0; self.imgs = []; self.anchors = []
+        self.text = []; self._skip = 0; self._buf = ""
+    def handle_starttag(self, tag, a):
+        a = dict(a)
+        if tag == "html": self.html = a
+        if tag == "title": self._t = True
+        if tag == "meta":
+            k = a.get("name") or a.get("property") or a.get("http-equiv")
+            if k: self.meta[k.lower()] = a.get("content", "")
+        if tag == "link": self.links.append(a)
+        if tag in ("h1", "h2", "h3"): self._h = tag; self._buf = ""
+        if tag == "script" and a.get("type") == "application/ld+json": self._ld = True; self._buf = ""
+        if tag in ("script", "style"): self._skip += 1
+        if tag == "details": self.details += 1
+        if tag == "summary": self._s = True; self._buf = ""
+        if tag == "main": self.main += 1
+        if tag == "img": self.imgs.append(a)
+        if tag == "a": self.anchors.append(a)
+    def handle_endtag(self, tag):
+        if tag == "title": self._t = False
+        if tag in ("h1", "h2", "h3") and self._h == tag: self.h.append((tag, self._buf.strip())); self._h = None
+        if tag == "script" and self._ld: self.ld.append(self._buf); self._ld = False
+        if tag in ("script", "style") and self._skip: self._skip -= 1
+        if tag == "summary" and self._s: self.summaries.append(self._buf.strip()); self._s = False
+    def handle_data(self, d):
+        if self._t: self.title += d
+        if self._h: self._buf += d
+        if self._ld: self._buf += d
+        if self._s: self._buf += d
+        if not self._skip: self.text.append(d)
+
+def main():
+    args = sys.argv[1:]
+    if not args: print(__doc__); return 2
+    url = args[0]
+    if "--file" in args: html = open(args[args.index("--file") + 1], encoding="utf-8").read(); code = 200
+    else: code, html = get(url)
+    res = []
+    def ck(name, ok, val="", warn=False):
+        res.append(("PASS" if ok else ("WARN" if warn else "FAIL"), name, str(val)[:140]))
+    ck("page reachable (HTTP 200)", code == 200, code)
+    p = P(); p.feed(html)
+    title = p.title.strip()
+    ck("title 30-65 chars (66-90 warns: Google may cut it)", 30 <= len(title) <= 65 , f"{len(title)}: {title}", warn=30 <= len(title) <= 90)
+    d = p.meta.get("description", "")
+    ck("meta description 70-170 chars (171-230 warns)", 70 <= len(d) <= 170, len(d), warn=70 <= len(d) <= 230)
+    ck("html lang set", bool(p.html.get("lang")), p.html.get("lang"))
+    if p.html.get("lang", "").startswith(("ar", "he", "fa", "ur")):
+        ck("html dir=rtl for an RTL language", p.html.get("dir") == "rtl", p.html.get("dir"))
+    canon = [l.get("href") for l in p.links if l.get("rel") == "canonical"]
+    ck("one canonical URL", len(canon) == 1, canon)
+    if canon:
+        norm = lambda u: u.rstrip("/")
+        ck("canonical equals the live URL", norm(canon[0]) == norm(url.split("?")[0]), canon[0], warn=True)
+    ck("meta viewport", "viewport" in p.meta)
+    ck("robots meta allows indexing", "noindex" not in p.meta.get("robots", "").lower(), p.meta.get("robots", "(none, default allow)"))
+    for k in ("og:title", "og:description", "og:image", "og:url", "og:type", "twitter:card"):
+        ck(f"{k} present", bool(p.meta.get(k)), p.meta.get(k, "")[:60])
+    h1 = [t for tag, t in p.h if tag == "h1"]
+    ck("exactly one h1", len(h1) == 1, h1)
+    ck("<main> landmark", p.main == 1, p.main)
+    noalt = [i.get("src", "")[:40] for i in p.imgs if "alt" not in i]
+    ck("every img has alt", not noalt, noalt)
+    # structured data
+    types, faq_q, bad = [], [], []
+    for raw in p.ld:
+        try: j = json.loads(raw)
+        except Exception as e: bad.append(str(e)[:60]); continue
+        nodes = j.get("@graph", [j]) if isinstance(j, dict) else j
+        for n in nodes:
+            t = n.get("@type"); types += t if isinstance(t, list) else [t]
+            if t == "FAQPage":
+                for q in n.get("mainEntity", []): faq_q.append((q.get("name", ""), q.get("acceptedAnswer", {}).get("text", "")))
+    ck("JSON-LD parses", p.ld and not bad, bad or f"{len(p.ld)} blocks")
+    ck("JSON-LD has Organization/Person + WebSite/WebPage + Product/SoftwareApplication/Article",
+       bool({"Organization", "Person"} & set(types)) and bool({"WebSite", "WebPage"} & set(types)) and bool({"Product", "SoftwareApplication", "Article", "Service"} & set(types)), types)
+    ck("JSON-LD has FAQPage", "FAQPage" in types, types)
+    if "Product" in types or "SoftwareApplication" in types:
+        has_offer = '"offers"' in " ".join(p.ld)
+        ck("Product has offers (price + currency)", has_offer and '"priceCurrency"' in " ".join(p.ld))
+    # AEO: answer-first FAQ, schema matches the visible page
+    ck("visible FAQ uses native <details>", p.details >= 5, p.details)
+    if faq_q:
+        vis = {re.sub(r"\s+", " ", s).strip() for s in p.summaries}
+        miss = [q for q, a in faq_q if re.sub(r"\s+", " ", q).strip() not in vis]
+        ck("every FAQPage question is visible on the page", not miss, miss[:2])
+        short = [q for q, a in faq_q if not (25 <= len(a) <= 400)]
+        ck("FAQ answers are answer-first: 25-400 chars in the schema", not short, short[:2])
+        ck("FAQ count in schema == visible <details>", len(faq_q) == p.details, f"{len(faq_q)} vs {p.details}", warn=True)
+    qh = [t for tag, t in p.h if tag in ("h2", "h3") and re.search(r"[?؟]", t)]
+    ck("some headings are real questions (AEO)", len(qh) + len(p.summaries) >= 5, len(qh) + len(p.summaries))
+    # GEO: entity clarity
+    body = re.sub(r"\s+", " ", " ".join(p.text))
+    first = body[:600]
+    brand = re.sub(r"\W.*", "", title) if title else ""
+    ck("entity named in the first 600 chars of text", bool(brand) and brand.lower() in first.lower(), brand)
+    ck("a dated/measured claim is on the page (a year or a number with a unit)", bool(re.search(r"20\d\d|\d+\s?(ms|s|KB|%)", body)))
+    anchors = [a.get("href", "") for a in p.anchors]
+    ck("no dead links (empty or '#')", not [a for a in anchors if a in ("", "#")], [a for a in anchors if a in ("", "#")][:3])
+    # site files (root of the host, then next to the page)
+    u = urllib.parse.urlparse(url)
+    base = f"{u.scheme}://{u.netloc}"
+    here = url.rstrip("/") + "/" if not url.endswith("/") else url
+    for name, must in (("robots.txt", "Sitemap:"), ("sitemap.xml", "<loc>"), ("llms.txt", "")):
+        c1, b1 = get(base + "/" + name); c2, b2 = get(here + name)
+        ok = (c1 == 200 and must in b1) or (c2 == 200 and must in b2)
+        where = "host root" if (c1 == 200 and must in b1) else ("next to the page" if ok else "missing")
+        ck(f"{name} reachable", ok, where)
+        if ok and where == "next to the page" and name == "robots.txt":
+            res.append(("WARN", "robots.txt only next to the page", "crawlers read it only at the host root; on a project site ysrg2003.github.io/<repo>/ it is not honoured"))
+    ck("canonical/og:url use https", all(x.startswith("https://") for x in canon + [p.meta.get("og:url", "https://")]))
+    for r in res: print(f"{r[0]:5} {r[1]}  [{r[2]}]")
+    f = sum(r[0] == "FAIL" for r in res); w = sum(r[0] == "WARN" for r in res)
+    print(f"TOTAL: {len(res) - f - w} pass, {w} warn, {f} fail")
+    return 1 if f else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
