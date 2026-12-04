@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hermes: الوكيل السحابي المستقل والمجاني 100% على تيليجرام</title>
+    <meta name="description" content="Hermes هو وكيل سحابي مستقل ومجاني 100% يعمل على تيليجرام، بتوجيه ذكي بين +9 مزودين مجانيين، بيئة Linux كاملة، ومتصفح حقيقي محفوظ الجلسة.">
+    <link rel="canonical" href="https://ysrg2003.github.io/hermes-agent/hermes-landing/">
+    <meta name="robots" content="index, follow">
+    <meta name="theme-color" content="#0b0d12">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%238fa8ff'/><text x='50%' y='50%' dominant-baseline='central' text-anchor='middle' fill='%230b0d12' font-family='sans-serif' font-weight='800' font-size='55'>H</text></svg>">
+    
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ysrg2003.github.io/hermes-agent/hermes-landing/">
+    <meta property="og:title" content="Hermes: الوكيل السحابي المستقل والمجاني 100% على تيليجرام">
+    <meta property="og:description" content="Hermes هو وكيل سحابي مستقل ومجاني 100% يعمل على تيليجرام، بتوجيه ذكي بين +9 مزودين مجانيين.">
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Hermes: الوكيل السحابي المستقل والمجاني 100% على تيليجرام">
+    <meta name="twitter:description" content="Hermes هو وكيل سحابي مستقل ومجاني 100% يعمل على تيليجرام، بتوجيه ذكي بين +9 مزودين مجانيين.">
+
+    <style>
+      :root {
+        --bg: #0b0d12;
+        --bg2: #11141c;
+        --card: #141824;
+        --line: #262c40;
+        --tx: #eceef4;
+        --mu: #a9afc0;
+        --ac: #8fa8ff;
+        --ac2: #b79cff;
+        --on: #0b0d12;
+        --ok: #22c55e;
+        --on-ok: #04210f;
+        --link: #8fa8ff;
+        --link-v: #b79cff;
+        --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans Arabic", "Segoe UI Arabic", sans-serif;
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html { scroll-behavior: smooth; }
+      body {
+        font-family: var(--font);
+        background-color: var(--bg);
+        color: var(--tx);
+        line-height: 1.65;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      .skip-link {
+        position: absolute;
+        top: -100px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--ac);
+        color: var(--on);
+        padding: 12px 24px;
+        z-index: 1000;
+        text-decoration: none;
+        font-weight: 700;
+        border-radius: 0 0 12px 12px;
+        transition: top 0.2s;
+      }
+      .skip-link:focus { top: 0; outline: 3px solid var(--ac2); outline-offset: 3px; }
+
+      .container {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      /* Header */
+      header {
+        position: sticky;
+        top: 0;
+        background: rgba(11, 13, 18, 0.85);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+        z-index: 900;
+      }
+      .nav-container {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 72px;
+      }
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 22px;
+        color: var(--tx);
+        text-decoration: none;
+        min-height: 44px;
+        padding: 0 4px;
+      }
+      .logo:focus-visible {
+        outline: 3px solid var(--ac);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+      .logo-icon {
+        width: 36px;
+        height: 36px;
+        background: linear-gradient(135deg, var(--ac), var(--ac2));
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--on);
+        font-weight: 800;
+        font-size: 20px;
+      }
+      .nav-links {
+        display: flex;
+        gap: 28px;
+        list-style: none;
+        align-items: center;
+      }
+      .nav-links a {
+        color: var(--mu);
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 15px;
+        transition: color 0.2s;
+        min-height: 44px;
+        min-width: 44px;
+        display: inline-flex;
+        align-items: center;
+        padding: 0 8px;
+      }
+      .nav-links a:hover, .nav-links a:focus-visible {
+        color: var(--tx);
+        outline: 3px solid var(--ac);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+
+      /* Buttons */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 13px 28px;
+        border-radius: 999px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        transition: transform 0.2s, background 0.2s, border-color 0.2s, box-shadow 0.2s;
+        min-height: 48px;
+        border: 2px solid transparent;
+        font-size: 16px;
+        text-align: center;
+      }
+      .btn:focus-visible {
+        outline: 3px solid var(--ac);
+        outline-offset: 3px;
+      }
+      .btn-primary {
+        background: linear-gradient(135deg, var(--ac), var(--ac2));
+        color: var(--on);
+      }
+      .btn-primary:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 8px 25px rgba(143, 168, 255, 0.25);
+      }
+      .btn-secondary {
+        background: transparent;
+        border: 2px solid var(--line);
+        color: var(--tx);
+      }
+      .btn-secondary:hover {
+        transform: translateY(-4px);
+        border-color: var(--ac);
+        background: var(--bg2);
+      }
+
+      /* Hero Section */
+      .hero {
+        padding: 96px 0 64px 0;
+        text-align: center;
+      }
+      .hero h1 {
+        font-size: clamp(34px, 5vw, 56px);
+        font-weight: 800;
+        line-height: 1.2;
+        margin-bottom: 24px;
+        color: var(--tx);
+        max-width: 25ch;
+        margin-inline: auto;
+      }
+      .hero h1 span {
+        background: linear-gradient(135deg, var(--ac), var(--ac2));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .hero p {
+        font-size: clamp(16px, 2vw, 19px);
+        color: var(--mu);
+        max-width: 60ch;
+        margin: 0 auto 36px auto;
+        line-height: 1.7;
+      }
+      .hero-cta {
+        display: flex;
+        gap: 16px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-bottom: 48px;
+      }
+      .proof-row {
+        display: flex;
+        justify-content: center;
+        gap: 24px;
+        flex-wrap: wrap;
+        font-size: 14px;
+        color: var(--mu);
+        border-top: 1px solid var(--line);
+        padding-top: 32px;
+        max-width: 800px;
+        margin: 0 auto;
+      }
+      .proof-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .proof-dot {
+        width: 8px;
+        height: 8px;
+        background: var(--ok);
+        border-radius: 50%;
+      }
+
+      /* Stats Section */
+      .stats {
+        padding: 40px 0;
+        background: var(--bg2);
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 24px;
+      }
+      .stat-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 24px;
+        text-align: center;
+        transition: transform 0.2s, border-color 0.2s;
+      }
+      .stat-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--ac);
+      }
+      .stat-number {
+        font-size: 32px;
+        font-weight: 800;
+        color: var(--ac);
+        margin-bottom: 8px;
+      }
+      .stat-label {
+        font-size: 14px;
+        color: var(--mu);
+        font-weight: 600;
+      }
+
+      /* Sections General */
+      section {
+        padding: 72px 0;
+      }
+      .section-header {
+        text-align: center;
+        margin-bottom: 56px;
+      }
+      .section-header h2 {
+        font-size: clamp(26px, 3.4vw, 38px);
+        font-weight: 800;
+        margin-bottom: 12px;
+        color: var(--tx);
+      }
+      .section-header p {
+        color: var(--mu);
+        font-size: 16px;
+        max-width: 60ch;
+        margin: 0 auto;
+      }
+
+      /* Features Grid */
+      .features-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+        gap: 24px;
+      }
+      .feature-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 32px;
+        transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+      }
+      .feature-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--ac);
+        box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+      }
+      .feature-icon {
+        width: 48px;
+        height: 48px;
+        background: rgba(143, 168, 255, 0.1);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ac);
+        font-size: 22px;
+        margin-bottom: 20px;
+        font-weight: 700;
+      }
+      .feature-card h3 {
+        font-size: 20px;
+        font-weight: 700;
+        margin-bottom: 12px;
+        color: var(--tx);
+      }
+      .feature-card p {
+        color: var(--mu);
+        font-size: 15px;
+        line-height: 1.6;
+      }
+
+      /* Compare Section */
+      .compare-section {
+        background: var(--bg2);
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      .table-wrapper {
+        overflow-x: auto;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: right;
+        min-width: 600px;
+      }
+      th, td {
+        padding: 20px 24px;
+        border-bottom: 1px solid var(--line);
+        font-size: 15px;
+      }
+      th {
+        background: rgba(20, 24, 36, 0.9);
+        font-weight: 700;
+        color: var(--tx);
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      td:first-child {
+        font-weight: 600;
+        color: var(--tx);
+      }
+      .yes { color: var(--ok); font-weight: 700; }
+      .no { color: #ef4444; font-weight: 700; }
+
+      /* Pricing Section */
+      .pricing-card {
+        background: var(--card);
+        border: 2px solid var(--ac);
+        border-radius: 20px;
+        padding: 48px;
+        max-width: 700px;
+        margin: 0 auto;
+        text-align: center;
+        box-shadow: 0 15px 40px rgba(143, 168, 255, 0.1);
+      }
+      .pricing-badge {
+        display: inline-block;
+        background: rgba(143, 168, 255, 0.15);
+        color: var(--ac);
+        padding: 6px 16px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 700;
+        margin-bottom: 20px;
+      }
+      .pricing-price {
+        font-size: 56px;
+        font-weight: 800;
+        color: var(--tx);
+        margin-bottom: 8px;
+      }
+      .pricing-price span {
+        font-size: 20px;
+        color: var(--mu);
+        font-weight: 400;
+      }
+      .pricing-desc {
+        color: var(--mu);
+        font-size: 16px;
+        margin-bottom: 36px;
+      }
+      .pricing-features {
+        list-style: none;
+        text-align: right;
+        max-width: 450px;
+        margin: 0 auto 36px auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .pricing-features li {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 15px;
+        color: var(--tx);
+      }
+      .pricing-features li::before {
+        content: "✓";
+        color: var(--ok);
+        font-weight: 800;
+        font-size: 18px;
+      }
+
+      /* Quick Start Section */
+      .steps-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 24px;
+        margin-bottom: 48px;
+      }
+      .step-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 32px;
+        position: relative;
+      }
+      .step-number {
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--ac);
+        background: rgba(143, 168, 255, 0.1);
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 16px;
+      }
+      .step-card h3 {
+        font-size: 18px;
+        font-weight: 700;
+        margin-bottom: 10px;
+        color: var(--tx);
+      }
+      .step-card p {
+        color: var(--mu);
+        font-size: 15px;
+      }
+      .quickstart-actions {
+        display: flex;
+        justify-content: center;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      /* FAQ Section */
+      .faq-section {
+        background: var(--bg2);
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      .faq-list {
+        max-width: 800px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      details {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        transition: border-color 0.2s;
+      }
+      details[open] {
+        border-color: var(--ac);
+      }
+      summary {
+        padding: 20px 24px;
+        font-size: 17px;
+        font-weight: 700;
+        color: var(--tx);
+        cursor: pointer;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        user-select: none;
+        min-height: 48px;
+      }
+      summary:focus-visible {
+        outline: 3px solid var(--ac);
+        outline-offset: -3px;
+      }
+      details p {
+        padding: 0 24px 24px 24px;
+        color: var(--mu);
+        font-size: 15px;
+        line-height: 1.7;
+      }
+
+      /* Footer */
+      footer {
+        padding: 64px 0 32px 0;
+        border-top: 1px solid var(--line);
+        background: var(--bg);
+      }
+      .footer-content {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 24px;
+        margin-bottom: 48px;
+      }
+      .footer-links {
+        display: flex;
+        gap: 24px;
+        flex-wrap: wrap;
+      }
+      .footer-links a {
+        color: var(--mu);
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 14px;
+        min-height: 44px;
+        min-width: 44px;
+        display: inline-flex;
+        align-items: center;
+        padding: 0 8px;
+        transition: color 0.2s;
+      }
+      .footer-links a:hover, .footer-links a:focus-visible {
+        color: var(--tx);
+        outline: 3px solid var(--ac);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+      .footer-bottom {
+        text-align: center;
+        padding-top: 32px;
+        border-top: 1px solid var(--line);
+        color: var(--mu);
+        font-size: 14px;
+      }
+
+      /* Responsive */
+      @media (max-width: 820px) {
+        .nav-links { display: none; }
+        .hero h1 { max-width: 100%; }
+      }
+      @media (max-width: 560px) {
+        .hero { padding: 64px 0 40px 0; }
+        .pricing-card { padding: 24px; }
+      }
+    </style>
+</head>
+<body>
+    <a class="skip-link" href="#main">الانتقال إلى المحتوى الرئيسي</a>
+
+    <header>
+        <div class="container nav-container">
+            <a href="#main" class="logo">
+                <div class="logo-icon">H</div>
+                هيرميس • Hermes
+            </a>
+            <nav>
+                <ul class="nav-links">
+                    <li><a href="#features">المميزات</a></li>
+                    <li><a href="#compare">المقارنة</a></li>
+                    <li><a href="#pricing">التكلفة</a></li>
+                    <li><a href="#faq">الأسئلة الشائعة</a></li>
+                </ul>
+            </nav>
+            <a href="#get-started" class="btn btn-primary" style="padding: 10px 20px; font-size: 14px; min-height: 44px;">ابدأ مجاناً</a>
+        </div>
+    </header>
+
+    <main id="main">
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="container">
+                <h1>الوكيل السحابي المستقل <span>والمجاني 100%</span> على تيليجرام</h1>
+                <p>قم ببناء ونشر المشاريع، تصفح الويب، وإدارة بريدك الذكي تلقائياً عبر تيليجرام مع توجيه ذكي بين أفضل المزودين مجاناً ودون أي اشتراكات شهرية.</p>
+                <div class="hero-cta">
+                    <a href="#get-started" class="btn btn-primary">شغّل نسختك المجانية</a>
+                    <a href="#features" class="btn btn-secondary">اكتشف القدرات</a>
+                </div>
+                <div class="proof-row">
+                    <div class="proof-item"><div class="proof-dot"></div>مجاني 100%</div>
+                    <div class="proof-item"><div class="proof-dot"></div>+9 مزودين مجانيين</div>
+                    <div class="proof-item"><div class="proof-dot"></div>بيئة Linux كاملة</div>
+                    <div class="proof-item"><div class="proof-dot"></div>مفتوح المصدر</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Stats Section -->
+        <section class="stats">
+            <div class="container">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-number">0$</div>
+                        <div class="stat-label">تكلفة شهرية مدى الحياة</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">9+</div>
+                        <div class="stat-label">مزودين مجانيين مع سقوط تلقائي</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">5</div>
+                        <div class="stat-label">مراحل هندسية لاختبار الجودة</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">24/7</div>
+                        <div class="stat-label">مهام ذاتية وجدولة دورية</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Features Section -->
+        <section id="features">
+            <div class="container">
+                <div class="section-header">
+                    <h2>قدرات متقدمة مصممة للإنتاجية الحقيقية</h2>
+                    <p>أدوات متكاملة تعمل بسلاسة تامة لتمنحك وكيلًا ذكيًا ينفذ المهام المعقدة بدقة متناهية.</p>
+                </div>
+                <div class="features-grid">
+                    <div class="feature-card">
+                        <div class="feature-icon">🧠</div>
+                        <h3>توجيه ذكي بين +9 مزودين</h3>
+                        <p>نظام توجيه تلقائي يوزع المهام على أفضل النماذج المجانية (Gemini, Groq, Cohere وغيرها) مع سقوط فوري وبديل عند أي ضغط أو انقطاع.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">💻</div>
+                        <h3>بيئة Linux وبرمجة متكاملة</h3>
+                        <p>تنفيذ الأكواد، إجراء الاختبارات، وبناء التطبيقات ونشرها مباشرة على GitHub Pages أو Cloudflare دون تدخل بشري.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">🌐</div>
+                        <h3>متصفح حقيقي وبريد مستقل</h3>
+                        <p>متصفح Chrome حقيقي مع حفظ الجلسة والكوكيز، مدعوم بنظام AgentMail لإنشاء بريد إلكتروني خاص وإدارة الرسائل تلقائياً.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">📚</div>
+                        <h3>ذاكرة دائمة وعزل مشاريع</h3>
+                        <p>تعلّم ذاتي ومحافظة على المهارات، مع دفاتر NotebookLM مستقلة لكل مشروع لضمان سياق هندسي دقيق ونظيف.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">⚡</div>
+                        <h3>تفويض متوازٍ للوكلاء</h3>
+                        <p>تقسيم المهام الكبرى على وكلاء فرعيين (Architect وCoder وReviewer) يعملون بالتوازي لضمان سرعة الإنجاز وجودة المخرجات.</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">⏰</div>
+                        <h3>جدولة ذاتية وتقارير دورية</h3>
+                        <p>تنفيذ مهام مجدولة (Cronjobs) وإرسال تقارير مفصلة وتنبيهات حية مباشرة إلى حسابك على تيليجرام بلا انقطاع.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Compare Section -->
+        <section id="compare" class="compare-section">
+            <div class="container">
+                <div class="section-header">
+                    <h2>لماذا تفضل هيرميس على البوتات التقليدية؟</h2>
+                    <p>مقارنة موضوعية تبين الفارق الجذري بين البوتات البسيطة ووكلائنا المستقلين.</p>
+                </div>
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>الميزة / الخاصية</th>
+                                <th>البوتات التقليدية</th>
+                                <th>هيرميس المستقل (Hermes)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>التكلفة الشهرية</td>
+                                <td><span class="no">20$ - 50$ شهرياً</span></td>
+                                <td><span class="yes">مجاني 100% (0$)</span></td>
+                            </tr>
+                            <tr>
+                                <td>التفاعل والتشغيل</td>
+                                <td><span class="no">محدود داخل الشات فقط</span></td>
+                                <td><span class="yes">بيئة Linux كاملة + متصفح حقيقي</span></td>
+                            </tr>
+                            <tr>
+                                <td>الاعتمادية والمزودون</td>
+                                <td><span class="no">مزود واحد (عرضة للتوقف)</span></td>
+                                <td><span class="yes">+9 مزودين مع سقوط تلقائي</span></td>
+                            </tr>
+                            <tr>
+                                <td>الذاكرة والسياق</td>
+                                <td><span class="no">تضيع بفقدان الجلسة</span></td>
+                                <td><span class="yes">ذاكرة دائمة + دفاتر NotebookLM</span></td>
+                            </tr>
+                            <tr>
+                                <td>التنفيذ التلقائي للمشاريع</td>
+                                <td><span class="no">لا يمكنه كتابة أو نشر كود</span></td>
+                                <td><span class="yes">يبنى، يختبر، وينشر تلقائياً</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Pricing Section -->
+        <section id="pricing">
+            <div class="container">
+                <div class="section-header">
+                    <h2>استثمارك الوحيد هو وقتك</h2>
+                    <p>بدون رسوم خفية، وبدون بطاقات ائتمانية. نظام كامل يعمل لصالحك مجاناً.</p>
+                </div>
+                <div class="pricing-card">
+                    <div class="pricing-badge">مفتوح المصدر 100%</div>
+                    <div class="pricing-price">0$ <span>/ مدى الحياة</span></div>
+                    <p class="pricing-desc">احصل على نسختك الكاملة والمستقلة على تيليجرام دون أي قيود اشتراك.</p>
+                    <ul class="pricing-features">
+                        <li>استضافة ذاتية كاملة على جهازك أو سحابك المجاني</li>
+                        <li>وصول غير محدود لجميع المزودين المجانيين</li>
+                        <li>ذاكرة دائمة وربط عبر Git وNotebookLM</li>
+                        <li>دعم كامل للغة العربية والعامية بسلاسة</li>
+                        <li>بدون أي قيود أو اشتراكات شهرية</li>
+                    </ul>
+                    <a href="https://github.com/ysrg2003/hermes-agent" class="btn btn-primary" style="width: 100%;">استنسخ المشروع من GitHub</a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Quick Start Section -->
+        <section id="get-started">
+            <div class="container">
+                <div class="section-header">
+                    <h2>ابدأ خلال دقائق معدودة</h2>
+                    <p>خطوات بسيطة تفصلك عن تشغيل وكيلك الذكي الخاص بك.</p>
+                </div>
+                <div class="steps-grid">
+                    <div class="step-card">
+                        <div class="step-number">01</div>
+                        <h3>استنسخ المستودع</h3>
+                        <p>قم بعمل Fork أو استنساخ لمستودع المشروع الرسمي على منصة GitHub للبدء.</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">02</div>
+                        <h3>أضف مفاتيحك المجانية</h3>
+                        <p>أدخل مفاتيح المزودين المجانيين (مثل Gemini وGroq) وإعدادات بوت تيليجرام الخاص بك.</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">03</div>
+                        <h3>ابدأ الدردشة والإنجاز</h3>
+                        <p>افتح تيليجرام وابدأ في توجيه وكيلك لإنشاء المشاريع والبحث وتنفيذ المهام بذكاء.</p>
+                    </div>
+                </div>
+                <div class="quickstart-actions">
+                    <a href="https://github.com/ysrg2003/hermes-agent" class="btn btn-primary">مستودع GitHub الرسمي</a>
+                    <a href="https://hermes-agent.nousresearch.com/docs" class="btn btn-secondary">توثيق المشروع الشامل</a>
+                </div>
+            </div>
+        </section>
+
+        <!-- FAQ Section -->
+        <section id="faq" class="faq-section">
+            <div class="container">
+                <div class="section-header">
+                    <h2>الأسئلة الشائعة</h2>
+                    <p>إجابات واضحة على كل ما تبحث عنه حول تشغيل وقدرات هيرميس.</p>
+                </div>
+                <div class="faq-list">
+                    <details>
+                        <summary>هل هيرميس مجاني حقاً وبدون أي رسوم؟</summary>
+                        <p>نعم، المشروع مفتوح المصدر 100% ومصمم للعمل بالكامل على الطبقات والمزودين المجانیين المتاحين (مثل Gemini وGroq) دون أي اشتراكات أو تكاليف خفية.</p>
+                    </details>
+                    <details>
+                        <summary>كيف يعمل الوكيل بدون سيرفر مدفوع؟</summary>
+                        <p>يعتمد هيرميس على الاستضافة الذاتية (Self-hosting) أو التشغيل على بيئات تطوير مجانية سحابية، مع استغلال واجهات البرمجة المجانية المتاحة للمطورين.</p>
+                    </details>
+                    <details>
+                        <summary>هل يدعم اللغة العربية بشكل كامل؟</summary>
+                        <p>بالتأكيد، تم بناء الواجهات والتوثيق والردود لتكون متوافقة تماماً مع اللغة العربية (RTL) مع دعم كامل لفهم اللهجات والتوجيهات التقنية المعقدة.</p>
+                    </details>
+                    <details>
+                        <summary>كيف يحفظ هيرميس الخصوصية والأمان؟</summary>
+                        <p>جميع مفاتيحك وبياناتك وبروفايلات متصفحك تبقى مخزنة محلياً لديك أو في مستودعك الخاص المشفر (Vault)، ولا يتم مشاركة أي معلومات مع أطراف خارجية.</p>
+                    </details>
+                    <details>
+                        <summary>ما هي المتطلبات للبدء في استخدام هيرميس؟</summary>
+                        <p>كل ما تحتاجه هو حساب تيليجرام، بوت تيليجرام (من BotFather)، ومفاتيح API مجانية من مزودين مثل Google Gemini أو Groq، مع رغبة في الأتمتة الكاملة.</p>
+                    </details>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container">
+            <div class="footer-content">
+                <a href="#main" class="logo">
+                    <div class="logo-icon">H</div>
+                    هيرميس • Hermes
+                </a>
+                <div class="footer-links">
+                    <a href="#features">المميزات</a>
+                    <a href="#compare">المقارنة</a>
+                    <a href="#pricing">التكلفة</a>
+                    <a href="#faq">الأسئلة الشائعة</a>
+                    <a href="https://github.com/ysrg2003/hermes-agent">GitHub</a>
+                    <a href="https://hermes-agent.nousresearch.com/docs">التوثيق</a>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p>&copy; 2026 مشروع Hermes. جميع الحقوق محفوظة. بناءً على بروتوكول الوكلاء المستقلين.</p>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>
