@@ -196,7 +196,13 @@ fi
 
 START_SHA="$(git -C "$WS" rev-parse HEAD 2>/dev/null || true)"
 touch /tmp/project-run-start
-docker run --rm --name "hermes-project-${SLUG}" \
+# Narrate-then-stop guard (runs 47396422312 and 47400591900, 2026-12-04): the one-shot
+# sometimes answers "I will start now" and exits with 0 tool calls. If the first pass
+# changed nothing and made no tool call, run ONE more pass with a plain Arabic nudge.
+: > "/tmp/project-${SLUG}.log"
+RUN_TASK="$TASK"
+for ATTEMPT in 1 2; do
+  docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
   --network host \
   --env-file "/tmp/hermes-project-state/${SLUG}/.env" \
@@ -204,7 +210,7 @@ docker run --rm --name "hermes-project-${SLUG}" \
   -e FREE_LLM_API_KEY=fllm-hermes-static-router-key -e FREE_LLM_PORT=4001 \
   -e HERMES_PROJECT="$SLUG" \
   -e HERMES_YOLO_MODE=1 \
-  -e PROJECT_TASK="$TASK" \
+  -e PROJECT_TASK="$RUN_TASK" \
   -v "/tmp/hermes-project-state/${SLUG}:/opt/data" \
   -v "${WS}:/opt/data/workspace" \
   -w /opt/data/workspace \
@@ -219,8 +225,20 @@ docker run --rm --name "hermes-project-${SLUG}" \
     git config --global credential.helper /tmp/git-cred-helper.sh
     if [ -z \"\$PROJECT_TASK\" ]; then echo 'FATAL: PROJECT_TASK is empty inside the container' >&2; exit 9; fi
     hermes chat -q \"\$PROJECT_TASK\"
-  " 2>&1 | tee "/tmp/project-${SLUG}.log"
+  " 2>&1 | tee -a "/tmp/project-${SLUG}.log"
 RC=$?
+  if [ "$ATTEMPT" = 1 ]; then
+    CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -1)"
+    if [ -z "$CH1" ] && grep -aq '0 tool calls' "/tmp/project-${SLUG}.log"; then
+      say "attempt 1 made 0 tool calls and changed nothing - second pass with a nudge"
+      RUN_TASK="$TASK
+
+(ردّك السابق كان كلام بدون تنفيذ. ابدأ الشغل فعلياً بالأدوات الآن، وما توقفش بعد أول رد لحد ما الشغل يخلص.)"
+      continue
+    fi
+  fi
+  break
+done
 say "agent exit rc=$RC"
 tail -60 "/tmp/project-${SLUG}.log" 2>/dev/null | sed 's/^/  | /' >> "${LOG:-/dev/null}"
 
