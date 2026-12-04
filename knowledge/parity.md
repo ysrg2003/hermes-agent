@@ -47,7 +47,7 @@ Matched to desktop after the 2026-12-04 audit: `tools.tool_search` (auto, no exp
 | tts.edge, stt.local | Egyptian Arabic voice, whisper "small" for Arabic. |
 | memory.nudge_interval | 1 in one-shot project runs (one user turn only; desktop default 10 would never fire). Chat run keeps 10. |
 | delegation.model, gateway_mode, independent_completions | Children use the build chain; Telegram stays live and children report as they finish. |
-| approvals.mode | off by the owner's 2026-12-03 decision (no taps). Desktop is "smart". Open question to the owner: switch to smart? |
+| approvals.mode | INTENTIONAL: off by the owner's explicit 2026-12-03 decision (full autonomy, no taps). Desktop is "smart". Confirmed again 2026-12-04: keep off. |
 | cron.allow_agent_scheduling | Hermes must schedule its own follow-ups (desktop default false). |
 | onboarding.* | Never re-offer first-contact menus after container restarts. |
 | mcp_servers, gateway.platforms | Our MCPs and the Telegram gateway. Not in desktop defaults. |
