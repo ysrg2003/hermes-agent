@@ -209,3 +209,7 @@ browser:
 agent:
   tool_use_enforcement: true
   intent_ack_continuation: true
+
+# Filesystem checkpoints before file changes (/rollback). Desktop default is off; free, so on.
+checkpoints:
+  enabled: true
