@@ -2,6 +2,8 @@
 """One-shot per-key probe. Prints provider + ordinal + HTTP status + short reason.
 Never prints key names or values. Output is safe for a public job log."""
 import os, json, re, urllib.request, urllib.error
+if os.path.exists('config/key_probe3.py') and os.environ.get('PROBE_OLD')!='1':
+    import runpy; runpy.run_path('config/key_probe3.py'); raise SystemExit(0)
 
 def call(url, key, body=None, hdr="Bearer"):
     h = {"Authorization": f"{hdr} {key}", "Content-Type": "application/json", "User-Agent": "hermes-key-probe"}
