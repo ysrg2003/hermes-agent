@@ -431,7 +431,7 @@ for ATTEMPT in 1 2 3; do
   hermes_pass "$RUN_TASK"
   RC=$?
   if [ "$ATTEMPT" -lt 3 ]; then
-    CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -1)"
+    CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' -not -name plan.md 2>/dev/null | head -1)"
     if [ -z "$CH1" ] && grep -aq '0 tool calls' "/tmp/project-${SLUG}.log"; then
       say "attempt ${ATTEMPT} made 0 tool calls and changed nothing - pass $((ATTEMPT+1)) with a nudge"
       RUN_TASK="$TASK
@@ -462,7 +462,7 @@ tail -60 "/tmp/project-${SLUG}.log" 2>/dev/null | sed 's/^/  | /' >> "${LOG:-/de
 # rc=0 is not proof of work: a one-shot CLI that falls into interactive mode and
 # hits EOF exits 0 having done nothing (run 47313887834, 2026-12-04). The only
 # honest signal is that the workspace changed during the run.
-CHANGED="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -5)"
+CHANGED="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' -not -name plan.md 2>/dev/null | head -5)"
 if [ -n "$CHANGED" ]; then
   say "workspace changed: $(printf '%s' "$CHANGED" | tr '\n' ' ' | head -c 300)"
 else
