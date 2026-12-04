@@ -207,9 +207,25 @@ def main():
     ttype, how = detect_type(t, low)
     print(f"TYPE  {ttype}  ({how})")
     import os
-    if not os.path.exists(f"knowledge/ideal/{ttype}.md"):
-        print(f"NOTE  knowledge/ideal/{ttype}.md مش موجود بعد: أول خطوة هي استعلام google.com/ai")
-        print(f"      (إزاي أنجز المهمة، الخطوات اللي بتطلع أفضل نتيجة، شكل أفضل نتيجة بمثال) وبعدين اكتب الملف.")
+    ideal_path = f"knowledge/ideal/{ttype}.md"
+    if not os.path.exists(ideal_path):
+        print(f"NOTE  {ideal_path} مش موجود بعد: أول خطوة هي استعلام google.com/ai")
+        print("      (إزاي أنجز المهمة، الخطوات اللي بتطلع أفضل نتيجة، شكل أفضل نتيجة بمثال) وبعدين اكتب الملف.")
+    else:
+        try:
+            it = open(ideal_path, encoding="utf-8").read()
+        except OSError:
+            it = ""
+        m = re.search(r"(?:refreshed|queried|محدّث|استعلام)[:\s]+(\d{4}-\d{2}-\d{2})", it)
+        if m:
+            import datetime
+            try:
+                age = (datetime.date.today() - datetime.date.fromisoformat(m.group(1))).days
+                print(f"IDEAL {ideal_path} (آخر تحديث {m.group(1)}، عمره {age} يوم)")
+                if age > 90:
+                    print("NOTE  ملف المعيار المثالي أقدم من 90 يوم: أعد استعلام google.com/ai وحدّثه الأول.")
+            except ValueError:
+                pass
     bullets = len(re.findall(r"(?m)^\s*[-*+]\s+\S", t))
     arabic = len(re.findall(r"[\u0600-\u06FF]", t))
     fails = 0
