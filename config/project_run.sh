@@ -22,7 +22,7 @@ SLUG="${PROJECT_SLUG:-}"
 TASK="${PROJECT_TASK:-}"
 TIER="${PROJECT_TIER:-heavy}"
 PROJECT_REPO="${PROJECT_REPO:-}"
-say() { echo "$(date -u +%FT%TZ) | $*"; }
+say() { local line; line="$(date -u +%FT%TZ) | $*"; echo "$line"; [ -n "${LOG:-}" ] && echo "$line" >> "$LOG" 2>/dev/null; return 0; }
 
 if [ -z "$SLUG" ]; then
   say "FATAL: PROJECT_SLUG is required"
@@ -146,6 +146,7 @@ elif [ "$TIER" = "fast" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: fast-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 fi
 
+touch /tmp/project-run-start
 docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
   --network host \
@@ -153,6 +154,7 @@ docker run --rm --name "hermes-project-${SLUG}" \
   -e HOME=/opt/data \
   -e FREE_LLM_API_KEY=fllm-hermes-static-router-key -e FREE_LLM_PORT=4001 \
   -e HERMES_PROJECT="$SLUG" \
+  -e PROJECT_TASK="$TASK" \
   -v "/tmp/hermes-project-state/${SLUG}:/opt/data" \
   -v "${WS}:/opt/data/workspace" \
   -w /opt/data/workspace \
@@ -165,25 +167,48 @@ docker run --rm --name "hermes-project-${SLUG}" \
     git config --global user.email 'hermes-bot@users.noreply.github.com'
     printf '#!/bin/sh\necho \"username=x-access-token\"\necho \"password=%s\"\n' \"\${GH_TOKEN}\" > /tmp/git-cred-helper.sh && chmod 700 /tmp/git-cred-helper.sh
     git config --global credential.helper /tmp/git-cred-helper.sh
+    if [ -z \"\$PROJECT_TASK\" ]; then echo 'FATAL: PROJECT_TASK is empty inside the container' >&2; exit 9; fi
     hermes chat -q \"\$PROJECT_TASK\"
   " 2>&1 | tee "/tmp/project-${SLUG}.log"
 RC=$?
 say "agent exit rc=$RC"
-tail -60 "/tmp/project-${SLUG}.log" 2>/dev/null | sed 's/^/  | /'
+tail -60 "/tmp/project-${SLUG}.log" 2>/dev/null | sed 's/^/  | /' >> "${LOG:-/dev/null}"
+
+# ---------------------------------------------------------------- evidence of work
+# rc=0 is not proof of work: a one-shot CLI that falls into interactive mode and
+# hits EOF exits 0 having done nothing (run 47313887834, 2026-12-04). The only
+# honest signal is that the workspace changed during the run.
+CHANGED="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' 2>/dev/null | head -5)"
+if [ -n "$CHANGED" ]; then
+  say "workspace changed: $(printf '%s' "$CHANGED" | tr '\n' ' ' | head -c 300)"
+else
+  say "workspace UNCHANGED during the run"
+fi
 
 # ---------------------------------------------------------------- report back
 # Results are pushed to the project's own repo only. The chat run reads
 # projects/status/<slug>.json from the public repo and tells the user in his
 # language; a project run itself never speaks to him (rule 1).
-if [ "$RC" = "0" ]; then status done "agent finished"; else status blocked "agent exit code $RC"; fi
+if [ "$RC" != "0" ]; then
+  status blocked "agent exit code $RC"
+elif [ -z "$CHANGED" ]; then
+  status noop "agent exited 0 but changed nothing in the workspace"
+else
+  status done "agent finished: $(printf '%s' "$CHANGED" | tr '\n' ' ' | head -c 200)"
+fi
 
 # Publish the status file to its OWN branch, never to main (rule 2). The chat
 # run reads projects/status/<slug>.json from ref proj-status/<slug> and is the
 # only thing that turns it into words for the user.
 if [ -n "${GH_TOKEN:-}" ] && [ -f "projects/status/${SLUG}.json" ]; then
+  # The identity was only ever set inside the container and inside $WS, so this
+  # commit died with "empty ident name" and the branch never landed (run
+  # 47313887834). Set it here, and pass it on the commit as well.
+  git config user.name "Hermes Agent" 2>/dev/null || true
+  git config user.email "hermes-bot@users.noreply.github.com" 2>/dev/null || true
   ( git checkout -q -B "proj-status/${SLUG}" \
     && git add -f "projects/status/${SLUG}.json" \
-    && git commit -q -m "status(${SLUG}): $(date -u +%FT%TZ)" \
+    && git -c user.name="Hermes Agent" -c user.email="hermes-bot@users.noreply.github.com" commit -q -m "status(${SLUG}): $(date -u +%FT%TZ)" \
     && git push -q -f origin "HEAD:proj-status/${SLUG}" ) 2>&1 | sed 's/^/  status-push | /' || say "status push failed rc=$?"
 fi
 
@@ -196,5 +221,6 @@ if [ -n "$PROJECT_REPO" ] && [ -n "${GH_TOKEN:-}" ] && [ -d "$WS/.git" ]; then
     && git push -q origin HEAD 2>&1 ) || say "project repo push failed rc=$?"
 fi
 
+if [ "$RC" = "0" ] && [ -z "$CHANGED" ]; then RC=4; fi
 say "project run end slug=$SLUG rc=$RC"
 exit "$RC"
