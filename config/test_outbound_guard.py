@@ -17,6 +17,11 @@ CASES = [
     ("Это русский текст", ["Это"], ""),
     ("Plain English sentence with words", [], "Plain English sentence with words"),
     ("日本語のテキスト", ["日"], ""),
+    # dropping a foreign word must not leave a run of spaces behind: the owner
+    # reads these messages live, so "تم الإرسال     المشروع" is a visible defect
+    ("تم الإرسال 需要 к المشروع", ["需要", "к", "  "], "تم الإرسال المشروع"),
+    # spacing inside a URL or a code span is never collapsed
+    ("شوف https://example.com/a%20%20b هنا", [], "https://example.com/a%20%20b"),
 ]
 
 fails = 0
