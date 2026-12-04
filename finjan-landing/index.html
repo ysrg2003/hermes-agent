@@ -33,9 +33,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,s
 .logo b{color:var(--ac)}
 .links{display:flex;gap:6px;align-items:center}
 .links a{color:var(--mu);text-decoration:none;font-weight:600;font-size:.95rem;padding:10px 12px;min-height:44px;display:inline-flex;align-items:center;position:relative;border-radius:8px;transition:color .2s}
-.links a:hover,.links a.active{color:var(--tx)}
+.links a:hover,.links a.current{color:var(--tx)}
 .links a::after{content:"";position:absolute;left:12px;right:12px;bottom:6px;height:2px;background:var(--ac);transform:scaleX(0);transition:transform .25s}
-.links a:hover::after,.links a.active::after,.links a:focus-visible::after{transform:scaleX(1)}
+.links a:hover::after,.links a.current::after,.links a:focus-visible::after{transform:scaleX(1)}
+nav a[aria-current]{color:var(--tx)}
+nav a[aria-current]:after{transform:scaleX(1)}
 .nav-act{display:flex;align-items:center;gap:10px}
 .tg{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--tx);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none;transition:border-color .2s,transform .18s}
 .tg:hover{border-color:var(--ac);transform:translateY(-2px)}
@@ -364,7 +366,7 @@ footer{padding:38px 0;border-top:1px solid var(--line);background:var(--bg2);col
 <script>
 document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("#theme-toggle");if(!b)return;var h=document.documentElement,t=h.getAttribute("data-t")==="light"?"dark":"light";h.setAttribute("data-t",t);h.style.colorScheme=t;b.setAttribute("aria-pressed",String(t==="light"));try{localStorage.setItem("ct",t)}catch(x){}var m=document.querySelector("meta[name=theme-color]");if(m)m.content=t==="light"?"#f6f8fd":"#0b1020"});
 addEventListener("scroll",function(){document.querySelector(".nav").classList.toggle("sc",scrollY>8)},{passive:true});
-if(window.IntersectionObserver){var navIo=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){var id=en.target.id;document.querySelectorAll(".links a").forEach(function(a){var m=a.getAttribute("href")==="#"+id;a.classList.toggle("active",m);if(m)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")})}})},{rootMargin:"-40% 0px -55% 0px"});document.querySelectorAll("section[id]").forEach(function(s){navIo.observe(s)})}
+if(window.IntersectionObserver){var navIo=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){var id=en.target.id;document.querySelectorAll(".links a").forEach(function(a){var m=a.getAttribute("href")==="#"+id;a.classList.toggle("current",m);if(m)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})}})},{rootMargin:"-40% 0px -55% 0px"});document.querySelectorAll("section[id]").forEach(function(s){navIo.observe(s)})}
 document.getElementById("order").addEventListener("submit",function(e){e.preventDefault();var n=document.getElementById("cust-name").value.trim(),c=document.getElementById("cust-city").value.trim(),q=+document.getElementById("cust-qty").value||1,msg=document.getElementById("order-msg");msg.textContent="تم تسجيل بياناتك مبدئياً يا "+n+" ("+q+" × فنجان = "+(q*29)+" دولار) للشحن إلى "+c+". هذا نموذج معاينة تجريبي للصفحة.";msg.classList.add("show")});
 </script>
 </body>
