@@ -407,8 +407,22 @@ PLAN_TASK="$TASK
 ## Host order      (cloudflare ثم vercel ثم gh-pages)
 لو المهمة بسيطة من خطوة واحدة، اكتب سطر واحد بس: trivial: <السبب>. ما تنفذش المهمة في الرد ده.
 لو نوع المهمة مفيش له ملف في knowledge/ideal/ أو فيه حاجة مش متأكد منها: اتبع مهارة ask-ai (شوف knowledge/asked/ الأول، وبعدين اسأل google.com/ai) قبل ما تكتب الخطة.)"
+# plan_pass: run a pass, and if plan.md did not change (fenjan-v8 round 2: 0 tool calls, plan untouched)
+# send one nudge pass so a narrated reply does not burn a revision round.
+plan_pass() {
+  local before after
+  before="$(sha1sum "$WS/plan.md" 2>/dev/null | cut -c1-40)"
+  hermes_pass "$1"
+  after="$(sha1sum "$WS/plan.md" 2>/dev/null | cut -c1-40)"
+  if [ "$before" = "$after" ]; then
+    say "plan pass left plan.md unchanged - one nudge pass"
+    hermes_pass "$1
+
+(ردّك السابق ما غيّرش plan.md. استخدم الأدوات فعلياً دلوقتي: اكتب الملف في جذر مساحة العمل، وما تنهيش الرد قبل ما الملف يتحفظ.)"
+  fi
+}
 say "plan gate: asking for plan.md"
-hermes_pass "$PLAN_TASK"
+plan_pass "$PLAN_TASK"
 PLAN_RC=0; PLAN_ROUND=0
 while : ; do
   PLAN_OUT="$(python3 config/plan_check.py "$WS/plan.md" "$TASK" 2>&1)"
@@ -421,9 +435,9 @@ while : ; do
     PLAN_RC=3; break
   fi
   PLAN_ROUND=$((PLAN_ROUND+1))
-  hermes_pass "$TASK
+  plan_pass "$TASK
 
-(خطتك في plan.md اترفضت من فحص الخطة. أعد كتابة plan.md كامل بعد ما تضيف البنود الناقصة دي بالظبط (كل بند فيه المطلوب ومثال)، وما تنفذش المهمة لسه:
+(خطتك في plan.md اترفضت من فحص الخطة. أعد كتابة plan.md كامل بعد ما تضيف البنود الناقصة دي بالظبط (كل بند فيه المطلوب ومثال)، وما تنفذش المهمة لسه. الأمثلة تحت كافية، ما تحتاجش تقرا كود الفحص:
 $(printf '%s\n' "$PLAN_OUT" | head -80))"
 done
 
