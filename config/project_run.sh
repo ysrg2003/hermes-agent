@@ -391,7 +391,9 @@ hermes_pass() {
 # A task that does not build a page writes one line instead: "no page: <reason>".
 PLAN_TASK="$TASK
 
-(قبل أي كود أو صفحة: اكتب ملف plan.md في جذر مساحة العمل، خطة تفصيلية بالعربي، وبنفس العناوين والشكل ده بالظبط:
+(قبل أي تنفيذ: اكتب ملف plan.md في جذر مساحة العمل، خطة تفصيلية بالعربي، وأول سطر بعد العنوان نوع المهمة:
+## Task type: landing_page | research | writing | code | data | automation | deployment | generic
+وبعدين العناوين اللي نوع المهمة بيطلبها. لو مهمة بناء صفحة، الشكل ده بالظبط:
 # Plan
 ## Sections        (قائمة الأقسام، 3 عناصر على الأقل)
 ## Copy            (النصوص الفعلية اللي هتتحط في الصفحة)
@@ -403,12 +405,12 @@ PLAN_TASK="$TASK
 ## Font + CLS      (system font أو self-host، ممنوع Tailwind من CDN، ومساحة محجوزة للصور والنصوص)
 ## Mobile          (390px، بدون تمرير أفقي)
 ## Host order      (cloudflare ثم vercel ثم gh-pages)
-لو المهمة مش بناء صفحة، اكتب سطر واحد بس: no page: <السبب>. ما تبنيش أي صفحة في الرد ده.)"
+لو المهمة بسيطة من خطوة واحدة، اكتب سطر واحد بس: trivial: <السبب>. ما تنفذش المهمة في الرد ده.)"
 say "plan gate: asking for plan.md"
 hermes_pass "$PLAN_TASK"
 PLAN_RC=0; PLAN_ROUND=0
 while : ; do
-  PLAN_OUT="$(python3 config/plan_check.py "$WS/plan.md" 2>&1)"
+  PLAN_OUT="$(python3 config/plan_check.py "$WS/plan.md" "$TASK" 2>&1)"
   PF="$(printf '%s\n' "$PLAN_OUT" | grep -ac '^FAIL' || true)"
   say "plan gate round ${PLAN_ROUND}: ${PF:-0} failures"
   printf '%s\n' "$PLAN_OUT" | grep -a '^FAIL' | while IFS= read -r L; do say "plan-fail | $L"; done
@@ -420,8 +422,8 @@ while : ; do
   PLAN_ROUND=$((PLAN_ROUND+1))
   hermes_pass "$TASK
 
-(خطتك في plan.md اترفضت من فحص الخطة. أعد كتابة plan.md كامل بعد ما تصلح البنود دي بالظبط، وما تبنيش الصفحة لسه. البنود:
-$(printf '%s\n' "$PLAN_OUT" | grep -a '^FAIL' | head -30))"
+(خطتك في plan.md اترفضت من فحص الخطة. أعد كتابة plan.md كامل بعد ما تضيف البنود الناقصة دي بالظبط (كل بند فيه المطلوب ومثال)، وما تنفذش المهمة لسه:
+$(printf '%s\n' "$PLAN_OUT" | head -80))"
 done
 
 if [ "${PLAN_RC:-0}" -eq 0 ]; then
@@ -514,6 +516,8 @@ if [ -n "${GATE_URL:-}" ]; then
     N="$(printf '%s\n' "$BAD" | grep -ac . || true)"
     NFULL="$(printf '%s\n' "$FULL" | grep -ac . || true)"
     say "gate round ${GATE_ROUND}: ${N} page failures of ${NFULL} total on ${GATE_URL}"
+    FIXOUT="$(printf '%s\n' "$BAD" | python3 config/check_fixes.py 2>&1 || true)"
+    printf '%s\n' "$FIXOUT" | while IFS= read -r L; do [ -n "$L" ] && say "gate-fix | $L"; done
     if [ "${NFULL:-0}" -eq 0 ]; then
       say "gate: seo_check produced no checks (could not run) - gate skipped, page left as published"
       break
@@ -527,8 +531,8 @@ if [ -n "${GATE_URL:-}" ]; then
     GATE_ROUND=$((GATE_ROUND+1))
     hermes_pass "$TASK
 
-(مراجعة جودة إلزامية قبل التسليم. الصفحة منشورة على ${GATE_URL} وفيها ${N} بند فاشل في فحص الجودة. أصلح كل بند فاشل في ملفات المشروع، وكل رقم في الصفحة لازم يكون له سطر في FACTS.md بمصدره. البنود الفاشلة:
-$(printf '%s\n' "$BAD" | head -40))"
+(مراجعة جودة إلزامية قبل التسليم. الصفحة منشورة على ${GATE_URL} وفيها ${N} بند فاشل في فحص الجودة. أصلح كل بند في ملفات المشروع، وكل رقم في الصفحة لازم يكون له سطر في FACTS.md بمصدره. لكل بند: المطلوب والمثال:
+$(printf '%s\n' "$FIXOUT" | head -80))"
     say "gate repair pass ${GATE_ROUND} exit rc=$?"
     PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-${GATE_NAME}.log" | tail -4
