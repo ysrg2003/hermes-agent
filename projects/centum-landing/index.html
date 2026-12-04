@@ -224,6 +224,12 @@
         th, td { padding: 18px 24px; text-align: right; border-bottom: 1px solid var(--line); font-size: 15px; }
         th { background: rgba(255,255,255,0.02); color: #fff; font-weight: 700; }
         tr:last-child td { border-bottom: none; }
+
+        @media (max-width: 640px) {
+            table { min-width: 0; table-layout: fixed; }
+            th, td { padding: 12px 8px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; word-break: normal; }
+            th:first-child, td:first-child { width: 34%; }
+        }
         .check { color: var(--ac); font-weight: 800; }
         .cross { color: #f43f5e; font-weight: 800; }
 
@@ -375,32 +381,32 @@
                 
                 <div class="features-grid">
                     <div class="card">
-                        <div class="card-icon">⚡</div>
+                        <div class="card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
                         <h3>100 PageSpeed</h3>
                         <p>الأداء، الوصول، أفضل الممارسات، والسيو كلها في العلامة الكاملة 100 على الموبايل والديسكطوب في نسخة نظيفة.</p>
                     </div>
                     <div class="card">
-                        <div class="card-icon">🍃</div>
+                        <div class="card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 19c0-8 5-14 15-15 0 10-6 15-14 15"/><path d="M5 19 13 11"/></svg></div>
                         <h3>صفر تضخم تقني</h3>
                         <p>بدون خطوط ويب، بدون إطارات عمل، بدون مكتبات. كود CSS مضمن وتأجيل تحميل الصور والسكربتات بذكاء.</p>
                     </div>
                     <div class="card">
-                        <div class="card-icon">🔎</div>
+                        <div class="card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></div>
                         <h3>SEO آلي شامل</h3>
                         <p>بيانات JSON-LD للمقالات، مسارات التنقل، البحث، والأسئلة الشائعة. عناوين وميتا مخصصة آلياً لكل صفحة.</p>
                     </div>
                     <div class="card">
-                        <div class="card-icon">💳</div>
+                        <div class="card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></div>
                         <h3>جاهز لـ AdSense</h3>
                         <p>أماكن إعلانات موزعة بعناية. الإعلانات يتم تحميلها بعد أول تفاعل من الزائر لضمان عدم تأثر سكور الصفحة.</p>
                     </div>
                     <div class="card">
-                        <div class="card-icon">🌗</div>
+                        <div class="card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></div>
                         <h3>الوضع الليلي و5 تخطيطات</h3>
                         <p>شبكة، قائمة، مجلة، كلاسيك، وتخطيط كامل. الوضع الليلي يتغير تلقائياً حسب إعدادات جهاز الزائر.</p>
                     </div>
                     <div class="card">
-                        <div class="card-icon">🌐</div>
+                        <div class="card-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></svg></div>
                         <h3>عربي وإنجليزي</h3>
                         <p>يدعم الاتجاهين RTL و LTR بالكامل من نفس الكود. واجهة القالب تتبع لغة مدونتك في إعدادات بلوجر آلياً.</p>
                     </div>
