@@ -344,7 +344,7 @@ docker run --rm --user hermes -e HOME=/opt/data -v "/tmp/hermes-project-state/${
   echo "PROBE hermes version: $(hermes --version 2>&1 | head -1)"
   echo "PROBE prompt-size: $(timeout 60 hermes prompt-size 2>&1 | tr "\n" "~" | cut -c1-2000)"
   for c in "tools list" "skills list" "plugins list" "hooks list" "cron list" "mcp list" "memory status" "curator status" "checkpoints" "config check"; do echo "PROBE cmd [hermes $c]: $(timeout 25 hermes $c 2>&1 | head -12 | tr "\n" "~" | cut -c1-600)"; done
-' 2>&1 | sed 's/^/  parity | /' | tee -a "${LOG:-/dev/null}" | head -230 || true
+' 2>&1 | sed 's/^/  parity | /' | tee -a "${LOG:-/dev/null}" | head -600 || true
 
 START_SHA="$(git -C "$WS" rev-parse HEAD 2>/dev/null || true)"
 touch /tmp/project-run-start
