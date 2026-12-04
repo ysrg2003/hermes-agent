@@ -118,7 +118,8 @@ jobs:
           # still brief instead of booting a dark gateway. Only the 06:00 UTC
           # briefing cron qualifies; the 6-hourly backup cron still boots the
           # gateway. Skip if a live session already delivered today's briefing.
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "${{ github.event.schedule }}" = "0 6 * * *" ]; then
+          EVENT_CRON=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("schedule",""))' 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$EVENT_CRON" = "0 6 * * *" ]; then
             TODAY_CAIRO=$(TZ=Africa/Cairo date +%F)
             if ! grep -qx "$TODAY_CAIRO" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then BRIEFING_MODE=1; fi
           fi
