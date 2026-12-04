@@ -239,6 +239,15 @@ RC=$?
   fi
   break
 done
+# Diagnostics for the narrate-then-stop pattern: which model is first in the heavy chain,
+# and what the router logged (fallbacks/errors) while the agent ran.
+python3 - <<'PY' 2>/dev/null | sed 's/^/  router-diag | /'
+import re
+t=open('/tmp/dynamic_router.yaml').read()
+m=re.search(r'heavy-model"?:\s*\[([^\]]*)\]',t)
+print("heavy chain head:", (m.group(1)[:400] if m else "n/a"))
+PY
+grep -aiE 'fallback|exception|error|rate' /tmp/litellm.log 2>/dev/null | tail -15 | cut -c1-220 | sed 's/^/  litellm-diag | /' >> "${LOG:-/dev/stdout}" || true
 say "agent exit rc=$RC"
 tail -60 "/tmp/project-${SLUG}.log" 2>/dev/null | sed 's/^/  | /' >> "${LOG:-/dev/null}"
 
