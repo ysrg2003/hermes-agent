@@ -10,9 +10,10 @@ onboarding:
     busy_input_prompt: true
     tool_progress_prompt: true
 
+# كل الموديلات والمنصات والسلّم التصعيدي وخريطة المهام: docs/MODELS.md (المرجع الرسمي الوحيد)
 model:
   provider: free-router      # the local LiteLLM waterfall router (started by hermes.yml)
-  default: fast-model       # alias served by the router; "fast-model" also available
+  default: fast-model       # main chat/Q&A default (owner 55266362+55268409; validated run 47177503825); heavy reserved for programming/complex
 
 providers:
   free-router:
@@ -41,6 +42,15 @@ fallback_providers:
 #   route properties, so they are not aliases.
 # Unset blocks keep upstream defaults (provider auto); the main-agent route
 # is the built-in last-resort fallback for every task.
+
+# Parallel sub-agents (owner 55288708): big work fans out to parallel
+# children instead of one agent doing everything sequentially.
+delegation:
+  model: build-model              # ALL building/content children run the build chain (owner via parent 2026-12-03 22:15): Gemini BY NAME first (the heavy tier holds no Gemini under pure size rules - verifier catch), then heavy, then the ladder; fast stays the chat default
+  gateway_mode: background        # children run in background; the chat stays live
+  independent_completions: true   # each child reports as it finishes (live updates)
+  max_concurrent_children: 5      # free-tier rate limits; upstream default 10 is too hot
+  inherit_mcp_toolsets: true
 auxiliary:
   # --- cheap classification / tiny-write tasks -> light chain
   approval:            {provider: free-router, model: light-model}
@@ -159,20 +169,30 @@ gateway:
         status_offline: "🔴 غير متصل"
 
 mcp_servers:
+  # Core MCPs call the image-baked global bins directly (Dockerfile.base,
+  # --prefix /usr/local) - never npx: `npx -y <pkg>` ignores global installs
+  # and re-populates the _npx cache that poisoned every restore (55523968).
   filesystem:
-    command: npx
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"]
+    command: mcp-server-filesystem
+    args: ["/workspace"]
 
   # Hermes's own email inbox (agentmail.to): create inboxes, send/receive,
   # read OTP codes - no user email involved. API key from GH secret.
   agentmail:
-    command: npx
-    args: ["-y", "agentmail-mcp"]
+    command: agentmail-mcp
+    args: []
     env:
       AGENTMAIL_API_KEY: "${AGENTMAIL_API_KEY}"
 
   github:
-    command: npx
-    args: ["-y", "@modelcontextprotocol/server-github"]
+    command: mcp-server-github
+    args: []
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${MY_GITHUB_PAT}"
+
+# Browser: attach to the container-launched patchright chromium (hermes.yml
+# starts it with --remote-debugging-port=9222 and the persistent profile at
+# /opt/data/browser-profile, owner 53207876). Without this the gateway never
+# connects and the bot believes it has no browser (owner 55515644).
+browser:
+  cdp_url: "http://127.0.0.1:9222"
