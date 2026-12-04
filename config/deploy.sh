@@ -22,7 +22,7 @@ CF_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-1ab604f5f1d18d7e37e3d92d06a1f0ec}"
 REPO_SLUG="${DEPLOY_REPO_SLUG:-ysrg2003/hermes-agent}"
 PAGES_BASE="https://ysrg2003.github.io/hermes-agent"
 
-log() { echo "[deploy] $*"; }
+log() { echo "[deploy] $*" >&2; }  # stderr: callers capture stdout as the URL
 
 cf_pages_ok() {
   # A Pages:Edit token can list Pages projects. A workers-only token gets an
