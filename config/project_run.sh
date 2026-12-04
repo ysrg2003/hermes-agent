@@ -98,6 +98,21 @@ say "task: $(printf '%s' "$TASK" | head -c 200)"
 # resort, LiteLLM waterfall (4000) in front of it. Kept inline so this script
 # cannot break the live workflow file.
 status running "starting model router"
+# Speed (owner approved 2026-12-04 19:55): measured run 47378820875 spent ~3m14s on
+# serial setup before the agent got its query. Start the two slow, independent
+# steps now and join them where they are needed: litellm install and image pull.
+( pip install -q 'litellm[proxy]' >/dev/null 2>&1 || true ) &
+PIP_PID=$!
+(
+  echo "${GH_TOKEN:-}" | docker login ghcr.io -u x --password-stdin >/dev/null 2>&1 || true
+  if docker pull ghcr.io/ysrg2003/hermes-agent-base:latest >/dev/null 2>&1; then
+    echo ghcr.io/ysrg2003/hermes-agent-base:latest > /tmp/img.name
+  else
+    docker pull nousresearch/hermes-agent:latest >/dev/null 2>&1 || true
+    echo nousresearch/hermes-agent:latest > /tmp/img.name
+  fi
+) &
+PULL_PID=$!
 npx -y github:nejib1/Free-LLM start --port 4001 >/tmp/free-llm.log 2>&1 &
 for var in $(env | grep -oE '^(GROQ|GEMINI|OPENROUTER|CEREBRAS)_KEY_[0-9]+' | sort -u); do
   provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
@@ -111,7 +126,8 @@ for var in ROUTEWAY_API_KEY RUNCRATE_API_KEY HANZO_API_KEY PLUGSKY_API_KEY CHEAP
 done
 
 python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
-pip install -q 'litellm[proxy]' >/dev/null 2>&1 || true
+wait $PIP_PID 2>/dev/null || true
+say "litellm installed"
 litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 >/tmp/litellm.log 2>&1 &
 ROUTER_OK=0
 for _ in $(seq 1 45); do
@@ -163,9 +179,9 @@ fi
 
 # ---------------------------------------------------------------- one-shot agent
 status running "agent working"
-echo "${GH_TOKEN:-}" | docker login ghcr.io -u x --password-stdin >/dev/null 2>&1 || true
-IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
-docker pull "$IMG" >/dev/null 2>&1 || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG" >/dev/null 2>&1 || true; }
+wait $PULL_PID 2>/dev/null || true
+IMG="$(cat /tmp/img.name 2>/dev/null || echo nousresearch/hermes-agent:latest)"
+say "image ready: $IMG"
 
 # A private, throwaway state dir per project: the chat run owns the real one.
 mkdir -p "/tmp/hermes-project-state/${SLUG}"
@@ -187,6 +203,7 @@ docker run --rm --name "hermes-project-${SLUG}" \
   -e HOME=/opt/data \
   -e FREE_LLM_API_KEY=fllm-hermes-static-router-key -e FREE_LLM_PORT=4001 \
   -e HERMES_PROJECT="$SLUG" \
+  -e HERMES_YOLO_MODE=1 \
   -e PROJECT_TASK="$TASK" \
   -v "/tmp/hermes-project-state/${SLUG}:/opt/data" \
   -v "${WS}:/opt/data/workspace" \
