@@ -178,6 +178,7 @@ elif [ "$TIER" = "fast" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: fast-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 fi
 
+START_SHA="$(git -C "$WS" rev-parse HEAD 2>/dev/null || true)"
 touch /tmp/project-run-start
 docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
@@ -228,6 +229,38 @@ ANSWER_CHARS="$(grep -a -A100000 '^☤ Hermes' "/tmp/project-${SLUG}.log" 2>/dev
   | tr -d '[:space:]' | wc -c | tr -d ' ')"
 say "agent answer chars: ${ANSWER_CHARS:-0}"
 
+# ---------------------------------------------------------------- rule 5
+# A project run NEVER modifies .github/workflows. A broken workflow file takes
+# the live bot down (run 47337759459 changed hermes.yml in its workspace).
+# Check the working tree, anything the agent committed locally, and what it
+# may already have pushed to origin/main. Revert what can be reverted and fail
+# loudly; a push that already reached origin is reported, not hidden.
+WF_TOUCHED=""
+if [ -d "$WS/.git" ]; then
+  WF_TOUCHED="$(git -C "$WS" status --porcelain -- .github/workflows 2>/dev/null)"
+  if [ -n "${START_SHA:-}" ]; then
+    WF_COMMITTED="$(git -C "$WS" diff --name-only "$START_SHA" HEAD -- .github/workflows 2>/dev/null)"
+    git -C "$WS" fetch -q origin main 2>/dev/null || true
+    WF_PUSHED="$(git -C "$WS" diff --name-only "$START_SHA" origin/main -- .github/workflows 2>/dev/null)"
+    WF_TOUCHED="${WF_TOUCHED}${WF_COMMITTED}${WF_PUSHED}"
+  fi
+fi
+if [ -n "$WF_TOUCHED" ]; then
+  say "RULE 5 VIOLATION: the project run touched .github/workflows ($(printf '%s' "$WF_TOUCHED" | tr '\n' ' ' | head -c 200))"
+  if [ -n "${START_SHA:-}" ]; then
+    git -C "$WS" checkout -q "$START_SHA" -- .github/workflows 2>/dev/null || true
+  fi
+  git -C "$WS" status --porcelain -- .github/workflows 2>/dev/null | sed 's/^/  wf-after-revert | /'
+  say "workflow files reverted in the working tree. If origin/main shows a workflow change, a human must review it."
+  status blocked "RULE 5: project run modified .github/workflows (reverted locally; check origin/main)"
+  if [ -n "${GH_TOKEN:-}" ] && [ -f "projects/status/${SLUG}.json" ]; then
+    ( git config user.name "Hermes Agent"; git config user.email "hermes-bot@users.noreply.github.com"
+      git checkout -q -B "proj-status/${SLUG}" && git add -f "projects/status/${SLUG}.json" \
+      && git commit -q -m "status(${SLUG}): rule 5 violation" && git push -q -f origin "HEAD:proj-status/${SLUG}" ) 2>&1 | sed 's/^/  status-push | /'
+  fi
+  exit 6
+fi
+
 # ---------------------------------------------------------------- report back
 # Results are pushed to the project's own repo only. The chat run reads
 # projects/status/<slug>.json from the public repo and tells the user in his
@@ -253,6 +286,24 @@ if [ -n "${GH_TOKEN:-}" ] && [ -f "projects/status/${SLUG}.json" ]; then
     && git add -f "projects/status/${SLUG}.json" \
     && git -c user.name="Hermes Agent" -c user.email="hermes-bot@users.noreply.github.com" commit -q -m "status(${SLUG}): $(date -u +%FT%TZ)" \
     && git push -q -f origin "HEAD:proj-status/${SLUG}" ) 2>&1 | sed 's/^/  status-push | /' || say "status push failed rc=$?"
+fi
+
+# The status file must also exist where the chat reads it on main, or main
+# keeps showing the stale "running" the agent's own commit left behind. Only
+# this one file, never a force push, retry on a lost race (rule 2 is about
+# not clobbering the save loop; a rebased single-file push cannot).
+if [ -z "$PROJECT_REPO" ] && [ -n "${GH_TOKEN:-}" ] && [ -f "projects/status/${SLUG}.json" ]; then
+  cp "projects/status/${SLUG}.json" "/tmp/status-${SLUG}.json"
+  for attempt in 1 2 3; do
+    ( git fetch -q origin main \
+      && git checkout -q -B "proj-main-status" origin/main \
+      && mkdir -p projects/status && cp "/tmp/status-${SLUG}.json" "projects/status/${SLUG}.json" \
+      && git add -f "projects/status/${SLUG}.json" \
+      && { git diff --staged --quiet || git -c user.name="Hermes Agent" -c user.email="hermes-bot@users.noreply.github.com" commit -q -m "status(${SLUG}): final state from run ${GITHUB_RUN_ID:-local}"; } \
+      && git push -q origin HEAD:main ) 2>&1 | sed 's/^/  status-main | /'
+    if [ "${PIPESTATUS[0]}" = "0" ]; then say "final status landed on main (attempt $attempt)"; break; fi
+    say "status push to main failed (attempt $attempt)"; sleep 4
+  done
 fi
 
 if [ -n "$PROJECT_REPO" ] && [ -n "${GH_TOKEN:-}" ] && [ -d "$WS/.git" ]; then
