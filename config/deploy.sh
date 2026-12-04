@@ -3,12 +3,14 @@
 # Direction (owner via main, 2026-12-04): publishing is Hermes's own
 # capability. A page with no URL is not delivered.
 #
-# Order, and it is not negotiable:
-#   1. Cloudflare Pages - only if the token really carries Pages:Edit. The
-#      script asks Cloudflare at run time; it never assumes, and it never
-#      prints the token.
-#   2. GitHub Pages on the gh-pages branch - proven, no extra credential.
-#   3. Nothing else. A failure says so loudly; it does not invent a link.
+# Order (owner decision via main, 2026-12-04 20:45), free tiers only:
+#   1. Cloudflare Pages - DEFAULT. Only if the token really carries Pages:Edit.
+#      The script asks Cloudflare at run time; it never assumes, and it never
+#      prints the token. The Pages project is created through the API if missing.
+#   2. Vercel (hobby) - only if VERCEL_TOKEN is set.
+#   3. GitHub Pages on the gh-pages branch - proven, no extra credential.
+#   Force one target (when the user asks for it): DEPLOY_TARGET=cloudflare|vercel|github.
+#   A failure says so loudly; it does not invent a link.
 #
 # Usage:
 #   bash config/deploy.sh <dir> <project>     # publish, print URL
@@ -40,11 +42,24 @@ cf_pages_ok() {
 
 cf_pages_deploy() {
   local dir="$1" project="$2" out
+  curl -s -o /dev/null --max-time 20 -X POST \
+    -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json" \
+    --data "{\"name\":\"${project}\",\"production_branch\":\"main\"}" \
+    "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects" || true
   log "cloudflare: deploying ${project} via wrangler"
   out=$(npx --yes wrangler@3 pages deploy "$dir" --project-name "$project" \
         --branch main --commit-dirty=true 2>&1)
   echo "$out" | grep -vi 'token' | tail -20
   echo "$out" | grep -oE 'https://[a-z0-9.-]+\.pages\.dev' | tail -1
+}
+
+vercel_deploy() {
+  local dir="$1" project="$2" out
+  [ -n "${VERCEL_TOKEN:-}" ] || { log "vercel: no token in env"; return 1; }
+  log "vercel: deploying ${project}"
+  out=$(cd "$dir" && npx --yes vercel@latest deploy --prod --yes --name "$project" --token "$VERCEL_TOKEN" 2>&1)
+  echo "$out" | grep -vi 'token' | tail -10
+  echo "$out" | grep -oE 'https://[a-z0-9.-]+\.vercel\.app' | tail -1
 }
 
 gh_pages_deploy() {
@@ -86,7 +101,7 @@ preview() {
 
 case "${1:-}" in
   --check)
-    if cf_pages_ok; then echo "path: cloudflare-pages"; else echo "path: gh-pages"; fi
+    if cf_pages_ok; then echo "path: cloudflare-pages"; elif [ -n "${VERCEL_TOKEN:-}" ]; then echo "path: vercel"; else echo "path: gh-pages"; fi
     ;;
   --preview)
     [ -d "${2:-}" ] || { log "usage: deploy.sh --preview <dir>"; exit 2; }
@@ -96,10 +111,19 @@ case "${1:-}" in
     DIR="${1:-}"; PROJECT="${2:-}"
     [ -d "$DIR" ] || { log "no such directory: ${DIR:-<empty>}"; exit 2; }
     [ -n "$PROJECT" ] || { log "usage: deploy.sh <dir> <project>"; exit 2; }
-    if cf_pages_ok; then
-      url=$(cf_pages_deploy "$DIR" "$PROJECT")
-      [ -n "$url" ] && { log "served by cloudflare-pages"; echo "$url"; exit 0; }
-      log "cloudflare deploy produced no URL - falling back to gh-pages"
+    T="${DEPLOY_TARGET:-}"
+    if [ -z "$T" ] || [ "$T" = cloudflare ]; then
+      if cf_pages_ok; then
+        url=$(cf_pages_deploy "$DIR" "$PROJECT")
+        [ -n "$url" ] && { log "served by cloudflare-pages"; echo "$url"; exit 0; }
+        log "cloudflare deploy produced no URL"
+      fi
+      [ "$T" = cloudflare ] && { log "cloudflare was requested and failed"; exit 1; }
+    fi
+    if [ -z "$T" ] || [ "$T" = vercel ]; then
+      url=$(vercel_deploy "$DIR" "$PROJECT")
+      [ -n "$url" ] && { log "served by vercel"; echo "$url"; exit 0; }
+      [ "$T" = vercel ] && { log "vercel was requested and failed"; exit 1; }
     fi
     url=$(gh_pages_deploy "$DIR" "$PROJECT") || exit 1
     log "served by gh-pages"
