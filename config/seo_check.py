@@ -184,6 +184,18 @@ def main():
         nosrc = sorted(n for n, src in rows.items() if not re.search(r"https?://|/|\.\w{2,4}", src))
         ck("every number on the page has a row in FACTS.md", not missing, missing[:12])
         ck("every FACTS.md row names a source (URL or file)", not nosrc, nosrc[:12])
+    if "--file" not in args:
+        css = " ".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S | re.I))
+        for href in [l.get("href", "") for l in p.links if l.get("rel") == "stylesheet" and l.get("href")][:3]:
+            css += " " + get(urllib.parse.urljoin(url, href))[1]
+        js = " ".join(re.findall(r"<script(?![^>]*ld\+json)[^>]*>(.*?)</script>", html, re.S | re.I))
+        ck("motion: scroll reveal via IntersectionObserver", "IntersectionObserver" in js)
+        ck("motion: prefers-reduced-motion block", "prefers-reduced-motion" in css)
+        ck("motion: hover/press transitions", bool(re.search(r"transition\s*:", css)) and ":hover" in css)
+        ck("motion: sticky header", bool(re.search(r"position\s*:\s*(sticky|fixed)", css)))
+        ck("motion: smooth scroll", "scroll-behavior" in css and "smooth" in css)
+        ck("motion: active-link highlight", bool(re.search(r"aria-current|\.active|is-active|\.current", css + js)))
+        ck("motion: micro-interaction (:active or keyframes)", ":active" in css or "@keyframes" in css)
     for w, h, label in ((390, 800, "phone 390px"), (1280, 800, "desktop 1280px")):
         o = layout_probe(url, w, h) if "--file" not in args else None
         if o is None:
