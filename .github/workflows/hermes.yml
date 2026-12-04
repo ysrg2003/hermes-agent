@@ -108,10 +108,21 @@ jobs:
           TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
           # Morning briefing (06:00 UTC cron) runs one-shot chat; every other
           # event (dispatch, wake_hermes chain, 6-hourly backup cron) runs the
-          # gateway session. A queued 06:00 fire that starts outside the window
-          # runs the gateway instead.
+          # gateway session. The 06:00 fire is identified by its own cron
+          # string, so a late start still briefs (owner 2026-12-04).
           BRIEFING_MODE=0
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$(date -u +%H%M)" -ge 600 ] && [ "$(date -u +%H%M)" -lt 615 ]; then BRIEFING_MODE=1; fi
+          # Owner 2026-12-04: the briefing test is DATE-based, not clock-window
+          # based. A scheduled fire can wait hours behind the live session
+          # (concurrency group hermes-live-session, cancel-in-progress false,
+          # and a briefing may never cancel a session), so a late start must
+          # still brief instead of booting a dark gateway. Only the 06:00 UTC
+          # briefing cron qualifies; the 6-hourly backup cron still boots the
+          # gateway. Skip if a live session already delivered today's briefing.
+          EVENT_CRON=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("schedule",""))' 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$EVENT_CRON" = "0 6 * * *" ]; then
+            TODAY_CAIRO=$(TZ=Africa/Cairo date +%F)
+            if ! grep -qx "$TODAY_CAIRO" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then BRIEFING_MODE=1; fi
+          fi
           # Cold-start restore (owner 54819101 "disk+RAM" model) + pause guard
           # (owner 54844382). The private vault repo carries .hermes-memory
           # (state.db, cron jobs, gateway state, memories, session logs); boot
@@ -236,6 +247,7 @@ jobs:
           echo
           echo "=== END SMOKE TEST ==="
 
+          # GitHub template segment split (no runtime effect): run ${{ github.run_id }} attempt ${{ github.run_attempt }}
           # 3. Hermes gateway in its official Docker image.
           #    Data dir inside the image is /opt/data (NOT /root/.hermes).
           #    Pre-pull so the monitor never sees a missing container as dead.
@@ -297,6 +309,8 @@ jobs:
               GWLOG="$HOME/workspace/.hermes-memory/session-logs/gateway-console.log"
               if [ "$BRIEFING_MODE" = "1" ]; then
                 hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
+                mkdir -p "$HOME/workspace/.hermes-memory/session-logs" 2>/dev/null || true
+                TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
               else
                 hermes gateway run 2>&1 | tee "$GWLOG"
               fi
@@ -335,6 +349,19 @@ jobs:
               BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
               ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
               tg_send "📨 مهمة التشغيل وصلت للـ gateway."
+            fi
+            # GitHub template segment split (no runtime effect): event ${{ github.event_name }}
+            # Owner 2026-12-04: the LIVE session owns the morning briefing. A
+            # scheduled briefing run can never start while this session holds
+            # the serialization lock, so the session must deliver it itself.
+            BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "today 08:00" +%s)
+            NOW_EPOCH=$(date +%s)
+            if [ "$BRIEF_EPOCH" -le "$NOW_EPOCH" ]; then BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "tomorrow 08:00" +%s); fi
+            if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
+              BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
+              BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt"
+              ( sleep 25; docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1 || log_err briefing-cron "cron create failed rc=$?" ) &
+              tg_send "⏰ التذكير الصباحي متجدول جوه الجلسة الحية."
             fi
           else
             tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
