@@ -239,12 +239,15 @@ def _module_name_for(path, roots):
 def _discover_send_targets(log=None):
     """Find the functions that actually post to api.telegram.org sendMessage.
 
-    Measured inside the container 2026-12-04 (run 47326844383): the hermes
-    package is `hermes_agent` 0.0.0 with top-level `hermes_*` modules under
-    /opt/hermes - there is no `hermes.gateway.*` at all. A hardcoded candidate
-    list therefore patches nothing, and a guard that patches nothing is inert
-    exactly like message_filter.py was. So the target is discovered, not
-    assumed. Bounded: skips stdlib, tools and node trees, caps the file count.
+    Measured inside the container 2026-12-04 (runs 47326844383, 47328049472):
+    the hermes package is `hermes_agent` 0.0.0 with top-level `hermes_*`
+    modules under /opt/hermes, and the product image is
+    nousresearch/hermes-agent. A hardcoded candidate list patches nothing, and
+    a guard that patches nothing is inert exactly like message_filter.py was.
+
+    Scope is the runtime only - never the repo checkout or the cwd. A first
+    version walked sys.path and found the harness itself, which is a false
+    positive that would hide a real miss (proved locally 2026-12-04).
     """
     import glob
     import importlib
@@ -252,22 +255,34 @@ def _discover_send_targets(log=None):
     import os
     import sys
 
-    roots = [p for p in sys.path if p and os.path.isdir(p)]
-    for extra in ('/opt/hermes',):
-        if os.path.isdir(extra) and extra not in roots:
-            roots.append(extra)
-    roots.extend(sorted(glob.glob('/opt/hermes/.venv/lib/python*/site-packages')))
+    roots = []
+    if os.path.isdir('/opt/hermes'):
+        roots.append('/opt/hermes')
+    site_dirs = sorted(glob.glob('/opt/hermes/.venv/lib/python*/site-packages'))
+    for sp in site_dirs:
+        roots.append(sp)
 
-    skip = {'node_modules', '.git', '__pycache__', 'tests', 'test', 'docs', 'tools',
-            'site-packages-orig', '.venv-cache'}
+    cwd = os.path.realpath(os.getcwd())
+    skip = {'node_modules', '.git', '__pycache__', 'tests', 'test', 'docs', 'tools'}
     hits, seen_files, seen_mods = [], 0, set()
-    budget = 3000
+    budget = 4000
+
+    def wanted(dirpath, name):
+        low = name.lower()
+        if name in skip or name.startswith(('.', 'python-3.')):
+            return False
+        if 'hermes' in low:
+            return True
+        # one level down from /opt/hermes or from site-packages
+        parent = os.path.dirname(dirpath)
+        return parent in ('/opt/hermes',) + tuple(site_dirs) or '/hermes' in dirpath.lower()
+
     for root in roots:
-        if 'hermes' not in root and 'site-packages' not in root:
-            continue
         for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames
-                           if d not in skip and not d.startswith(('.', 'python-3.'))]
+            if os.path.realpath(dirpath).startswith(cwd):
+                continue
+            if dirpath != root:
+                dirnames[:] = [d for d in dirnames if wanted(dirpath, d)]
             for fn in filenames:
                 if not fn.endswith('.py'):
                     continue
@@ -275,6 +290,8 @@ def _discover_send_targets(log=None):
                 if seen_files > budget:
                     break
                 path = os.path.join(dirpath, fn)
+                if os.path.realpath(path).startswith(cwd):
+                    continue
                 try:
                     if os.path.getsize(path) > 2000000:
                         continue
@@ -282,7 +299,7 @@ def _discover_send_targets(log=None):
                         text = fh.read()
                 except Exception:
                     continue
-                if 'sendMessage' not in text:
+                if 'sendMessage' not in text and 'api.telegram.org' not in text:
                     continue
                 mod_name, base = _module_name_for(path, roots)
                 if not mod_name or mod_name in seen_mods:
@@ -303,7 +320,7 @@ def _discover_send_targets(log=None):
                         src = inspect.getsource(obj)
                     except Exception:
                         continue
-                    if 'sendMessage' in src:
+                    if 'sendMessage' in src or 'api.telegram.org' in src:
                         hits.append((mod_name, attr, len(src)))
             if seen_files > budget:
                 break
