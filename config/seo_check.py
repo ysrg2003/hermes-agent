@@ -196,6 +196,23 @@ def main():
         ck("motion: smooth scroll", "scroll-behavior" in css and "smooth" in css)
         ck("motion: active-link highlight", bool(re.search(r"aria-current|\.active|is-active|\.current", css + js)))
         ck("motion: micro-interaction (:active or keyframes)", ":active" in css or "@keyframes" in css)
+        both = css + " " + js
+        kit = {
+          "scroll progress bar": r"animation-timeline|\.prog\b|scroll-progress",
+          "marquee/ticker": r"marquee|@keyframes\s*(mq|ticker|marq)",
+          "staggered section reveal": r"(transition-delay|--i\b|nth-child\([^)]*\)[^{]*\{[^}]*delay|stagger)",
+          "animated counters": r"data-count|countup|count-up",
+          "hover tilt (3D)": r"rotateX|rotateY|perspective\(",
+          "hover lift": r":hover[^}]*translateY\(\s*-",
+          "button ripple": r"ripple|@keyframes\s*rp\b|--x\b",
+          "animated gradient/SVG hero": r"@keyframes\s*\w*(drift|gradient|aurora|shift|flt|float)",
+          "nav shrink on scroll": r"\.nav\.(sc|scrolled|stuck|shrink)|nav\.sc\b|classList\.toggle\([\"'](sc|scrolled|stuck)",
+          "active-section highlight": r"classList\.(add|toggle)\([\"'](on|active|is-active|current)[\"']",
+          "parallax-lite (transform)": r"parallax|animation-timeline\s*:\s*scroll|translate3d|data-speed",
+          "page transitions": r"view-transition|startViewTransition",
+        }
+        got = [n for n, rx in kit.items() if re.search(rx, both, re.I)]
+        ck("motion kit: at least 8 distinct effects (knowledge/motion_kit.css + .js has 12)", len(got) >= 8, f"{len(got)} found: " + ", ".join(got) + " | missing: " + ", ".join(n for n in kit if n not in got))
     for w, h, label in ((390, 800, "phone 390px"), (1280, 800, "desktop 1280px")):
         o = layout_probe(url, w, h) if "--file" not in args else None
         if o is None:
