@@ -120,7 +120,9 @@ def _strip_latin_in_arabic(text):
         if len(word) > 4 and word.islower() and word.isalpha():
             return ''
         return word
-    return re.sub(r'[A-Za-z][A-Za-z0-9._-]*', repl, text)
+    # a path or filename is one token (config/system_prompt.md), never a
+    # foreign word: keep any token carrying '/', '.' or '-'
+    return re.sub(r'[A-Za-z][A-Za-z0-9._/-]*', repl, text)
 
 
 def clean(text):
