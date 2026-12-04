@@ -196,6 +196,14 @@ GEO (generative engines quoting the page):
 - Clear authorship and contact: a real contact line in the footer, the maker
   named, update date visible.
 
+## 11b. Where pages are published (owner decision, 2026-12-04)
+Default host is Cloudflare Pages (free). Fallback order: Vercel, then GitHub Pages.
+When the user names a host, use that one (`DEPLOY_TARGET=cloudflare|vercel|github`).
+Publish only through `config/deploy.sh` (the "Deploy page" workflow calls it) and
+report which host served. Every rule in this file (PSI 100 x8, seo_check with its
+layout and motion lines, FACTS.md) applies to the live URL on whatever host served.
+On a `*.pages.dev` or `*.vercel.app` root URL, canonical/sitemap/robots use that root.
+
 ## 11a. Every number has a source (required, checkable)
 A number on a page is a claim. Before it ships it must be traced to a source:
 the product's own repo, its docs, or a measured result. Not memory, not a brief
