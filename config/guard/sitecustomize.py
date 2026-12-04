@@ -34,6 +34,14 @@ def _log_path():
 
 
 def _note(line):
+    # GUARD_STDOUT=1 makes the note visible in a job log too, so the proof does
+    # not depend on waiting for the session to end and the vault flush.
+    if os.environ.get("GUARD_STDOUT") == "1":
+        try:
+            sys.stdout.write(line.rstrip() + "\n")
+            sys.stdout.flush()
+        except Exception:
+            pass
     path = _log_path()
     if not path:
         return
