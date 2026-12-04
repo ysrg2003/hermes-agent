@@ -219,7 +219,13 @@ fi
 # A workspace change is not the only honest evidence: a reporting task answers
 # without writing anything, and calling that "noop" is a false negative (runs
 # 47326844383, 47328049472). Measure the agent's own answer as well.
-ANSWER_CHARS="$(awk '/^â¤ Hermes/{flag=1; next} flag' "/tmp/project-${SLUG}.log" 2>/dev/null | tr -d '[:space:]' | wc -c | tr -d ' ')"
+# mawk (Ubuntu default) has no \x escapes, so the first version of this
+# matched nothing and a real answer still scored 0 (run 47334097770).
+# Use grep with the literal marker, stopping at the resume boilerplate.
+ANSWER_CHARS="$(grep -a -A100000 '^☤ Hermes' "/tmp/project-${SLUG}.log" 2>/dev/null \
+  | sed -n '1,/Resume this session/p' \
+  | grep -av -e '^☤ Hermes' -e 'Resume this session' -e '^─' \
+  | tr -d '[:space:]' | wc -c | tr -d ' ')"
 say "agent answer chars: ${ANSWER_CHARS:-0}"
 
 # ---------------------------------------------------------------- report back
@@ -228,7 +234,7 @@ say "agent answer chars: ${ANSWER_CHARS:-0}"
 # language; a project run itself never speaks to him (rule 1).
 if [ "$RC" != "0" ]; then
   status blocked "agent exit code $RC"
-elif [ -z "$CHANGED" ] && [ "${ANSWER_CHARS:-0}" -lt 120 ]; then
+elif [ -z "$CHANGED" ] && [ "${ANSWER_CHARS:-0}" -lt 40 ]; then
   status noop "agent exited 0 but changed nothing in the workspace and answered nothing"
 else
   status done "agent finished: workspace=$([ -n "$CHANGED" ] && echo changed || echo unchanged), answer_chars=${ANSWER_CHARS:-0}"
