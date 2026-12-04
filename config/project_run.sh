@@ -322,6 +322,13 @@ elif [ "$TIER" = "fast" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: fast-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 fi
 
+# The container user (hermes) can have a different uid from this runner, depending on which
+# image build the runner pulled (run 47424318638: "Cannot initialize /opt/data/sessions:
+# Permission denied", rc=1, while the same code worked on another runner). Open the mounted
+# dirs to every uid; a+rwX never changes the executable bit git tracks.
+chmod -R a+rwX "/tmp/hermes-project-state/${SLUG}" 2>/dev/null || true
+[ -d "$WS" ] && chmod -R a+rwX "$WS" 2>/dev/null || true
+
 # Parity probe (desktop Hermes defaults vs our effective config), measured in the real image.
 cp config/parity_probe.py "/tmp/hermes-project-state/${SLUG}/parity_probe.py" 2>/dev/null || true
 docker run --rm --user hermes -e HOME=/opt/data -v "/tmp/hermes-project-state/${SLUG}:/opt/data" --entrypoint /bin/bash "$IMG" -lc '
