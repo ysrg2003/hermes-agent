@@ -292,8 +292,7 @@ trap 'brain_final; exit 143' INT TERM
 CFG0="$STATE/config.yaml"
 if [ -f "$CFG0" ]; then
   grep -q '^memory:' "$CFG0" || printf '\nmemory:\n  nudge_interval: 1\n' >> "$CFG0"
-  grep -q '^skills:' "$CFG0" || printf '\nskills:\n  creation_nudge_interval: 6\n' >> "$CFG0"
-  say "config: memory.nudge_interval=1 skills.creation_nudge_interval=6"
+  say "config: memory.nudge_interval=1 (skills: prompt-driven + background review, no nudge key in v0.23.6)"
 fi
 
 # Desktop-parity fix: force tool-use enforcement (router aliases never match the
