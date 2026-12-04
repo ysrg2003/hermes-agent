@@ -313,6 +313,15 @@ elif [ "$TIER" = "fast" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: fast-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 fi
 
+# Parity probe (desktop Hermes defaults vs our effective config), measured in the real image.
+cp config/parity_probe.py "/tmp/hermes-project-state/${SLUG}/parity_probe.py" 2>/dev/null || true
+docker run --rm --user hermes -e HOME=/opt/data -v "/tmp/hermes-project-state/${SLUG}:/opt/data" --entrypoint /bin/bash "$IMG" -lc '
+  PY=/opt/hermes/.venv/bin/python3; [ -x $PY ] || PY=python3
+  $PY /opt/data/parity_probe.py /opt/data/config.yaml --md /opt/data/parity_keys.md 2>&1 | head -150
+  echo "PROBE hermes version: $(hermes --version 2>&1 | head -1)"
+  for c in "tools list" "skills list" "plugins list" "hooks list" "cron list" "mcp list" "memory status" "curator status" "checkpoints" "config check"; do echo "PROBE cmd [hermes $c]: $(timeout 25 hermes $c 2>&1 | head -12 | tr "\n" "~" | cut -c1-600)"; done
+' 2>&1 | sed 's/^/  parity | /' | tee -a "${LOG:-/dev/null}" | head -230 || true
+
 START_SHA="$(git -C "$WS" rev-parse HEAD 2>/dev/null || true)"
 touch /tmp/project-run-start
 # Narrate-then-stop guard (runs 47396422312 and 47400591900, 2026-12-04): the one-shot
