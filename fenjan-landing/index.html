@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>فنجان | ماكينة القهوة التركي المحمولة بـ 29$</title>
+    <meta name="description" content="فنجان هي أول ماكينة قهوة تركي محمولة تعمل بمنفذ USB-C. حضّر قهوتك بوش مظبوط في 3 دقائق بسعر 29 دولار فقط.">
+    <link rel="canonical" href="https://ysrg2003.github.io/hermes-agent/fenjan-landing/">
+    
+    <!-- Open Graph -->
+    <meta property="og:title" content="فنجان | قهوتك التركي في كل مكان">
+    <meta property="og:description" content="ماكينة قهوة تركي محمولة بـ 29 دولار فقط. تحضير سريع في 3 دقائق عبر USB.">
+    <meta property="og:image" content="https://ysrg2003.github.io/hermes-agent/fenjan-landing/og-image.png">
+    <meta property="og:url" content="https://ysrg2003.github.io/hermes-agent/fenjan-landing/">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary_large_image">
+    
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230b0d12'/><path d='M30 40h40v20a15 15 0 0 1-15 15h-10a15 15 0 0 1-15-15z' fill='none' stroke='%238fa8ff' stroke-width='6'/><path d='M70 45h8a8 8 0 0 1 0 16h-8' fill='none' stroke='%23b79cff' stroke-width='6'/></svg>">
+
+    <script>
+        try{var t=localStorage.getItem("theme");if(!t)t=matchMedia("(prefers-color-scheme:light)").matches?"light":"dark";document.documentElement.setAttribute("data-theme",t)}catch(e){}
+    </script>
+
+    <style>
+        :root[data-theme="dark"] {
+            --bg: #0b0d12; --bg2: #11141c; --card: #141824; --line: #262c40;
+            --tx: #eceef4; --mu: #a9afc0; --ac: #8fa8ff; --ac2: #b79cff; --on: #0b0d12;
+            color-scheme: dark;
+        }
+        :root[data-theme="light"] {
+            --bg: #f8fafc; --bg2: #f1f5f9; --card: #ffffff; --line: #e2e8f0;
+            --tx: #0f172a; --mu: #64748b; --ac: #3b82f6; --ac2: #8b5cf6; --on: #ffffff;
+            color-scheme: light;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+        body {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans Arabic", sans-serif;
+            background: var(--bg);
+            color: var(--tx);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+        section { padding: 72px 0 40px; }
+        .bg2 { background: var(--bg2); }
+
+        h1, h2, h3 { line-height: 1.2; font-weight: 800; }
+        h1 { font-size: clamp(2.2rem, 6vw, 3.7rem); margin-bottom: 1.5rem; }
+        h2 { font-size: clamp(26px, 3.4vw, 38px); margin-bottom: 0.5rem; text-align: center; }
+        .sub { color: var(--mu); text-align: center; margin-bottom: 3rem; font-size: 1.1rem; }
+        .accent { color: var(--ac); }
+
+        /* Header */
+        header {
+            position: sticky; top: 0; z-index: 100;
+            background: rgba(var(--bg), 0.8); backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--line);
+        }
+        nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+        .logo { font-weight: 900; font-size: 1.5rem; display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--tx); }
+        .nav-links { display: flex; gap: 24px; align-items: center; }
+        .nav-links a { text-decoration: none; color: var(--mu); font-weight: 600; font-size: 0.95rem; transition: 0.2s; }
+        .nav-links a:hover { color: var(--ac); }
+        
+        .btn-theme {
+            background: none; border: 1px solid var(--line); color: var(--tx);
+            width: 44px; height: 44px; border-radius: 10px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; transition: 0.2s;
+        }
+        .btn-theme:hover { border-color: var(--ac); transform: translateY(-2px); }
+
+        /* Hero */
+        .hero { text-align: center; padding: 100px 0 60px; }
+        .hero-btns { display: flex; gap: 16px; justify-content: center; margin-top: 2rem; flex-wrap: wrap; }
+        
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-height: 48px; padding: 0 28px; border-radius: 999px;
+            font-weight: 700; text-decoration: none; transition: 0.3s;
+            border: 2px solid transparent; cursor: pointer;
+        }
+        .btn-p { background: var(--ac); color: var(--on); }
+        .btn-p:hover { transform: translateY(-4px); box-shadow: 0 10px 20px -10px var(--ac); }
+        .btn-s { border-color: var(--line); color: var(--tx); }
+        .btn-s:hover { border-color: var(--ac); transform: translateY(-4px); }
+
+        /* Features */
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+        .card {
+            background: var(--card); border: 1px solid var(--line);
+            padding: 24px; border-radius: 16px; transition: 0.3s;
+        }
+        .card:hover { transform: translateY(-4px); border-color: var(--ac); }
+        .card h3 { margin-bottom: 12px; font-size: 1.25rem; }
+        .card p { color: var(--mu); font-size: 0.95rem; }
+
+        /* Pricing */
+        .price-box {
+            max-width: 500px; margin: 0 auto; background: var(--card);
+            border: 2px solid var(--ac); padding: 40px; border-radius: 24px;
+            text-align: center;
+        }
+        .price-val { font-size: 4rem; font-weight: 900; margin: 1rem 0; }
+        .price-val span { font-size: 1.5rem; color: var(--mu); }
+        .check-list { text-align: right; margin: 2rem 0; list-style: none; }
+        .check-list li { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+        .check-list li::before { content: "✓"; color: #22c55e; font-weight: 900; }
+
+        /* FAQ */
+        .faq-list { max-width: 700px; margin: 0 auto; }
+        details {
+            background: var(--card); border: 1px solid var(--line);
+            border-radius: 12px; margin-bottom: 12px; overflow: hidden;
+        }
+        summary {
+            padding: 16px 20px; font-weight: 700; cursor: pointer;
+            list-style: none; display: flex; justify-content: space-between; align-items: center;
+        }
+        summary::-webkit-details-marker { display: none; }
+        summary::after { content: "+"; font-size: 1.2rem; color: var(--ac); }
+        details[open] summary::after { content: "−"; }
+        .faq-content { padding: 0 20px 20px; color: var(--mu); font-size: 0.95rem; }
+
+        /* Footer */
+        footer { padding: 60px 0 40px; border-top: 1px solid var(--line); color: var(--mu); font-size: 0.9rem; }
+        .footer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 40px; margin-bottom: 40px; }
+        .footer-logo { color: var(--tx); font-weight: 800; margin-bottom: 1rem; display: block; }
+        .footer-links { list-style: none; }
+        .footer-links li { margin-bottom: 8px; }
+        .footer-links a { color: var(--mu); text-decoration: none; transition: 0.2s; }
+        .footer-links a:hover { color: var(--ac); }
+
+        /* Animation */
+        .reveal { opacity: 0; transform: translateY(30px); transition: all 0.7s cubic-bezier(.2,.7,.2,1); }
+        .reveal.in { opacity: 1; transform: translateY(0); }
+
+        @media (max-width: 560px) {
+            .nav-links { display: none; }
+            .hero { padding: 60px 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .reveal { opacity: 1; transform: none; transition: none; }
+            * { transition: none !important; }
+        }
+    </style>
+</head>
+<body>
+
+<a href="#main" style="position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden;">تخطي للمحتوى الرئيسي</a>
+
+<header>
+    <div class="container">
+        <nav>
+            <a href="#main" class="logo">
+                <svg width="32" height="32" viewBox="0 0 100 100" fill="none"><rect width="100" height="100" rx="20" fill="var(--card)"/><path d="M30 40h40v20a15 15 0 0 1-15 15h-10a15 15 0 0 1-15-15z" stroke="var(--ac)" stroke-width="6"/><path d="M70 45h8a8 8 0 0 1 0 16h-8" stroke="var(--ac2)" stroke-width="6"/></svg>
+                فنجان
+            </a>
+            <div class="nav-links">
+                <a href="#features">المميزات</a>
+                <a href="#compare">لماذا فنجان؟</a>
+                <a href="#pricing">السعر</a>
+                <a href="#faq">الأسئلة</a>
+                <button class="btn-theme" id="theme-toggle" aria-label="تبديل الوضع">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z"/></svg>
+                </button>
+                <a href="#pricing" class="btn btn-p" style="min-height: 40px; padding: 0 16px; font-size: 0.85rem;">اطلب الآن</a>
+            </div>
+        </nav>
+    </div>
+</header>
+
+<main id="main">
+    <section class="hero">
+        <div class="container">
+            <h1 class="reveal">قهوتك التركي <span class="accent">في كل مكان</span> مع فنجان</h1>
+            <p class="sub reveal" style="max-width: 700px; margin-inline: auto;">فنجان هي أول ماكينة قهوة تركي محمولة تعمل بمنفذ USB-C. صُممت لترافقك في المكتب، السيارة، أو السفر بوزن 320 جرام فقط.</p>
+            <div class="hero-btns reveal">
+                <a href="#pricing" class="btn btn-p">اطلب الآن بـ 29$</a>
+                <a href="#features" class="btn btn-s">اكتشف المميزات</a>
+            </div>
+        </div>
+    </section>
+
+    <section id="features" class="bg2">
+        <div class="container">
+            <h2 class="reveal">لماذا تختار فنجان؟</h2>
+            <p class="sub reveal">هندسة ذكية لتحضير القهوة المثالية في أي وقت.</p>
+            <div class="grid">
+                <div class="card reveal">
+                    <h3>تحضير سريع</h3>
+                    <p>3 دقائق فقط لتحصل على فنجان قهوة تركي بوش مظبوط وحرارة مثالية.</p>
+                </div>
+                <div class="card reveal">
+                    <h3>تعمل بـ USB-C</h3>
+                    <p>لا تحتاج لمقبس حائط؛ وصّلها بشاحن الموبايل، اللابتوب، أو حتى الباور بانك (5 فولت).</p>
+                </div>
+                <div class="card reveal">
+                    <h3>خفيفة ومحمولة</h3>
+                    <p>بوزن 320 جرام وسعة 90 مل، هي الرفيق المثالي للرحلات والمكاتب.</p>
+                </div>
+                <div class="card reveal">
+                    <h3>جودة غذائية</h3>
+                    <p>وعاء داخلي من الاستانلس ستيل 304 المقاوم للصدأ والآمن تماماً على الصحة.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="compare">
+        <div class="container">
+            <h2 class="reveal">هل هي عملية حقاً؟</h2>
+            <p class="sub reveal">الإجابة هي نعم. صممنا فنجان لتحل مشكلة عشاق القهوة التركي أثناء التنقل.</p>
+            <div class="grid" style="align-items: center;">
+                <div class="reveal">
+                    <p style="margin-bottom: 1.5rem;">فنجان ليست مجرد غلاية، بل هي نظام متكامل يتحكم في درجة الحرارة لضمان عدم احتراق القهوة والحصول على "الوش" التقليدي الذي تحبه.</p>
+                    <ul class="check-list">
+                        <li>نظام حماية من التشغيل الجاف.</li>
+                        <li>إغلاق تلقائي عند اكتمال التحضير.</li>
+                        <li>سهلة التنظيف بمسحة واحدة.</li>
+                    </ul>
+                </div>
+                <div class="reveal" style="background: var(--bg2); padding: 40px; border-radius: 24px; border: 1px solid var(--line);">
+                    <div style="font-size: 1.2rem; font-weight: 700; margin-bottom: 1rem;">المواصفات التقنية:</div>
+                    <p>الجهد: 5 فولت (USB-C)</p>
+                    <p>القدرة: 10-15 واط</p>
+                    <p>السعة: 90 مل</p>
+                    <p>المادة: ستانلس ستيل 304 + ABS</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="pricing" class="bg2">
+        <div class="container">
+            <h2 class="reveal">احصل على فنجان اليوم</h2>
+            <p class="sub reveal">عرض خاص لفترة محدودة شامل الشحن المجاني.</p>
+            <div class="price-box reveal">
+                <div style="font-weight: 700; color: var(--ac);">الإصدار القياسي</div>
+                <div class="price-val">29<span>$</span></div>
+                <ul class="check-list" style="display: inline-block; text-align: right;">
+                    <li>ماكينة فنجان المحمولة</li>
+                    <li>كابل USB-C عالي الجودة</li>
+                    <li>ضمان لمدة 12 شهراً</li>
+                    <li>شحن سريع خلال 48 ساعة</li>
+                </ul>
+                <a href="https://wa.me/201000000000?text=Order%20Fenjan" class="btn btn-p" style="width: 100%;">اطلب الآن — دفع عند الاستلام</a>
+            </div>
+        </div>
+    </section>
+
+    <section id="faq">
+        <div class="container">
+            <h2 class="reveal">الأسئلة الشائعة</h2>
+            <p class="sub reveal">كل ما تريد معرفته عن فنجان.</p>
+            <div class="faq-list">
+                <details class="reveal">
+                    <summary>هل تعمل على أي باور بانك؟</summary>
+                    <div class="faq-content">نعم، تعمل فنجان على أي منفذ USB-C يخرج جهد 5 فولت، وهو المعيار العالمي لشواحن الموبايل والباور بانك.</div>
+                </details>
+                <details class="reveal">
+                    <summary>كم يستغرق تحضير القهوة؟</summary>
+                    <div class="faq-content">يستغرق التحضير حوالي 3 دقائق للوصول لدرجة الحرارة المثالية والحصول على رغوة (وش) غنية.</div>
+                </details>
+                <details class="reveal">
+                    <summary>هل تخرج القهوة بـ "وش"؟</summary>
+                    <div class="faq-content">بالتأكيد، تم ضبط حساسات الحرارة لتعاكي عملية التحضير التقليدية لضمان خروج القهوة بوش مظبوط.</div>
+                </details>
+                <details class="reveal">
+                    <summary>ما هي طريقة التنظيف؟</summary>
+                    <div class="faq-content">الوعاء الداخلي من الاستانلس ستيل يمنع التصاق القهوة، يمكن شطفه بالماء أو مسحه بقطعة قماش مبللة بسهولة.</div>
+                </details>
+                <details class="reveal">
+                    <summary>ماذا يشمل الضمان؟</summary>
+                    <div class="faq-content">يشمل الضمان عيوب الصناعة لمدة 12 شهراً، ونقوم باستبدال المنتج فوراً في حال وجود أي مشكلة تقنية.</div>
+                </details>
+            </div>
+        </div>
+    </section>
+</main>
+
+<footer>
+    <div class="container">
+        <div class="footer-grid">
+            <div>
+                <span class="footer-logo">فنجان</span>
+                <p>قهوتك التركي، في جيبك.</p>
+            </div>
+            <div>
+                <strong style="display: block; margin-bottom: 1rem; color: var(--tx);">روابط سريعة</strong>
+                <ul class="footer-links">
+                    <li><a href="#features">المميزات</a></li>
+                    <li><a href="#pricing">الطلب</a></li>
+                    <li><a href="/llms.txt">للذكاء الاصطناعي</a></li>
+                </ul>
+            </div>
+            <div>
+                <strong style="display: block; margin-bottom: 1rem; color: var(--tx);">اتصل بنا</strong>
+                <p>صُنع بكل حب لعشاق القهوة.</p>
+                <p>support@fenjan.coffee</p>
+            </div>
+        </div>
+        <div style="text-align: center; border-top: 1px solid var(--line); padding-top: 24px;">
+            &copy; 2026 فنجان. جميع الحقوق محفوظة.
+        </div>
+    </div>
+</footer>
+
+<script>
+    // Theme Toggle
+    const btn = document.getElementById("theme-toggle");
+    btn.addEventListener("click", () => {
+        const current = document.documentElement.getAttribute("data-theme");
+        const next = current === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        localStorage.setItem("theme", next);
+    });
+
+    // Scroll Reveal
+    const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                entry.target.classList.add("in");
+                observer.unobserve(entry.target);
+            }
+        });
+    }, { threshold: 0.12 });
+
+    document.querySelectorAll(".reveal").forEach((el, i) => {
+        el.style.transitionDelay = `${(i % 6) * 0.11}s`;
+        observer.observe(el);
+    });
+
+    // Initial check for JS support
+    document.documentElement.classList.add("js");
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "فنجان",
+      "url": "https://ysrg2003.github.io/hermes-agent/fenjan-landing/"
+    },
+    {
+      "@type": "Organization",
+      "name": "فنجان",
+      "url": "https://ysrg2003.github.io/hermes-agent/fenjan-landing/",
+      "logo": "https://ysrg2003.github.io/hermes-agent/fenjan-landing/logo.png"
+    },
+    {
+      "@type": "Product",
+      "name": "ماكينة قهوة فنجان المحمولة",
+      "description": "ماكينة قهوة تركي محمولة تعمل بـ USB-C",
+      "image": "https://ysrg2003.github.io/hermes-agent/fenjan-landing/og-image.png",
+      "offers": {
+        "@type": "Offer",
+        "price": "29",
+        "priceCurrency": "USD",
+        "availability": "https://schema.org/InStock"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "هل تعمل على أي باور بانك؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "نعم، تعمل فنجان على أي منفذ USB-C يخرج جهد 5 فولت، وهو المعيار العالمي لشواحن الموبايل والباور بانك."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "كم يستغرق تحضير القهوة؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "يستغرق التحضير حوالي 3 دقائق للوصول لدرجة الحرارة المثالية والحصول على رغوة (وش) غنية."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "هل تخرج القهوة بـ \"وش\"؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "بالتأكيد، تم ضبط حساسات الحرارة لتعاكي عملية التحضير التقليدية لضمان خروج القهوة بوش مظبوط."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "ما هي طريقة التنظيف؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "الوعاء الداخلي من الاستانلس ستيل يمنع التصاق القهوة، يمكن شطفه بالماء أو مسحه بقطعة قماش مبللة بسهولة."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "ماذا يشمل الضمان؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "يشمل الضمان عيوب الصناعة لمدة 12 شهراً، ونقوم باستبدال المنتج فوراً في حال وجود أي مشكلة تقنية."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</body>
+</html>

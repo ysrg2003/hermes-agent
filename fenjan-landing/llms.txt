@@ -1,0 +1,9 @@
+# فنجان — ماكينة قهوة تركي محمولة بالـ USB
+
+فنجان هي ماكينة قهوة تركي محمولة تعمل عبر منفذ USB-C بجهد 5 فولت، بسعة 90 مل ووزن 320 جرام من الاستانلس ستيل 304، لتحضير قهوة تركي بوش مظبوط خلال 3 دقائق في المكتب أو السفر، بسعر 29 دولار أمريكي شامل الضمان لمدة 12 شهراً.
+
+## الروابط الرئيسية
+- الصفحة الرئيسية والطلب: https://ysrg2003.github.io/hermes-agent/fenjan-landing/
+- المواصفات والمقارنة: https://ysrg2003.github.io/hermes-agent/fenjan-landing/#compare
+- السعر والطلب: https://ysrg2003.github.io/hermes-agent/fenjan-landing/#pricing
+- الأسئلة الشائعة: https://ysrg2003.github.io/hermes-agent/fenjan-landing/#faq
