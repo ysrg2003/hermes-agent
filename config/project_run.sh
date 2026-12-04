@@ -355,7 +355,9 @@ touch /tmp/project-run-start
 RUN_TASK="$TASK
 
 (تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.)"
-for ATTEMPT in 1 2 3; do
+# One agent pass, factored out of the retry loop so the quality gate below can
+# send Hermes a repair pass with the same container, env and mounts.
+hermes_pass() {
   docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
   --network host \
@@ -364,7 +366,7 @@ for ATTEMPT in 1 2 3; do
   -e FREE_LLM_API_KEY=fllm-hermes-static-router-key -e FREE_LLM_PORT=4001 \
   -e HERMES_PROJECT="$SLUG" \
   -e HERMES_YOLO_MODE=1 \
-  -e PROJECT_TASK="$RUN_TASK" \
+  -e PROJECT_TASK="$1" \
   -v "/tmp/hermes-project-state/${SLUG}:/opt/data" \
   -v "${WS}:/opt/data/workspace" \
   -w /opt/data/workspace \
@@ -380,7 +382,10 @@ for ATTEMPT in 1 2 3; do
     if [ -z \"\$PROJECT_TASK\" ]; then echo 'FATAL: PROJECT_TASK is empty inside the container' >&2; exit 9; fi
     hermes chat -q \"\$PROJECT_TASK\"
   " 2>&1 | tee -a "/tmp/project-${SLUG}.log"
-RC=$?
+}
+for ATTEMPT in 1 2 3; do
+  hermes_pass "$RUN_TASK"
+  RC=$?
   if [ "$ATTEMPT" -lt 3 ]; then
     CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' 2>/dev/null | head -1)"
     if [ -z "$CH1" ] && grep -aq '0 tool calls' "/tmp/project-${SLUG}.log"; then
@@ -432,6 +437,7 @@ say "agent answer chars: ${ANSWER_CHARS:-0}"
 # 47407816665 built a page and ended with "push permission incomplete"). The runner
 # can: for every changed project folder that holds an index.html, run the same
 # config/deploy.sh (Cloudflare Pages when the token allows, else gh-pages) and log the URL.
+GATE_URL=""; GATE_DIR=""; GATE_NAME=""
 if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 ]; }; then
   for IDX in $(find "$WS/projects" -maxdepth 2 -name index.html -newer /tmp/project-run-start 2>/dev/null | head -3); do
     PDIR="$(dirname "$IDX")"; PNAME="$(basename "$PDIR")"
@@ -440,6 +446,49 @@ if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 
     PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-$PNAME.log" | tail -6
     say "published: ${PNAME} -> ${PUB_URL:-NO URL}"
+    if [ -n "$PUB_URL" ]; then GATE_URL="$PUB_URL"; GATE_DIR="$PDIR"; GATE_NAME="$PNAME"; fi
+  done
+fi
+
+# ---------------------------------------------------------------- quality gate
+# A published page is not a delivered page (fenjan-v7, run 47409969537: it shipped
+# with 27 seo_check failures, zero JSON-LD, zero motion effects). Run the same
+# seo_check the standard requires against the live URL, and on FAIL send Hermes one
+# Arabic repair pass naming the failing items, then republish and recheck. Max 2 rounds.
+# Excluded from the bar: repo-root files (robots.txt, sitemap.xml, llms.txt) are not
+# this page's to fix, and the browser-probe checks (px, motion, theme) need chromium
+# the runner may not have. Both stay in the log, just not in the pass/fail count.
+if [ -n "${GATE_URL:-}" ]; then
+  GATE_ROUND=0
+  while : ; do
+    FACTSARG=""
+    [ -f "$GATE_DIR/FACTS.md" ] && FACTSARG="--facts $GATE_DIR/FACTS.md"
+    FULL="$(python3 config/seo_check.py "$GATE_URL" $FACTSARG 2>&1 | grep -a '^FAIL' || true)"
+    BAD="$(printf '%s\n' "$FULL" | grep -avE 'robots\.txt|sitemap\.xml|llms\.txt|px|motion|theme switch|first screen' || true)"
+    N="$(printf '%s\n' "$BAD" | grep -ac . || true)"
+    NFULL="$(printf '%s\n' "$FULL" | grep -ac . || true)"
+    say "gate round ${GATE_ROUND}: ${N} page failures of ${NFULL} total on ${GATE_URL}"
+    if [ "${NFULL:-0}" -eq 0 ]; then
+      say "gate: seo_check produced no checks (could not run) - gate skipped, page left as published"
+      break
+    fi
+    printf '%s\n' "$BAD" | while IFS= read -r L; do [ -n "$L" ] && say "gate-fail | $L"; done
+    [ "${N:-0}" -eq 0 ] && break
+    if [ "$GATE_ROUND" -ge 2 ]; then
+      say "gate: still ${N} failures after 2 repair rounds - reported, not hidden"
+      break
+    fi
+    GATE_ROUND=$((GATE_ROUND+1))
+    hermes_pass "$TASK
+
+(مراجعة جودة إلزامية قبل التسليم. الصفحة منشورة على ${GATE_URL} وفيها ${N} بند فاشل في فحص الجودة. أصلح كل بند فاشل في ملفات المشروع، وكل رقم في الصفحة لازم يكون له سطر في FACTS.md بمصدره. البنود الفاشلة:
+$(printf '%s\n' "$BAD" | head -40))"
+    say "gate repair pass ${GATE_ROUND} exit rc=$?"
+    PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
+    sed 's/^/  deploy | /' "/tmp/deploy-${GATE_NAME}.log" | tail -4
+    say "gate republish: ${GATE_NAME} -> ${PUB_URL:-NO URL}"
+    [ -z "$PUB_URL" ] && break
+    GATE_URL="$PUB_URL"
   done
 fi
 
