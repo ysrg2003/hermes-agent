@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Centum — أسرع قالب بلوجر بتقييم 100/100 على PageSpeed</title>
+<meta name="description" content="Centum قالب بلوجر مبني للسرعة أولاً: 100/100/100/100 على PageSpeed Insights، بيانات SEO منظمة، وضع ليلي، ومساحات إعلانية مؤجلة التحميل. يدعم العربية والإنجليزية في كود واحد. 9$ عرض الإطلاق.">
+<link rel="canonical" href="https://ysrg2003.github.io/hermes-agent/centum-landing/">
+<meta property="og:title" content="Centum — أسرع قالب بلوجر بتقييم 100/100 على PageSpeed">
+<meta property="og:description" content="100/100/100/100 على Google PageSpeed Insights للموبايل وسطح المكتب. بدون خطوط ويب ولا مكتبات خارجية. رخصة دائمة لمدونة واحدة بـ 9$ في عرض الإطلاق.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ysrg2003.github.io/hermes-agent/centum-landing/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Centum — أسرع قالب بلوجر بتقييم 100/100 على PageSpeed">
+<meta name="twitter:description" content="قالب بلوجر بتقييم 100 كامل في مؤشرات PageSpeed الأربعة، يدعم العربية والإنجليزية في كود واحد.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Centum Blogger Template",
+  "applicationCategory": "WebApplication",
+  "operatingSystem": "Blogger",
+  "inLanguage": ["ar", "en"],
+  "offers": {
+    "@type": "Offer",
+    "price": "9",
+    "priceCurrency": "USD",
+    "priceValidUntil": "2026-12-16"
+  }
+}
+</script>
+<style>
+:root{
+  --bg:#0b0d12;
+  --bg2:#11141c;
+  --card:#141824;
+  --line:#262c40;
+  --tx:#eceef4;
+  --mu:#a9afc0;
+  --ac:#22c55e;
+  --ac-h:#16a34a;
+  --on:#04210f;
+  --link:#8fa8ff;
+  --link-v:#b79cff;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,"Noto Sans Arabic","Segoe UI Arabic",sans-serif;
+  background:var(--bg);
+  color:var(--tx);
+  font-size:16px;
+  font-weight:400;
+  line-height:1.65;
+  overflow-x:hidden;
+}
+a{color:var(--link);text-decoration:none}
+a:visited{color:var(--link-v)}
+a:focus-visible,button:focus-visible,summary:focus-visible{
+  outline:3px solid var(--ac);
+  outline-offset:3px;
+}
+.skip{
+  position:absolute;
+  top:-120px;
+  right:16px;
+  background:var(--ac);
+  color:var(--on);
+  font-weight:700;
+  padding:12px 18px;
+  border-radius:999px;
+  z-index:200;
+}
+.skip:focus{top:12px}
+.container{max-width:1100px;margin:0 auto;padding:0 20px}
+.band{padding:64px 0 44px;border-top:1px solid var(--line)}
+.band-alt{background:var(--bg2)}
+.subhead{
+  color:var(--mu);
+  font-size:15px;
+  max-width:65ch;
+  margin-top:10px;
+}
+.center-head{text-align:center;margin-bottom:36px}
+.center-head .subhead{margin:10px auto 0}
+h2{
+  font-size:clamp(26px,3.4vw,38px);
+  font-weight:800;
+  line-height:1.2;
+  letter-spacing:-0.01em;
+}
+h3{font-size:19px;font-weight:700;line-height:1.35}
+
+/* Header */
+header{
+  position:sticky;
+  top:0;
+  z-index:100;
+  background:rgba(11,13,18,0.94);
+  backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);
+}
+.nav-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  min-height:68px;
+}
+.logo{
+  font-size:21px;
+  font-weight:800;
+  color:var(--tx);
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  padding:0 4px;
+}
+.logo:visited{color:var(--tx)}
+.logo span{color:var(--ac)}
+.nav-links{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  list-style:none;
+}
+.nav-links a{
+  color:var(--mu);
+  font-size:14px;
+  font-weight:600;
+  padding:10px 14px;
+  min-height:44px;
+  display:inline-flex;
+  align-items:center;
+  border-radius:10px;
+  border:2px solid transparent;
+  transition:color .15s,background .15s,border-color .15s;
+}
+.nav-links a:visited{color:var(--mu)}
+.nav-links a:hover{color:var(--tx);background:var(--card);border-color:var(--line)}
+.nav-links a:active{transform:translateY(1px)}
+
+/* Buttons */
+.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:48px;
+  padding:0 24px;
+  border-radius:999px;
+  font-size:15px;
+  font-weight:700;
+  border:2px solid transparent;
+  cursor:pointer;
+  transition:transform .16s,background .16s,border-color .16s,color .16s;
+  text-align:center;
+}
+.btn:active{transform:translateY(0)}
+.btn-primary{
+  background:var(--ac);
+  color:var(--on);
+}
+.btn-primary:visited{color:var(--on)}
+.btn-primary:hover{
+  background:var(--ac-h);
+  transform:translateY(-4px);
+}
+.btn-secondary{
+  background:transparent;
+  color:var(--tx);
+  border-color:var(--line);
+}
+.btn-secondary:visited{color:var(--tx)}
+.btn-secondary:hover{
+  border-color:var(--ac);
+  background:var(--card);
+  transform:translateY(-4px);
+}
+.btn-sm{min-height:44px;padding:0 18px;font-size:14px}
+
+/* Hero */
+.hero{padding:64px 0 48px}
+.eyebrow{
+  display:inline-block;
+  font-size:13px;
+  font-weight:700;
+  color:var(--ac);
+  background:rgba(34,197,94,0.1);
+  border:1px solid rgba(34,197,94,0.35);
+  border-radius:999px;
+  padding:6px 14px;
+  margin-bottom:18px;
+}
+.hero h1{
+  font-size:clamp(34px,5vw,56px);
+  font-weight:800;
+  line-height:1.22;
+  max-width:22ch;
+  margin-bottom:18px;
+}
+.hero h1 span{color:var(--ac)}
+.hero .lead{
+  color:var(--mu);
+  font-size:17px;
+  max-width:64ch;
+  margin-bottom:26px;
+}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.proof-line{
+  margin-top:20px;
+  font-size:14px;
+  color:var(--mu);
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 18px;
+  align-items:center;
+}
+.proof-line a{
+  font-weight:600;
+  text-decoration:underline;
+  text-underline-offset:4px;
+  padding:6px 0;
+  min-height:44px;
+  display:inline-flex;
+  align-items:center;
+}
+
+/* Proof stats */
+.stats-grid{
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:14px;
+}
+.stat{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:20px 16px;
+  text-align:center;
+}
+.stat-val{
+  font-size:28px;
+  font-weight:800;
+  color:var(--ac);
+  line-height:1.1;
+}
+.stat-lbl{
+  font-size:13px;
+  color:var(--mu);
+  margin-top:8px;
+}
+.note-row{
+  text-align:center;
+  font-size:13px;
+  color:var(--mu);
+  margin-top:16px;
+}
+
+/* Cards */
+.cards{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:18px;
+}
+.card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:22px;
+  transition:transform .16s,border-color .16s;
+}
+.card:hover{transform:translateY(-4px);border-color:var(--ac)}
+.card h3{margin-bottom:10px;color:var(--tx)}
+.card p{font-size:15px;color:var(--mu)}
+
+/* Demos */
+.demo-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:18px;
+}
+.demo-card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:24px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:16px;
+  transition:transform .16s,border-color .16s;
+}
+.demo-card:hover{transform:translateY(-4px);border-color:var(--ac)}
+.demo-card p{color:var(--mu);font-size:15px}
+.demo-url{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:13px;
+  color:var(--ac);
+  word-break:break-all;
+}
+
+/* Comparison */
+.table-wrap{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--card);
+}
+table{width:100%;border-collapse:collapse;min-width:520px}
+th,td{
+  padding:15px 18px;
+  text-align:right;
+  border-bottom:1px solid var(--line);
+  font-size:15px;
+}
+th{background:var(--bg);font-weight:700;color:var(--tx)}
+td{color:var(--mu)}
+td.win{color:var(--ac);font-weight:700}
+tr:last-child td{border-bottom:none}
+.table-foot{
+  margin-top:14px;
+  font-size:13px;
+  color:var(--mu);
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:8px;
+  align-items:center;
+}
+.table-foot a{text-decoration:underline;text-underline-offset:4px;min-height:44px;display:inline-flex;align-items:center}
+
+/* Pricing */
+.price-box{
+  max-width:560px;
+  margin:0 auto;
+  background:var(--card);
+  border:2px solid var(--ac);
+  border-radius:16px;
+  padding:32px 26px;
+}
+.price-badge{
+  display:inline-block;
+  font-size:13px;
+  font-weight:700;
+  color:var(--ac);
+  margin-bottom:10px;
+}
+.price-num{
+  display:flex;
+  align-items:baseline;
+  gap:12px;
+  margin-bottom:8px;
+}
+.price-now{font-size:44px;font-weight:800;color:var(--tx);line-height:1}
+.price-old{font-size:20px;color:var(--mu);text-decoration:line-through}
+.price-term{font-size:14px;color:var(--mu);margin-bottom:20px}
+.inc-list{
+  list-style:none;
+  display:grid;
+  gap:10px;
+  margin-bottom:24px;
+}
+.inc-list li{
+  font-size:15px;
+  color:var(--tx);
+  padding-right:22px;
+  position:relative;
+}
+.inc-list li::before{
+  content:"✓";
+  position:absolute;
+  right:0;
+  color:var(--ac);
+  font-weight:800;
+}
+.price-actions{display:flex;flex-wrap:wrap;gap:10px}
+.price-actions .btn{flex:1 1 200px}
+.price-safe{font-size:13px;color:var(--mu);margin-top:14px}
+
+/* FAQ */
+.faq-list{max-width:74ch;margin:0 auto;display:grid;gap:12px}
+details{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:4px 18px;
+  transition:border-color .15s;
+}
+details[open]{border-color:var(--ac)}
+summary{
+  list-style:none;
+  cursor:pointer;
+  font-weight:700;
+  font-size:16px;
+  padding:16px 0;
+  min-height:48px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+}
+summary::-webkit-details-marker{display:none}
+summary::after{
+  content:"+";
+  color:var(--ac);
+  font-size:20px;
+  font-weight:700;
+  flex-shrink:0;
+}
+details[open] summary::after{content:"−"}
+details p{
+  color:var(--mu);
+  font-size:15px;
+  padding-bottom:18px;
+  border-top:1px solid var(--line);
+  padding-top:14px;
+}
+
+/* Closing CTA */
+.closing{text-align:center}
+.closing h2{margin-bottom:12px}
+.closing .subhead{margin:0 auto 24px}
+.closing .cta-row{justify-content:center}
+
+/* Footer */
+footer{
+  border-top:1px solid var(--line);
+  padding:36px 0;
+  font-size:14px;
+  color:var(--mu);
+}
+.foot-row{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  gap:16px;
+}
+.foot-links{display:flex;flex-wrap:wrap;gap:6px 18px}
+.foot-links a{
+  color:var(--mu);
+  min-height:44px;
+  min-width:44px;
+  padding:0 8px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+.foot-links a:visited{color:var(--mu)}
+.foot-links a:hover{color:var(--tx)}
+
+/* Breakpoints matching design_standard.md */
+@media (max-width:820px){
+  .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .demo-grid{grid-template-columns:1fr}
+  .nav-links{display:none}
+}
+@media (max-width:560px){
+  .band{padding:48px 0 36px}
+  .hero{padding:44px 0 36px}
+  .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards{grid-template-columns:1fr}
+  .cta-row .btn{width:100%}
+  .price-box{padding:24px 18px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">تخطي إلى المحتوى</a>
+
+<header>
+  <div class="container nav-bar">
+    <a class="logo" href="#top">Centum<span>.</span></a>
+    <nav aria-label="التنقل الرئيسي">
+      <ul class="nav-links">
+        <li><a href="#features">المميزات</a></li>
+        <li><a href="#demos">المعاينة الحية</a></li>
+        <li><a href="#comparison">المقارنة</a></li>
+        <li><a href="#pricing">السعر</a></li>
+        <li><a href="#faq">الأسئلة</a></li>
+      </ul>
+    </nav>
+    <a class="btn btn-primary btn-sm" href="https://payhip.com/b/jZEOJ" target="_blank" rel="noopener">احصل عليه — 9$</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="container">
+      <span class="eyebrow">قالب بلوجر للسرعة والأرشفة</span>
+      <h1>قالب بلوجر اللي بيجيب <span>100/100</span> على PageSpeed</h1>
+      <p class="lead">Centum مبني للسرعة أولاً: 100 في الأداء وسهولة الاستخدام وأفضل الممارسات والأرشفة، مع بيانات منظمة جاهزة، وضع ليلي، ومساحات إعلانية مؤجلة التحميل. رخصة دائمة بـ 9$ في عرض الإطلاق.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://payhip.com/b/jZEOJ" target="_blank" rel="noopener">اشترِ النسخة العربية — 9$</a>
+        <a class="btn btn-secondary" href="https://centumtemplate.blogspot.com/" target="_blank" rel="noopener">افتح الديمو العربي الحي</a>
+      </div>
+      <div class="proof-line">
+        <span>تم القياس على نسخة نظيفة في 1 ديسمبر 2026 (99–100 موبايل).</span>
+        <a href="https://centum-template.vercel.app/speed/" target="_blank" rel="noopener">شاهد نتائج القياس الموثقة</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="proof" aria-label="أرقام الأداء">
+    <div class="container">
+      <div class="stats-grid">
+        <div class="stat"><div class="stat-val">100</div><div class="stat-lbl">الأداء على الموبايل</div></div>
+        <div class="stat"><div class="stat-val">0 ms</div><div class="stat-lbl">زمن الحجب الكلي (TBT)</div></div>
+        <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">الانزياح البصري (CLS)</div></div>
+        <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">خطوط ويب خارجية</div></div>
+        <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">أطر جافاسكربت</div></div>
+      </div>
+      <p class="note-row">الأرقام مقاسة على الصفحة الرئيسية للديمو الحي على الجوال قبل إضافة إعلانات الطرف الثالث.</p>
+    </div>
+  </section>
+
+  <section class="band" id="features">
+    <div class="container">
+      <div class="center-head">
+        <h2>ليه المدونين بيختاروا Centum</h2>
+        <p class="subhead">معظم قوالب بلوجر بتضحي بالسرعة عشان المميزات. Centum بيحافظ على الاتنين.</p>
+      </div>
+      <div class="cards">
+        <article class="card">
+          <h3>100 على PageSpeed Insights</h3>
+          <p>تقييم كامل في الأداء وسهولة الاستخدام وأفضل الممارسات والـ SEO على الموبايل وسطح المكتب بدون تضحية.</p>
+        </article>
+        <article class="card">
+          <h3>بلا تضخم في الكود</h3>
+          <p>بدون خطوط ويب أو مكتبات ثقيلة. الـ CSS الأساسي مضمن، السكربتات مؤجلة، والصور بأبعاد محجوزة.</p>
+        </article>
+        <article class="card">
+          <h3>SEO تقرأه المحركات</h3>
+          <p>JSON-LD تلقائي للمقالات ومسار التنقل والبحث والأسئلة الشائعة وخطوات الشرح، مع Open Graph وTwitter Cards.</p>
+        </article>
+        <article class="card">
+          <h3>جاهز لأرباح AdSense</h3>
+          <p>أماكن إعلانات في الشريط الجانبي وبعد المقال وداخله، وتتحمّل بعد أول تفاعل من الزائر لحماية التقييم.</p>
+        </article>
+        <article class="card">
+          <h3>وضع ليلي و5 تخطيطات</h3>
+          <p>تخطيط الشبكة والقائمة والمجلة والكلاسيك والتغطية من أداة واحدة، مع وضع ليلي يتبع نظام الزائر تلقائياً.</p>
+        </article>
+        <article class="card">
+          <h3>عربي وإنجليزي في كود واحد</h3>
+          <p>واجهة واتجاه RTL وLTR يتغيران تلقائياً حسب لغة مدونتك في بلوجر، بديمو حي مستقل لكل لغة.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="demos">
+    <div class="container">
+      <div class="center-head">
+        <h2>جرّبه بنفسك قبل الشراء</h2>
+        <p class="subhead">مدونتان حيتان بمقالات وأدلة تنصيب حقيقية — اختبرهما بنفسك على PageSpeed Insights.</p>
+      </div>
+      <div class="demo-grid">
+        <div class="demo-card">
+          <div>
+            <h3>الديمو العربي (RTL)</h3>
+            <p>النسخة العربية الكاملة باتجاه من اليمين لليسار، جاهزة للاختبار الفوري على الجوال وسطح المكتب.</p>
+            <div class="demo-url">https://centumtemplate.blogspot.com/</div>
+          </div>
+          <div>
+            <a class="btn btn-primary btn-sm" href="https://centumtemplate.blogspot.com/" target="_blank" rel="noopener">افتح الديمو العربي</a>
+          </div>
+        </div>
+        <div class="demo-card">
+          <div>
+            <h3>الديمو الإنجليزي (LTR)</h3>
+            <p>النسخة الإنجليزية بنفس الكود والسرعة، لتجربة تبديل اللغة والاتجاه والمقالات النموذجية.</p>
+            <div class="demo-url">https://centum-en.blogspot.com/</div>
+          </div>
+          <div>
+            <a class="btn btn-secondary btn-sm" href="https://centum-en.blogspot.com/" target="_blank" rel="noopener">افتح الديمو الإنجليزي</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="comparison">
+    <div class="container">
+      <div class="center-head">
+        <h2>Centum مقابل القوالب المنافسة</h2>
+        <p class="subhead">مقارنة سطر بسطر مع القوائم المنشورة لقالب SEOPlus حتى 28 نوفمبر 2026.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>الميزة</th>
+              <th>Centum</th>
+              <th>SEOPlus</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>نتيجة 100/100/100/100 منشورة على ديمو حي</td><td class="win">نعم (1 ديسمبر 2026)</td><td>لا توجد نتيجة منشورة</td></tr>
+            <tr><td>بيانات منظمة FAQ تلقائية من كود قصير</td><td class="win">نعم</td><td>جزئية ويدوية</td></tr>
+            <tr><td>بيانات HowTo وSpeakable</td><td class="win">نعم</td><td>لا</td></tr>
+            <tr><td>أقسام مقالات بنظام التبويبات</td><td class="win">نعم</td><td>لا</td></tr>
+            <tr><td>وسم وإفصاح المنشور الممول</td><td class="win">نعم</td><td>لا</td></tr>
+            <tr><td>بحث فوري من خلاصة المدونة</td><td class="win">نعم</td><td>غير مذكور</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span>المصدر: صفحات المميزات العلنية لـ SEOPlus.</span>
+        <a href="https://centum-template.vercel.app/compare/" target="_blank" rel="noopener">مقارنة أوسع مع قوالب مدفوعة أخرى</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-alt" id="pricing">
+    <div class="container">
+      <div class="center-head">
+        <h2>سعر واحد. كل شيء مشمول.</h2>
+        <p class="subhead">دفعة واحدة بدون اشتراكات متكررة. عرض الإطلاق سارٍ حتى 16 ديسمبر 2026.</p>
+      </div>
+      <div class="price-box">
+        <span class="price-badge">عرض الإطلاق — وفر 10$</span>
+        <div class="price-num">
+          <span class="price-now">$9</span>
+          <span class="price-old">$19</span>
+        </div>
+        <p class="price-term">رخصة دائمة لمدونة واحدة — يصبح السعر 19$ بعد 16 ديسمبر 2026.</p>
+        <ul class="inc-list">
+          <li>يعمل بالعربية (RTL) أو الإنجليزية (LTR) حسب إعدادات مدونتك</li>
+          <li>الوضع الليلي + 5 تخطيطات رئيسية + قائمة ميجا وقائمة سريعة</li>
+          <li>بيانات SEO المنظمة + Open Graph + كود خريطة الموقع</li>
+          <li>مساحات إعلانية جاهزة لـ AdSense بتحميل مؤجل</li>
+          <li>أكواد قصيرة: FAQ، HowTo، ملخص، مراجعة، تبويبات، أزرار</li>
+          <li>صفحة انتظار Safelink، بحث فوري، وصفحة 404 مخصصة</li>
+          <li>ملف التفعيل وإرشادات التنصيب خطوة بخطوة بالعربي والإنجليزي</li>
+        </ul>
+        <div class="price-actions">
+          <a class="btn btn-primary" href="https://payhip.com/b/jZEOJ" target="_blank" rel="noopener">اشترِ النسخة العربية — 9$</a>
+          <a class="btn btn-secondary" href="https://payhip.com/b/XuNBp" target="_blank" rel="noopener">النسخة الإنجليزية — 9$</a>
+        </div>
+        <p class="price-safe">دفع آمن وتحميل فوري عبر Payhip.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="faq">
+    <div class="container">
+      <div class="center-head">
+        <h2>الأسئلة الشائعة</h2>
+        <p class="subhead">كل ما تحتاج معرفته قبل الشراء والتفعيل.</p>
+      </div>
+      <div class="faq-list">
+        <details open>
+          <summary>هل Centum يحقق 100 فعلاً على PageSpeed Insights؟</summary>
+          <p>نعم، على الديمو الحي النظيف حقق 100 في الأداء وسهولة الاستخدام وأفضل الممارسات والـ SEO (تتراوح قياسات جوجل بين 99 و100). نتيجتك الفعلية تعتمد على صورك وإعلاناتك، لذلك ننشر روابط الديمو لتختبرها بنفسك.</p>
+        </details>
+        <details>
+          <summary>هل يكفي شراء نسخة واحدة للغتين العربية والإنجليزية؟</summary>
+          <p>نعم. كلا النسختين تعمَلان بالعربية (RTL) والإنجليزية (LTR) تلقائياً حسب لغة مدونتك في بلوجر. الفرق فقط في لغة تسميات محرر القالب والتعليقات والمحتوى التجريبي.</p>
+        </details>
+        <details>
+          <summary>كم مدونة تغطيها الرخصة وكيف يتم التفعيل؟</summary>
+          <p>الرخصة تغطي مدونة واحدة بمعرفها (Blog ID). تدخل مفتاح الرخصة والمعرف في صفحة التفعيل فتحصل على رمز تضعه داخل القالب في دقيقتين.</p>
+        </details>
+        <details>
+          <summary>هل القالب مناسب لقبول وأرباح AdSense؟</summary>
+          <p>القالب يلبي المتطلبات التقنية: أماكن إعلانات جاهزة بتحميل مؤجل بعد أول تفاعل، إشعار ملفات تعريف الارتباط، وصفحة خصوصية منظمة. القبول النهائي قرار جوجل ويعتمد على جودة محتوى موقعك.</p>
+        </details>
+        <details>
+          <summary>هل يوجد استرجاع بعد الشراء؟</summary>
+          <p>لا يوجد استرجاع بعد التحميل لأن القالب منتج رقمي، لذلك وفرنا ديمو حي عربي وإنجليزي لتجربة كل شيء قبل الشراء.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-alt closing">
+    <div class="container">
+      <h2>جاهز تنقل مدونتك لسرعة 100/100؟</h2>
+      <p class="subhead">احصل على Centum بملف جاهز للرفع في دقيقتين بسعر الإطلاق 9$.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://payhip.com/b/jZEOJ" target="_blank" rel="noopener">اشترِ Centum الآن — 9$</a>
+        <a class="btn btn-secondary" href="https://centumtemplate.blogspot.com/" target="_blank" rel="noopener">معاينة الديمو العربي</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="container foot-row">
+    <div>Centum — قالب بلوجر سريع. الدعم لحاملي الرخصة عبر رسائل متجر Payhip.</div>
+    <nav class="foot-links" aria-label="روابط التذييل">
+      <a href="https://payhip.com/b/jZEOJ" target="_blank" rel="noopener">الشراء (عربي)</a>
+      <a href="https://payhip.com/b/XuNBp" target="_blank" rel="noopener">الشراء (إنجليزي)</a>
+      <a href="https://centum-template.vercel.app/speed/" target="_blank" rel="noopener">إثبات السرعة</a>
+      <a href="https://centum-template.vercel.app/compare/" target="_blank" rel="noopener">المقارنة</a>
+      <a href="#faq">الأسئلة</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
