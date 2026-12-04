@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>القهوة التركية</title>
+  <style>
+    :root {
+      --espresso: #3b2417;
+      --coffee: #6f4e37;
+      --caramel: #a9713f;
+      --cream: #f6efe6;
+      --gold: #c99b5a;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", "Tahoma", "Noto Naskh Arabic", sans-serif;
+      background: var(--cream);
+      color: var(--espresso);
+      line-height: 1.8;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hero {
+      background: linear-gradient(135deg, var(--espresso) 0%, var(--coffee) 100%);
+      color: var(--cream);
+      text-align: center;
+      padding: 96px 24px 112px;
+    }
+    .hero h1 {
+      font-size: clamp(2.4rem, 6vw, 4rem);
+      font-weight: 800;
+      letter-spacing: .5px;
+      margin-bottom: 16px;
+    }
+    .hero p {
+      font-size: 1.15rem;
+      color: rgba(246, 239, 230, 0.85);
+      max-width: 620px;
+      margin: 0 auto;
+    }
+    .hero .accent {
+      display: inline-block;
+      width: 72px;
+      height: 4px;
+      background: var(--gold);
+      border-radius: 2px;
+      margin: 22px auto 0;
+    }
+    section.about {
+      max-width: 820px;
+      margin: -56px auto 0;
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 18px 50px rgba(59, 36, 23, 0.18);
+      padding: 56px 48px;
+    }
+    section.about h2 {
+      font-size: 2rem;
+      color: var(--coffee);
+      margin-bottom: 20px;
+      position: relative;
+      padding-right: 18px;
+    }
+    section.about h2::before {
+      content: "";
+      position: absolute;
+      right: 0;
+      top: 6px;
+      bottom: 8px;
+      width: 5px;
+      background: var(--gold);
+      border-radius: 3px;
+    }
+    section.about p {
+      font-size: 1.08rem;
+      color: #4a3527;
+      margin-bottom: 18px;
+    }
+    section.about p:last-child { margin-bottom: 0; }
+    footer {
+      text-align: center;
+      padding: 40px 16px;
+      color: rgba(59, 36, 23, 0.55);
+      font-size: .95rem;
+    }
+    @media (max-width: 520px) {
+      section.about { padding: 40px 26px; margin: -40px 16px 0; }
+      .hero { padding: 72px 20px 96px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <h1>القهوة التركية</h1>
+    <p>فنّ وتراث يمتدّ لقرون، من رمال الدلة النحاسية إلى فنجان يحتضن حكاية كاملة.</p>
+    <span class="accent"></span>
+  </header>
+
+  <main>
+    <section class="about" id="about">
+      <h2>عن القهوة التركية</h2>
+      <p>
+        تُعدّ القهوة التركية من أقدم طرق تحضير القهوة في العالم، وقد انتشرت من
+        بلاد الشام والعراق إلى بلاد الأناضول قبل أكثر من خمسة قرون. عُرفت
+        بتحنيط البن حتى ناعم كالغبار، ثمّ سلقه في الدلة على نار هادئة مع الماء
+        — وأحيانًا السكر — حتى تتكوّن رغوة ذهبية تُصبّ ببطء في الفنجان.
+      </p>
+      <p>
+        تتجاوز القهوة التركية كونه مشروبًا؛ فهي طقس اجتماعي كامل، حيث تُقدَّم
+        للضيوف علامة على الكرم والترحيب، ولُقراءة الحظ في قاع الفنجان (فنّ
+        «الفنجان»). وفي عام 2013 أدرجتها اليونسكو ضمن قائمة التراث الثقافي
+        غير المادي للبشرية، تقديرًا لقيمة هذا الطقس الحي الذي لا يزال يُمارَس
+        يوميًا في المقاهي والبيوت.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p>القهوة التركية — صفحة تعريفية</p>
+  </footer>
+</body>
+</html>
