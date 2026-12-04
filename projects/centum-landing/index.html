@@ -142,7 +142,7 @@
         .faq-content { padding: 0 24px 18px; color: var(--text-muted); }
 
         /* Pricing */
-        .pricing-card { 
+        .pricing-card { position: relative; z-index: 10; margin-top: 40px; box-shadow: 0 20px 40px rgba(0,0,0,0.2);  position: relative; z-index: 10;  
             max-width: 500px; margin: 0 auto; padding: 40px; 
             background: linear-gradient(135deg, var(--surface), var(--surface-alt));
             border: 2px solid var(--primary); border-radius: 24px; text-align: center;
@@ -224,6 +224,7 @@
             </div>
         </section>
 
+        
         <section id="features">
             <div class="container">
                 <h2 class="reveal">لماذا تختار Centum؟</h2>
@@ -233,17 +234,24 @@
                         <h3>سرعة البرق</h3>
                         <p>كود نظيف تماماً بلا مكتبات ثقيلة، مما يضمن ظهور موقعك في أجزاء من الثانية.</p>
                     </div>
-                    <div class="card reveal" style="--d:0.11s">
+                    
+                    <div class="card reveal" style="--d:0.1s">
+                        <h3>8 تنسيقات مذهلة</h3>
+                        <p dir="rtl">اختر من بين <span dir="ltr">(8 Stunning Layouts)</span> عصرية تناسب تخصص مدونتك، سواء كانت تقنية، إخبارية، أو شخصية.</p>
+                    </div>
+
+                    <div class="card reveal" style="--d:0.2s">
                         <h3>تصميم متجاوب</h3>
                         <p>تخطيط مرن يتكيف مع جميع الشاشات من الموبايل حتى أجهزة المكتب بدقة متناهية.</p>
                     </div>
-                    <div class="card reveal" style="--d:0.22s">
+                    <div class="card reveal" style="--d:0.3s">
                         <h3>RTL حقيقي</h3>
-                        <p>دعم كامل للغة العربية من الصفر، مع اتجاهات صحيحة وتنسيقات عربية جذابة.</p>
+                        <p>دعم كامل للغة العربية من الصفر، مع اتجاهات صحيحة وتصميمات عربية جذابة.</p>
                     </div>
                 </div>
             </div>
         </section>
+
 
         <section id="comparison">
             <div class="container">
