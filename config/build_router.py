@@ -43,6 +43,15 @@ LIGHT_HINTS = ["flash-lite", "lite", "mini", "nano", "small", "1b", "3b", "4b",
                "7b", "8b", "9b", "12b", "14b", "r7b", "micro", "guard"]
 
 
+# Families excluded from the CHAT alias only (see the chat-alias block below).
+# Populated from the A/B language test (owner via main 2026-12-04), never from
+# origin: a family that shows zero leaks in both arms stays. Override at run
+# time with HERMES_CHAT_EXCLUDE="glm,minimax".
+import os as _os
+CHAT_EXCLUDE = [f.strip().lower() for f in
+                _os.environ.get("HERMES_CHAT_EXCLUDE", "").split(",") if f.strip()]
+
+
 def size_b(model_id):
     m = re.search(r"(\d+(?:\.\d+)?)b", model_id.lower())
     return float(m.group(1)) if m else None
@@ -477,8 +486,31 @@ def discover_all():
     # NOTE: fast-model was mistakenly backed by the LIGHT chain's first
     # model (a ~4B) until Dec 3 - the "light tier feels weak" finding was
     # partly this, not just the models.
+    # Chat-alias composition (owner via main 2026-12-04): the leak the owner
+    # saw (CJK, Cyrillic, Norwegian fragments inside Arabic replies) comes from
+    # specific families in the fast tier, so the CHAT alias - and only the chat
+    # alias - drops the families the A/B measured as leaking, and puts the
+    # Arabic-built Aya models first. build-model and the light tier are
+    # untouched: long structured English output is their job.
+    # Gated on measurement: HERMES_CHAT_EXCLUDE is filled from the A/B result,
+    # never from a model's country of origin.
+    def _chat_excluded(model_id):
+        return any(f and f in model_id.lower() for f in CHAT_EXCLUDE)
+
+    def _chat_priority(cand):
+        model_id = cand[1].lower()
+        if "aya" in model_id:            # Cohere Aya: built for Arabic
+            return 0
+        return 1
+
+    chat_fast = [c for c in chains["fast"] if not _chat_excluded(c[1])]
+    chat_fast.sort(key=_chat_priority)
+    chat_fast_names = [step_of[c[:3]] for c in chat_fast if c[:3] in step_of]
+    if not chat_fast_names:              # never leave chat without a route
+        chat_fast_names = list(steps["fast"])
+
     light_model_chain = steps["light"] + steps["fast"] + steps["heavy"]
-    fast_model_chain = steps["fast"] + steps["light"] + steps["heavy"]
+    fast_model_chain = chat_fast_names + steps["light"] + steps["heavy"]
     heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
     # Capability alias (owner 55260905): vision-model = vision-capable models
