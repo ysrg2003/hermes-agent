@@ -77,6 +77,17 @@
         }
         
         a { color: inherit; text-decoration: none; transition: 0.2s; }
+
+        .skip-link {
+            position: absolute; top: -100px; right: 20px; z-index: 200;
+            background: var(--primary); color: #fff; padding: 10px 18px;
+            border-radius: 8px; font-weight: 700;
+        }
+        .skip-link:focus { top: 15px; }
+        :focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+        .btn:hover { transform: translateY(-3px); }
+        .btn:active { transform: translateY(0); }
+
         button { cursor: pointer; border: none; background: none; font-family: inherit; }
 
         .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
@@ -176,6 +187,7 @@
     </style>
 </head>
 <body>
+    <a href="#main" class="skip-link">تخطي إلى المحتوى</a>
 
     <header>
         <div class="container">
@@ -198,7 +210,7 @@
         </div>
     </header>
 
-    <main>
+    <main id="main">
         <section class="hero">
             <div class="container">
                 <h1>أسرع قالب بلوجر <br><span style="color:var(--primary)">للمدونات الاحترافية</span></h1>
@@ -220,6 +232,11 @@
                         <span class="proof-val">SEO</span>
                         <span class="proof-lbl">مهيأ تماماً</span>
                     </div>
+                
+                    <div class="card reveal" style="--d:0.33s">
+                        <h3>8 تخطيطات مذهلة</h3>
+                        <p>اختر المظهر الأنسب لمدونتك من بين 8 أنماط احترافية: (grid, list, magazine, classic, overlay, news, minimal, store).</p>
+                    </div>
                 </div>
             </div>
         </section>
@@ -240,6 +257,11 @@
                     <div class="card reveal" style="--d:0.22s">
                         <h3>RTL حقيقي</h3>
                         <p>دعم كامل للغة العربية من الصفر، مع اتجاهات صحيحة وتنسيقات عربية جذابة.</p>
+                    </div>
+                
+                    <div class="card reveal" style="--d:0.33s">
+                        <h3>8 تخطيطات مذهلة</h3>
+                        <p>اختر المظهر الأنسب لمدونتك من بين 8 أنماط احترافية: (grid, list, magazine, classic, overlay, news, minimal, store).</p>
                     </div>
                 </div>
             </div>
@@ -278,6 +300,11 @@
                 </div>
                 <div style="text-align: center; margin-top: 30px;">
                     <a href="https://centum-template.vercel.app/compare/" class="reveal">شاهد المقارنة الموسعة</a>
+                
+                    <div class="card reveal" style="--d:0.33s">
+                        <h3>8 تخطيطات مذهلة</h3>
+                        <p>اختر المظهر الأنسب لمدونتك من بين 8 أنماط احترافية: (grid, list, magazine, classic, overlay, news, minimal, store).</p>
+                    </div>
                 </div>
             </div>
         </section>
@@ -290,6 +317,11 @@
                     <span class="price">9$ <span>19$</span></span>
                     <p style="margin-bottom: 30px; font-weight: bold; color: var(--primary);">يسري هذا العرض حتى 16 ديسمبر 2026</p>
                     <a href="https://payhip.com/b/jZEOJ" class="btn btn-primary" style="width:100%">امتلك القالب الآن</a>
+                
+                    <div class="card reveal" style="--d:0.33s">
+                        <h3>8 تخطيطات مذهلة</h3>
+                        <p>اختر المظهر الأنسب لمدونتك من بين 8 أنماط احترافية: (grid, list, magazine, classic, overlay, news, minimal, store).</p>
+                    </div>
                 </div>
             </div>
         </section>
@@ -334,6 +366,11 @@
                         <summary>كيف يمكنني الحصول على الدعم الفني؟</summary>
                         <div class="faq-content">نوفر دعماً فنياً متميزاً لجميع عملائنا عبر البريد الإلكتروني المخصص للإجابة على أي استفسارات أو مشاكل.</div>
                     </details>
+                
+                    <div class="card reveal" style="--d:0.33s">
+                        <h3>8 تخطيطات مذهلة</h3>
+                        <p>اختر المظهر الأنسب لمدونتك من بين 8 أنماط احترافية: (grid, list, magazine, classic, overlay, news, minimal, store).</p>
+                    </div>
                 </div>
             </div>
         </section>

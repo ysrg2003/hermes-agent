@@ -1,6 +1,13 @@
-# مراجع الأرقام والحقائق (FACTS.md) - Centum Landing
+# FACTS.md - مصادر الأرقام في مشروع Centum
 
-- **100/100 PSI**: درجة PageSpeed Insights على الموبايل والديسكتوب لنسخة نظيفة من قالب Centum. المصدر: اختبارات الأداء على [centum-template.vercel.app/speed/](https://centum-template.vercel.app/speed/) بتاريخ 1 ديسمبر 2026.
-- **$9**: سعر الإطلاق الحالي لقالب Centum (رخصة دائمة لمدونة واحدة). المصدر: صفحة الدفع الرسمية على Payhip [payhip.com/b/jZEOJ](https://payhip.com/b/jZEOJ) بتاريخ ديسمبر 2026.
-- **$19**: السعر الأصلي بعد فترة الإطلاق. المصدر: تسعير القالب الرسمي.
-- **0 ms Blocking Time / 0 CLS**: مقاييس Core Web Vitals مقاسة في اختبارات الأداء القياسية في ديسمبر 2026.
+| الرقم | ما يمثله | المصدر (رابط أو ملف في المشروع) |
+| --- | --- | --- |
+| 8 | عدد تخطيطات الصفحة الرئيسية (grid, list, magazine, classic, overlay, news, minimal, store) | https://centum-template.vercel.app/ |
+| 100 | درجات أداء PageSpeed Insights (Mobile & Desktop) | https://centum-template.vercel.app/speed/ |
+| 9 | عدد أسئلة صفحة الأسئلة الشائعة (FAQ) وسعر الإطلاق المخفض بالدولار | README.md |
+| 19 | السعر الأصلي بالدولار بعد فترة الإطلاق | README.md |
+| 4 | يوم التحديث الأخير (4 ديسمبر 2026) | index.html |
+| 0.3 | وقت التحميل بالثانية | https://centum-template.vercel.app/speed/ |
+| 16 | يوم انتهاء عرض الإطلاق (16 ديسمبر 2026) | README.md |
+| 60 | الحد الأدنى لأداء القوالب العادية في المقارنة | https://centum-template.vercel.app/compare/ |
+| 80 | الحد الأقصى لأداء القوالب العادية في المقارنة | https://centum-template.vercel.app/compare/ |

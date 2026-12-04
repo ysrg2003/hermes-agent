@@ -1,6 +1,6 @@
 # Centum Landing Page
 
-Landing page for Centum — a premium Blogger template scoring PageSpeed 100/100/100/100.
+Landing page for Centum — a premium Blogger template scoring PageSpeed 100/100/100/100, and featuring 8 home layouts.
 
 ## Project
 - Folder: `/opt/data/workspace/projects/centum-landing`

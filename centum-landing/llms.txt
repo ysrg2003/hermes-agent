@@ -5,3 +5,4 @@
 - الديمو العربي: https://centumtemplate.blogspot.com/
 - الديمو الإنجليزي: https://centum-en.blogspot.com/
 - رابط الشراء (Payhip): https://payhip.com/b/jZEOJ (عربي) / https://payhip.com/b/XuNBp (إنجليزي)
+- التخطيطات: 8 أنماط جاهزة: تخطيطات الصفحة الرئيسية: (grid, list, magazine, classic, overlay, news, minimal, store)
