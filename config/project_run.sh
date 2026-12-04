@@ -511,7 +511,22 @@ if [ -n "${GATE_URL:-}" ]; then
   while : ; do
     FACTSARG=""
     [ -f "$GATE_DIR/FACTS.md" ] && FACTSARG="--facts $GATE_DIR/FACTS.md"
-    FULL="$(python3 config/seo_check.py "$GATE_URL" $FACTSARG 2>&1 | grep -a '^FAIL' || true)"
+    # Local Lighthouse as a hard EARLY gate (owner decision via main, 2026-12-05).
+    # It catches gross breakage before a run is called done. It is NOT the verdict:
+    # the standard keeps pagespeed.web.dev (mobile+desktop, all eight scores 100) as
+    # the official measurement, taken in the browser after the run. Never reported as PSI.
+    LH_LINES=""
+    if command -v npx >/dev/null 2>&1 && { command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1; }; then
+      timeout 240 npx --yes lighthouse "$GATE_URL" \
+        --only-categories=performance,accessibility,best-practices,seo \
+        --chrome-flags="--headless --no-sandbox --disable-gpu" \
+        --output=json --output-path="/tmp/lh-${GATE_NAME}.json" --quiet >/dev/null 2>&1 || true
+      LH_LINES="$(python3 config/lh_check.py "/tmp/lh-${GATE_NAME}.json" 2>&1 | grep -a '^FAIL' || true)"
+      say "lighthouse local pre-check (NOT the PSI verdict): $(printf '%s\n' "$LH_LINES" | grep -ac . || true) failures"
+    else
+      say "lighthouse skipped: no node/chrome on this runner (PSI in the browser stays the verdict)"
+    fi
+    FULL="$( { printf '%s\n' "$LH_LINES"; python3 config/seo_check.py "$GATE_URL" $FACTSARG 2>&1; } | grep -a '^FAIL' || true)"
     BAD="$(printf '%s\n' "$FULL" | grep -avE 'robots\.txt|sitemap\.xml|llms\.txt|px|motion|theme switch|first screen' || true)"
     N="$(printf '%s\n' "$BAD" | grep -ac . || true)"
     NFULL="$(printf '%s\n' "$FULL" | grep -ac . || true)"
