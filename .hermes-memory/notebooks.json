@@ -8,7 +8,13 @@
   "_main": {
     "notebook": "notebooks/01c7fc92-0a62-4506-b0a1-1601b0d89968",
     "created_at": "2026-12-03T19:08:17Z",
-    "last_sync": "2026-12-03T19:26:36Z",
+    "last_sync": "2026-12-04T12:54:09Z",
     "path": null
+  },
+  "centum-landing": {
+    "notebook": "notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950",
+    "created_at": "2026-12-04T12:54:02Z",
+    "last_sync": "2026-12-04T12:54:07Z",
+    "path": "/opt/data/workspace/projects/centum-landing"
   }
 }
