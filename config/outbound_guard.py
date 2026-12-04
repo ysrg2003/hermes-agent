@@ -133,6 +133,11 @@ def clean(text):
     protected, slots = _protect(text)
     cleaned = _strip_foreign(protected, lang)
     cleaned = _strip_latin_in_arabic(cleaned) if lang == 'ar' else cleaned
+    # Dropping a foreign word leaves the spaces that surrounded it behind, and
+    # the owner reads these messages live: "تم الإرسال     المشروع" looks broken.
+    # Collapse runs of spaces to one. Code, URLs and parenthesised names are
+    # still placeholders here, so their internal spacing is untouched.
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
     return _restore(cleaned, slots)
 
 
