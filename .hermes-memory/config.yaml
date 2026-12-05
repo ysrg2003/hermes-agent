@@ -49,7 +49,7 @@ delegation:
   model: build-model              # ALL building/content children run the build chain (owner via parent 2026-12-03 22:15): Gemini BY NAME first (the heavy tier holds no Gemini under pure size rules - verifier catch), then heavy, then the ladder; fast stays the chat default
   gateway_mode: background        # children run in background; the chat stays live
   independent_completions: true   # each child reports as it finishes (live updates)
-  max_concurrent_children: 5      # free-tier rate limits; upstream default 10 is too hot
+  max_concurrent_children: 10     # desktop default (parity audit 2026-12-04); LiteLLM router absorbs 429s via fallbacks
   inherit_mcp_toolsets: true
 auxiliary:
   # --- cheap classification / tiny-write tasks -> light chain
@@ -109,36 +109,7 @@ toolsets:
 # turn. MCP servers (filesystem, agentmail, github) defer automatically.
 tools:
   tool_search:
-    enabled: on
-    defer:
-      - computer_use
-      - session_search
-      - image_generate
-      - video_generate
-      - xai_video_edit
-      - xai_video_extend
-      - video_analyze
-      - x_search
-      - text_to_speech
-      - cronjob_manage
-      - manage_connections
-      - todo_list
-      - process_manage
-      - vision_analyze
-      - kanban_attach
-      - kanban_attach_url
-      - kanban_attachments
-      - kanban_block
-      - kanban_comment
-      - kanban_complete
-      - kanban_create
-      - kanban_heartbeat
-      - kanban_link
-      - kanban_list
-      - kanban_request_changes
-      - kanban_request_review
-      - kanban_show
-      - kanban_unblock
+    enabled: auto          # desktop default (threshold 5% of context); the old explicit defer list is dropped (parity audit)
 
 cron:
   allow_agent_scheduling: true   # let scheduled runs manage follow-up jobs too
@@ -196,3 +167,20 @@ mcp_servers:
 # connects and the bot believes it has no browser (owner 55515644).
 browser:
   cdp_url: "http://127.0.0.1:9222"
+
+# Tool-use discipline (root cause of "narrates, then stops with 0 tool calls", measured
+# runs 47396422312, 47400591900, 47403515576). Hermes injects its tool-use enforcement
+# guidance only when the MODEL NAME matches gpt/codex/grok/deepseek/kimi/qwen/glm/
+# minimax/mimo/mistral ("auto"). Our router aliases are called heavy-model/fast-model/
+# light-model, which match nothing, so the agent never got the guidance that desktop
+# Hermes gets with a real model name. intent_ack_continuation "auto" only covers the
+# codex_responses api mode; true covers chat-completions too ("stops after stating
+# intent" -> nudge and loop, max 2 per turn). Docs: hermes-agent.nousresearch.com
+# configuration, agent.tool_use_enforcement / agent.intent_ack_continuation.
+agent:
+  tool_use_enforcement: true
+  intent_ack_continuation: true
+
+# Filesystem checkpoints before file changes (/rollback). Desktop default is off; free, so on.
+checkpoints:
+  enabled: true
