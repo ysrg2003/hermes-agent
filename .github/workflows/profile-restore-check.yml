@@ -52,6 +52,17 @@ jobs:
           grep -q 'restore: OK' /tmp/restore.txt || { echo "RESTORE_RESULT: FAIL - no archive restored"; exit 1; }
           echo "RESTORE_RESULT: PASS"
 
+      - name: List what the archive actually restored
+        run: |
+          echo "--- top level ---"
+          docker exec nb-desktop bash -lc "ls -la /opt/data/browser-profile | head -20"
+          echo "--- sign-in files ---"
+          for f in "Default/Cookies" "Default/Network/Cookies" "Local State" "Default/Preferences" "Default/Login Data" "Default/Web Data"; do
+            docker exec nb-desktop bash -lc "if [ -f '/opt/data/browser-profile/$f' ]; then stat -c '%s  $f' '/opt/data/browser-profile/$f'; else echo 'MISSING  $f'; fi"
+          done
+          echo "--- chrome launch dir ---"
+          docker exec nb-desktop bash -lc "grep -n 'user-data-dir' /opt/data/workspace/config/browser.sh | head -5"
+
       - name: Assert the signed-in account
         env:
           OWNER_ACCOUNT: ${{ secrets.GOOGLE_OWNER_ACCOUNT }}
