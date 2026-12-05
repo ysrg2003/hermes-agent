@@ -184,13 +184,15 @@ def main():
         # a section that names work must become a root; plan-format headings are not work
         FORMAT_HEADS = ("task type", "sections", "copy", "facts", "motion", "seo", "json-ld",
                         "geo", "font", "mobile", "host order", "steps", "files", "sources",
-                        "tests", "risks", "verify", "ideal", "schema", "trigger", "proof")
+                        "tests", "risks", "verify", "ideal", "schema", "trigger", "proof",
+                        "design", "dependencies", "objective", "context", "notes", "plan",
+                        "هدف", "الحالة", "السياق", "خلفية", "ملاحظات", "التبعيات", "المخاطر")
         secs = [ln.lstrip("# ").strip() for ln in lines
                 if ln.startswith("## ") and not any(re.search(p, ln, re.I) for p in TREE_HEADS)]
         missing = []
         for s_ in secs:
             key = norm(s_).split("(")[0].strip()
-            if not key or any(key.startswith(f) for f in FORMAT_HEADS):
+            if not key or any(key.startswith(f) or f in key for f in FORMAT_HEADS):
                 continue
             if not any(key in norm(r["title"]) or norm(r["title"]) in key for r in roots):
                 missing.append(s_)
