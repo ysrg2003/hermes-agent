@@ -96,7 +96,22 @@ def check(now, runs_fn=runs_since, send_fn=send_telegram):
 
 
 def main():
-    result = check(dt.datetime.now(dt.timezone.utc))
+    now = dt.datetime.now(dt.timezone.utc)
+    if os.environ.get("WATCHDOG_FORCE") == "true":
+        # Test path (manual dispatch only): prove both halves of the alarm work
+        # - the API query and a real Telegram delivery - without pretending a
+        # session is missing. The message says it is a test.
+        starts = [now.replace(hour=h, minute=m, second=0, microsecond=0) for h, m in STARTS]
+        last = max([s for s in starts if s <= now], default=None)
+        try:
+            found = runs_since(last) if last else []
+            print(f"watchdog: FORCE api ok, runs since {last.isoformat() if last else '-'}: {len(found)}")
+        except Exception as exc:  # noqa: BLE001 - report, never hide
+            print(f"watchdog: FORCE api FAILED: {exc}")
+        sent = send_telegram("🧪 اختبار تنبيه هيرمس: القناة شغالة. (مش إنذار حقيقي)")
+        print(f"watchdog: FORCE telegram sent={sent}")
+        return
+    result = check(now)
     if result is None:
         print("watchdog: nothing due")
     else:
