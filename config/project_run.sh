@@ -345,7 +345,17 @@ fi
 # image build the runner pulled (run 47424318638: "Cannot initialize /opt/data/sessions:
 # Permission denied", rc=1, while the same code worked on another runner). Open the mounted
 # dirs to every uid; a+rwX never changes the executable bit git tracks.
-chmod -R a+rwX "/tmp/hermes-project-state/${SLUG}" 2>/dev/null || true
+# Stock Hermes refuses to start once a provider is configured if /opt/data is group/world
+# writable ("unsafe_control_permissions"). Give the state dir to the container user instead of
+# opening it to everyone; fall back to the old open mode only if the chown is not possible.
+H_UID="$(docker run --rm --entrypoint id "$IMG" -u hermes 2>/dev/null)"; H_GID="$(docker run --rm --entrypoint id "$IMG" -g hermes 2>/dev/null)"
+if [ -n "$H_UID" ] && [ -n "$H_GID" ] && sudo -n chown -R "${H_UID}:${H_GID}" "/tmp/hermes-project-state/${SLUG}" 2>/dev/null; then
+  chmod -R go-w "/tmp/hermes-project-state/${SLUG}" 2>/dev/null || sudo -n chmod -R go-w "/tmp/hermes-project-state/${SLUG}"
+  say "state dir owned by container user ${H_UID}:${H_GID}, mode $(stat -c %a "/tmp/hermes-project-state/${SLUG}")"
+else
+  chmod -R a+rwX "/tmp/hermes-project-state/${SLUG}" 2>/dev/null || true
+  say "WARNING: could not chown the state dir; left world-writable, stock may refuse to start"
+fi
 [ -d "$WS" ] && chmod -R a+rwX "$WS" 2>/dev/null || true
 
 # Parity probe (desktop Hermes defaults vs our effective config), measured in the real image.
