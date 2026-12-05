@@ -1,0 +1,80 @@
+# Restore check (owner via main, 2026-12-05): prove the saved browser profile
+# comes back signed in on the account that owns the notebooks.
+#
+# It asserts the ACCOUNT, not that a page rendered: the notebook only the owning
+# account can see must be present, and if the owner handle is stored as a secret
+# the signed-in account page must contain it. No address is ever printed - run
+# logs on this public repo would publish it.
+name: Profile restore check
+on:
+  workflow_dispatch:
+    inputs:
+      notebook_id:
+        description: 'Notebook id to look for (default centum-landing)'
+        required: false
+        default: 'aa9dbe98-cb7d-4c12-99a9-105a0f6f3950'
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare env file
+        env:
+          BROWSER_PROFILE_KEY: ${{ secrets.BROWSER_PROFILE_KEY }}
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+        run: |
+          mkdir -p .hermes-memory
+          touch .hermes-memory/.env
+          [ -n "${BROWSER_PROFILE_KEY:-}" ] && echo "BROWSER_PROFILE_KEY=$BROWSER_PROFILE_KEY" >> .hermes-memory/.env
+          [ -n "${HERMES_VAULT_PAT:-}" ] && echo "HERMES_VAULT_PAT=$HERMES_VAULT_PAT" >> .hermes-memory/.env
+          echo "env keys: $(cut -d= -f1 .hermes-memory/.env | tr '\n' ' ')"
+
+      - name: Start the container
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin || true
+          IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+          docker pull "$IMG"
+          docker run -d --name nb-desktop --user hermes --network host \
+            --env-file "$(pwd)/.hermes-memory/.env" -e HOME=/opt/data \
+            -v "$(pwd)/.hermes-memory:/opt/data" -v "$(pwd):/opt/data/workspace" \
+            -w /opt/data/workspace --entrypoint /bin/bash "$IMG" -lc 'sleep 900'
+          sleep 3
+
+      - name: Restore the profile
+        run: |
+          docker exec nb-desktop bash -lc 'bash config/browser.sh restore' 2>&1 | tee /tmp/restore.txt
+          grep -q 'restore: OK' /tmp/restore.txt || { echo "RESTORE_RESULT: FAIL - no archive restored"; exit 1; }
+          echo "RESTORE_RESULT: PASS"
+
+      - name: Assert the signed-in account
+        env:
+          OWNER_ACCOUNT: ${{ secrets.GOOGLE_OWNER_ACCOUNT }}
+        run: |
+          NB="${{ inputs.notebook_id }}"
+          docker exec nb-desktop bash -lc "B=\$(command -v google-chrome || command -v chromium || command -v chromium-browser); echo BIN=\$B; timeout 120 \"\$B\" --headless=new --no-sandbox --disable-gpu --user-data-dir=/opt/data/browser-profile --virtual-time-budget=25000 --dump-dom 'https://notebook.google.com/notebook/$NB?authuser=2' > /tmp/nb.html 2>/tmp/nb.err; echo DOM_BYTES=\$(wc -c < /tmp/nb.html)" | tee /tmp/dom.txt
+          grep -q 'DOM_BYTES=' /tmp/dom.txt || { echo "ACCOUNT_RESULT: FAIL - chrome produced no dom"; exit 1; }
+          if docker exec nb-desktop bash -lc "grep -qi 'centum-landing' /tmp/nb.html"; then
+            echo "NOTEBOOK_VISIBLE: PASS (this session can see centum-landing)"
+          else
+            echo "NOTEBOOK_VISIBLE: FAIL (centum-landing not in the page - wrong account or signed out)"
+            docker exec nb-desktop bash -lc "head -c 400 /tmp/nb.err" || true
+            exit 1
+          fi
+          if [ -n "${OWNER_ACCOUNT:-}" ]; then
+            docker exec nb-desktop bash -lc "timeout 90 \$(command -v google-chrome || command -v chromium || command -v chromium-browser) --headless=new --no-sandbox --disable-gpu --user-data-dir=/opt/data/browser-profile --virtual-time-budget=20000 --dump-dom 'https://myaccount.google.com/' > /tmp/acct.html 2>/dev/null; grep -c -- '$OWNER_ACCOUNT' /tmp/acct.html" > /tmp/acct.txt || true
+            HITS=$(cat /tmp/acct.txt | tr -dc '0-9' | tail -c 4)
+            echo "ACCOUNT_MATCH_HITS: ${HITS:-0}"
+            if [ "${HITS:-0}" -ge 1 ]; then echo "ACCOUNT_RESULT: PASS (signed-in account is the owner)"; else echo "ACCOUNT_RESULT: FAIL (owner handle not present on the account page)"; exit 1; fi
+          else
+            echo "ACCOUNT_RESULT: SKIPPED - GOOGLE_OWNER_ACCOUNT secret is not set, only NOTEBOOK_VISIBLE was asserted"
+          fi
+
+      - name: Close the container
+        if: always()
+        run: docker rm -f nb-desktop || true
