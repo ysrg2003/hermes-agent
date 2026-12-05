@@ -421,8 +421,20 @@ jobs:
             if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
               BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
               BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt، وبعد كده سجّل إيصال بس (من غير نص الرسالة خالص) في /opt/data/workspace/.hermes-memory/memories/briefing-receipts.log: سطر واحد فيه تاريخ القاهرة، وحالة الإرسال (sent أو failed)، ورقم الرسالة اللي رجع من تيليجرام لو موجود، ووقت الإرسال. ممنوع تكتب نص الرسالة في أي ملف جوه الريبو"
-              ( sleep 25; docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1 || log_err briefing-cron "cron create failed rc=$?" ) &
-              tg_send "⏰ التذكير الصباحي متجدول جوه الجلسة الحية."
+              # Owner 2026-12-05 via main: never tell the user "scheduled" before it IS scheduled.
+              # This line used to fire immediately while the cron create ran 25s later in the
+              # background, so a failed create still read as success (the 10:38 message was this
+              # line). The message now waits for the create's own exit code: success on rc=0, an
+              # explicit failure line otherwise, so the user never gets a false "scheduled".
+              ( sleep 25
+                if docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live \
+                     hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 \
+                     > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1; then
+                  tg_send "⏰ التذكير الصباحي متجدول جوه الجلسة الحية."
+                else
+                  log_err briefing-cron "cron create failed rc=$?"
+                  tg_send "⚠️ التذكير الصباحي ما اتجدولش: إنشاء الـ cron فشل. التفاصيل في session-logs/briefing-cron-create.log"
+                fi ) &
             fi
           else
             tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
