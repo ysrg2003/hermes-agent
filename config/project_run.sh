@@ -355,7 +355,8 @@ touch /tmp/project-run-start
 RUN_TASK="$TASK
 
 (تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.
-ما تقراش كود المشغّل أو الفحوصات (project_run.sh وconfig/*.py)، كل المطلوب في plan.md وknowledge/design_standard.md. اكتب index.html الأول وبعدين حسّن.\nملفات الصفحة كلها (index.html وFACTS.md وrobots.txt وsitemap.xml وllms.txt) تتحط في مجلد projects/${SLUG}/ مش في جذر المساحة، والنشر بيتم تلقائياً من المشغّل، فما تنشرش بنفسك ولا تفتح أنفاق.\nاتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.)"
+ما تقراش كود المشغّل أو الفحوصات (project_run.sh وconfig/*.py)، كل المطلوب في plan.md وknowledge/design_standard.md. اكتب index.html الأول وبعدين حسّن.\nملفات الصفحة كلها (index.html وFACTS.md وrobots.txt وsitemap.xml وllms.txt) تتحط في مجلد projects/${SLUG}/ مش في جذر المساحة، والنشر بيتم تلقائياً من المشغّل، فما تنشرش بنفسك ولا تفتح أنفاق.\nاتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.
+الشغل بند بند من todo.json: اقرأ todo.json ونفّذ كل بند تنفيذي بالترتيب، وكل بند لازم يسيب أثر على القرص. البنود اللي مالهاش فحص آلي بتتحقق بملف projects/${SLUG}/evidence/item-<رقم-البند>.md فيه سطر دليل واحد على الأقل (إيه اللي اتعمل + اسم الملف أو الأمر أو القياس). أي بند بدون أثر = بند ناقص والمشروع ما بيتسلّمش.)"
 # One agent pass, factored out of the retry loop so the quality gate below can
 # send Hermes a repair pass with the same container, env and mounts.
 hermes_pass() {
@@ -418,6 +419,7 @@ PLAN_TASK="$TASK
 ## Font + CLS      (system font أو self-host، ممنوع Tailwind من CDN، ومساحة محجوزة للصور والنصوص)
 ## Mobile          (390px، بدون تمرير أفقي)
 ## Host order      (cloudflare ثم vercel ثم gh-pages)
+## To-do tree      (شجرة مهام متداخلة، مسافتين لكل مستوى: مرحلة -> مجموعة -> بند تنفيذي. 10 بنود تنفيذية على الأقل، وفيها مرحلة تحقق ونشر. كل بند تنفيذي يقول إيه هيتعمل على أنهي ملف أو بأي أمر.)
 لو المهمة بسيطة من خطوة واحدة، اكتب سطر واحد بس: trivial: <السبب>. ما تنفذش المهمة في الرد ده.
 لو نوع المهمة مفيش له ملف في knowledge/ideal/ أو فيه حاجة مش متأكد منها: اتبع مهارة ask-ai (شوف knowledge/asked/ الأول، وبعدين اسأل google.com/ai) قبل ما تكتب الخطة.)"
 # plan_pass: run a pass, and if plan.md did not change (fenjan-v8 round 2: 0 tool calls, plan untouched)
@@ -453,6 +455,28 @@ while : ; do
 (خطتك في plan.md اترفضت من فحص الخطة. أعد كتابة plan.md كامل بعد ما تضيف البنود الناقصة دي بالظبط (كل بند فيه المطلوب ومثال)، وما تنفذش المهمة لسه. الأمثلة تحت كافية، ما تحتاجش تقرا كود الفحص:
 $(printf '%s\n' "$PLAN_OUT" | head -80))"
 done
+
+# ---------------------------------------------------------------- to-do gate
+# Owner directive via main 2026-12-05: the plan is not work until it is a tree of
+# items, and the gate - not the planner - owns completeness: config/todo_gate.py
+# appends every checkable line of knowledge/design_standard.md the planner missed,
+# one leaf per sentence, and writes todo.json. config/todo_track.py later proves each
+# leaf or blocks delivery. A plan with no tree gets one revision and then no build.
+TODO_JSON="$WS/todo.json"
+if [ "${PLAN_RC:-0}" -eq 0 ]; then
+  TG_OUT="$(python3 config/todo_gate.py "$WS/plan.md" "$TASK" --out "$TODO_JSON" 2>&1)"; TG_RC=$?
+  say "todo gate round 0: $(printf '%s\n' "$TG_OUT" | head -1)"
+  if [ "$TG_RC" -ne 0 ]; then
+    printf '%s\n' "$TG_OUT" | grep -a '^FAIL' | while IFS= read -r L; do say "todo-gate-fail | $L"; done
+    plan_pass "$TASK
+
+(الخطة اترفضت من بوابة المهام لأنها مش شجرة مهام كاملة. أعد كتابة plan.md وأضف قسم ## To-do tree بالشكل المطلوب بالظبط، وما تنفذش المهمة. البنود الناقصة:
+$(printf '%s\n' "$TG_OUT" | head -40))"
+    TG_OUT="$(python3 config/todo_gate.py "$WS/plan.md" "$TASK" --out "$TODO_JSON" 2>&1)"; TG_RC=$?
+    say "todo gate round 1: $(printf '%s\n' "$TG_OUT" | head -1)"
+    [ "$TG_RC" -ne 0 ] && PLAN_RC=3
+  fi
+fi
 
 # A landing_page task is only done when a page exists. fenjan-v12: the build pass read plan.md, said
 # "I start writing index.html" and stopped; FACTS.md counted as "changed", so no retry and rc=0 with
@@ -638,6 +662,36 @@ $(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
   done
 fi
 
+# ---------------------------------------------------------------- to-do tracker
+# Owner directive via main 2026-12-05: nothing is skipped, however small. Every leaf of
+# todo.json carries a machine check (file exists / a named seo_check line passes / the
+# motion set passes / the layout lines pass / the live URL answers 200). One targeted
+# repair pass naming the open items, then the run reports failure with the list. The
+# agent saying "done" closes nothing.
+TODO_OPEN=0; TODO_COUNT=""
+if [ -f "$TODO_JSON" ] && [ -n "$GATE_DIR" ]; then
+  track() { python3 config/todo_track.py "$TODO_JSON" --url "$GATE_URL" --dir "$GATE_DIR" --facts "$GATE_DIR/FACTS.md" 2>&1; }
+  T_OUT="$(track)"; T_RC=$?
+  say "todo track round 1: $(printf '%s\n' "$T_OUT" | grep -a '^TRACK:' | tail -1)"
+  if [ "$T_RC" -ne 0 ]; then
+    OPENLIST="$(printf '%s\n' "$T_OUT" | grep -aE '^(OPEN|FAILED)' | head -40)"
+    printf '%s\n' "$OPENLIST" | while IFS= read -r L; do say "todo-open | $L"; done
+    hermes_pass "$TASK
+
+(فحص المهام لسه فيه بنود مفتوحة أو فاشلة. نفّذ البنود دي بالظبط وخلّي كل بند يسيب أثر على القرص: سكرين شوت أو ملف projects/${SLUG}/evidence/item-<رقم-البند>.md فيه سطر دليل. ما تنهيش الرد قبل ما كل بند يبقى له أثر:
+$(printf '%s\n' "$OPENLIST"))" 1500
+    PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | grep -aE '^https://' | tail -1)"
+    [ -n "$PUB_URL" ] && GATE_URL="$PUB_URL"
+    T_OUT="$(track)"; T_RC=$?
+    say "todo track round 2: $(printf '%s\n' "$T_OUT" | grep -a '^TRACK:' | tail -1)"
+  fi
+  TODO_COUNT="$(printf '%s\n' "$T_OUT" | grep -a '^TRACK:' | tail -1 | sed 's/^TRACK: //')"
+  if [ "$T_RC" -ne 0 ]; then
+    TODO_OPEN=1
+    printf '%s\n' "$T_OUT" | grep -aE '^(OPEN|FAILED)' | head -40 | while IFS= read -r L; do say "todo-still-open | $L"; done
+  fi
+fi
+
 # ---------------------------------------------------------------- rule 5
 # A project run NEVER modifies .github/workflows. A broken workflow file takes
 # the live bot down (run 47337759459 changed hermes.yml in its workspace).
@@ -685,12 +739,16 @@ fi
 # Results are pushed to the project's own repo only. The chat run reads
 # projects/status/<slug>.json from the public repo and tells the user in his
 # language; a project run itself never speaks to him (rule 1).
-if [ "$RC" != "0" ]; then
+if [ "${TODO_OPEN:-0}" = 1 ]; then
+  status failed "بنود لسه مفتوحة - الشغل مش مكتمل: ${TODO_COUNT:-unknown}"
+  say "todo tracker: still open after one repair pass - run marked failed"
+  RC=6
+elif [ "$RC" != "0" ]; then
   status blocked "agent exit code $RC"
 elif [ -z "$CHANGED" ] && [ "${ANSWER_CHARS:-0}" -lt 15 ]; then
   status noop "agent exited 0, changed nothing in the workspace, and its answer was empty or one word"
 else
-  status done "agent finished: workspace=$([ -n "$CHANGED" ] && echo changed || echo unchanged), answer_chars=${ANSWER_CHARS:-0}"
+  status done "agent finished: workspace=$([ -n "$CHANGED" ] && echo changed || echo unchanged), answer_chars=${ANSWER_CHARS:-0}, todo=${TODO_COUNT:-none}"
 fi
 
 # Publish the status file to its OWN branch, never to main (rule 2). The chat
