@@ -441,13 +441,19 @@ while : ; do
 $(printf '%s\n' "$PLAN_OUT" | head -80))"
 done
 
+# A landing_page task is only done when a page exists. fenjan-v12: the build pass read plan.md, said
+# "I start writing index.html" and stopped; FACTS.md counted as "changed", so no retry and rc=0 with
+# no page. For page tasks, only non-markdown files count as work, and the retry fires on that alone.
+PAGETASK=0
+grep -aqiE 'task type:? *landing_page' "$WS/plan.md" 2>/dev/null && PAGETASK=1
+FINDEX=(); [ "$PAGETASK" = 1 ] && FINDEX=(-not -name '*.md')
 if [ "${PLAN_RC:-0}" -eq 0 ]; then
 for ATTEMPT in 1 2 3; do
   hermes_pass "$RUN_TASK"
   RC=$?
   if [ "$ATTEMPT" -lt 3 ]; then
-    CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' -not -name plan.md 2>/dev/null | head -1)"
-    if [ -z "$CH1" ] && grep -aq ', 0 tool calls' "/tmp/project-${SLUG}.log"; then
+    CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' -not -name plan.md ${FINDEX[@]+"${FINDEX[@]}"} 2>/dev/null | head -1)"
+    if [ -z "$CH1" ] && { [ "$PAGETASK" = 1 ] || grep -aq ', 0 tool calls' "/tmp/project-${SLUG}.log"; }; then
       say "attempt ${ATTEMPT} made 0 tool calls and changed nothing - pass $((ATTEMPT+1)) with a nudge"
       RUN_TASK="$TASK
 
@@ -697,5 +703,8 @@ if [ -n "$PROJECT_REPO" ] && [ -n "${GH_TOKEN:-}" ] && [ -d "$WS/.git" ]; then
 fi
 
 if [ "$RC" = "0" ] && [ -z "$CHANGED" ]; then RC=4; fi
+if [ "$RC" = "0" ] && [ "${PAGETASK:-0}" = 1 ] && [ -z "${GATE_URL:-}" ]; then
+  say "page task finished with no published page - marking failed (rc=5)"; RC=5
+fi
 say "project run end slug=$SLUG rc=$RC"
 exit "$RC"
