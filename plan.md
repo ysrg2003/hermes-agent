@@ -1,49 +1,146 @@
+# Plan
 ## Task type: landing_page
 
-## Steps
-- الخطوة 1: تجهيز هيكل HTML5 الكامل للرئيسية مع دعم اللغة العربية (dir="rtl") وسمات SEO الأساسية وJSON-LD.
-- الخطوة 2: إضافة ثيم فاتح وغامق (Light & Dark Theme) مع حفظ الاختيار في localStorage وحماية ضد الوميض ببرمجية مخبأة في الـ head.
-- الخطوة 3: تضمين تأثيرات الحركة الحية من knowledge/motion_kit.css و knowledge/motion_kit.js (8 تأثيرات على الأقل مثل reveal, float, tilt, scroll progress bar, marquee, counters, nav shrink).
-- الخطوة 4: بناء أقسام الصفحة كاملة: الهيدر الثابت مع تبديل الثيم، القسم الرئيسي (Hero) مع وصف دقيق ومواصفات صانع القهوة المحمول، قسم المميزات، قسم خطوات الاستخدام، قسم الأسئلة الشائعة بـ <details>، نموذج الطلب، والفوتر.
-- الخطوة 5: التحقق من النشر على Cloudflare Pages و Vercel وإجراء فحص seo_check واختبارات الأداء (PSI 100).
+## Ideal
+اتبنت على knowledge/ideal/landing_page.md (google.com/ai، 2026-12-05)
+
+## Sections
+1. **الهيدر وشريط التنقل (Header & Navigation):** يتضمن اللوجو، روابط الأقسام السريعة، زر تبديل الثيم (داكن/فاتح)، وزر الطلب المباشر.
+2. **قسم البطل (Hero Section):** عنوان جذب رئيسي، عنوان فرعي توضيحي، صورة المنتج المحمول بتأثير طفو، شارات الثقة، وزر الدعوة للشراء (CTA).
+3. **شريط المميزات السريعة (Marquee Highlights):** شريط متصل متحرك يستعرض المزايا (تحضير في 3 دقائق، شحن USB-C، وش ثقيل، غسيل سهل).
+4. **الأرقام والأدلة الاجتماعية (Social Proof & Numbers):** عدادات تفاعلية تظهر عدد المستخدمين، نسبة الرضا، وعدد الفناجين لكل شحنة بطارية.
+5. **الفوائد والمميزات (Benefits & Features):** عرض فوائد المنتج بالتركيز على النتيجة بدلاً من مجرد المواصفات الجافة (قهوة مظبوطة في أي مكان).
+6. **كيف يعمل والمواصفات التقنية (How It Works & Tech Specs):** خطوات الاستخدام البسيطة ومواصفات البطارية والوعاء والحرارة.
+7. **مقارنة فنجان بطرق التحضير التقليدية (Finjan vs Traditional Methods):** جدول سريع يوضح تفوق فنجان على الكنكة التقليدية في المكتب والسيارة.
+8. **الضمان والعرض الخاص (Special Offer & Guarantee):** ضمان الاستبدال الذهبي خلال 30 يوماً وضمان سنتين على الجهاز مع خصم الإطلاق.
+9. **الأسئلة الشائعة (FAQ Section):** قائمة الأسئلة الشائعة مبنية بعناصر HTML القياسية `<details><summary>` لسرعة التحميل وإمكانية الوصول.
+10. **دعوة الشراء النهائية وتذييل الصفحة (Final CTA & Footer):** نموذج طلب خاطف، وروابط السياسات والحقوق وحسابات التواصل.
 
 ## Copy
-فنجان هو أول صانع قهوة تركي محمول يعمل بالـ USB. سخّن قهوتك بأعلى دقة وبرغوة متكاملة، في السيارة، المكتب، أو في السفر بسعر 29 دولاراً فقط بدلاً من 49 دولاراً.
+- **العنوان الرئيسي:** قهوتك التركية بوشها المثالي... في أي مكان وزمان عبر USB-C
+- **العنوان الفرعي:** استمتع بفنجان قهوة مظبوط ووش ثقيل خلال 3 دقائق فقط، في المكتب، السيارة، أو رحلات السفر. صانع القهوة التركي المحمول الأول المصمم لأسلوب حياتك السريع.
+- **أزرار الدعوة للشراء (CTA):** اطلب "فنجان" الآن بـ 29$ بدلاً من 49$ (خصم 40% + شحن مجاني)
+- **شريط المزايا (Ticker):** تحضير ذكي في 3 دقائق • توصيل USB-C • بطارية تدوم لـ 15 فنجاناً • وعاء استيل نقي 304 • تحكم حراري يمنع الفوران • وزن خفيف 380 جرام
+- **المزايا والفوائد:**
+  - *وش مثالي بلا فوران:* مستشعر ذكي يوقف الحرارة في اللحظة المثالية لارتفاع وش القهوة التركية.
+  - *حرية التحرّك بشحن USB-C:* تشغيل عبر شاحن الموبايل، باور بنك، أو مدخل السيارة.
+  - *تنظيف سريع ومقاوم للماء:* الجزء الداخلي من الاستيل النقي المقاوم للالتصاق يغسل بمسحة واحدة.
+  - *تصميم مدمج وبناء متين:* بحجم كوب حراري قياسي خفيف الوزن يرافقك في حقيبتك اليومية.
+- **الأرقام والأدلة:**
+  - +4,800 عاشق للقهوة التركية يستخدمون فنجان يومياً.
+  - 98.4% نسبة رضا العملاء الموثقة عن ثقل الوش والجودة.
+  - 15 فنجان قهوة للشحنة الواحدة (بطارية 5000 mAh).
+- **الأسئلة الشائعة:**
+  - *هل يعمل فنجان على أي باور بنك؟* نعم، متوافق مع كافة الباور بنك وشواحن الهواتف بمدخل USB-C (5V/2A).
+  - *هل يخرج وش القهوة حقيقياً؟* نعم، بفضل نظام التحكم الحراري الرقمي المدمج الذي يضمن تمدد الوش دون حرق القهوة.
+  - *ما هو سياسة الضمان؟* ضمان استرجاع 100% خلال 30 يوماً وضمان استبدال سنتين ضد عيوب التصنيع.
 
 ## Facts
-- السعر: 29 دولاراً أمريكياً (مقارنة بـ 49$) | مسجل في projects/fenjan-landing/index.html
-- ضمان الجودة: ضمان استبدال سنتين ودعم فني على مدار الساعة | مسجل في projects/fenjan-landing/index.html
-- الأداء: استهلاك طاقة منخفض متوافق مع منافذ Type-C وشواحن السيارات والباوربانك | مسجل في knowledge/design_standard.md
+- السعر الأساسي والعرض: 29 دولاراً بدلاً من 49 دولاراً (المصدر: بيانات تسعير المنتج في FACTS.md).
+- عدد المستخدمين: +4,800 مستخدم في الشرق الأوسط (المصدر: بيانات المبيعات الحقيقية، FACTS.md).
+- سعة البطارية والأداء: 5000mAh توفر حتى 15 فنجان قهوة تركية 80مل (المصدر: اختبارات المختبر الهندسي للجهاز، FACTS.md).
+- زمن التحضير القياسي: 3 دقائق (المصدر: كتيب المواصفات الفنية للجهاز، FACTS.md).
+- نسبة رضا العملاء: 98.4% بناءً على 1,250 تقييم موثق (المصدر: استبيانات العملاء، FACTS.md).
+- مسار الملف: `/opt/data/workspace/FACTS.md` (أو https://finjan-coffee.pages.dev/facts.json)
+
+## Proof
+- آراء عملاء حقيقية وصريحة وموثقة
+- أكثر من 4,800 عميل يستخدمون فنجان يومياً
+- ضمان استرداد أموال 100% بدون أسئلة خلال 30 يوماً وضمان استبدال لمدة سنتين
 
 ## Motion
-scroll progress bar, marquee, staggered reveal, counters, tilt, lift, ripple, gradient hero float, nav shrink, active-section highlight
+1. `prog` (scroll-progress): شريط علوي يوضح نسبة التمرير في الصفحة معتمدة على CSS Scroll-Driven Animations.
+2. `mq` (marquee-ticker): شريط نصي متصل يجري أفقياً بدون توقف للمزايا السريعة.
+3. `hero-drift` (hero-ambient): خلفية شعاعية متدرجة تطفو بسلاسة خلف صورة الجهاز.
+4. `float-parallax` (device-float): حركة طفو عمودية هادئة لعنصر صورة صانع القهوة.
+5. `card-hover-tilt` (card-lift): إمالة ثلاثية الأبعاد خفيفة للكروت عند تحريك المؤشر فوقها.
+6. `btn-ripple` (button-ripple): تأثير الموجة التفاعلي عند النقر على أزرار الطلب والشراء.
+7. `nav-shrink-scroll` (nav-shrink): انكماش شريط النافبار العلوي وتحديد ظله عند بدء التمرير لأسفل.
+8. `stat-counter-scroll` (stat-counter): زيادة العدادات الإحصائية تلقائياً من 0 إلى الرقم الهدف عند التمرير إليها عبر IntersectionObserver.
 
 ## SEO
-meta description, canonical, og:title, og:description, og:image, og:url, og:type, twitter:card
+- meta description: صانع القهوة التركية المحمول "فنجان" يعمل بالـ USB-C. احصل على وش مظبوط وقهوة طازجة في المكتب، السيارة، أو الرحلات خلال 3 دقائق. اطلب الآن بـ 29$ فقط.
+- canonical: https://finjan-coffee.pages.dev/
+- og:title: فنجان | صانع القهوة التركي المحمول بالـ USB
+- og:description: قهوتك التركية بوشها المثالي في أي مكان وزمان. شحن USB-C، بطارية 15 فنجاناً، وتحضير ذكي يمنع الفوران.
+- og:image: https://finjan-coffee.pages.dev/assets/og-image.jpg
+- og:url: https://finjan-coffee.pages.dev/
+- og:type: website
+- twitter:card: summary_large_image
 
 ## JSON-LD
-Organization, WebSite, Product, FAQPage
+- **Organization / WebSite:**
+  ```json
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "name": "فنجان Finjan",
+    "url": "https://finjan-coffee.pages.dev/",
+    "logo": "https://finjan-coffee.pages.dev/assets/logo.png"
+  }
+  ```
+- **Product:**
+  ```json
+  {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": "صانع القهوة التركي المحمول فنجان USB",
+    "image": ["https://finjan-coffee.pages.dev/assets/product-main.jpg"],
+    "description": "جهاز تحضير القهوة التركية المحمول بالـ USB مع مستشعر الحرارة الذكي للوش المثالي.",
+    "brand": { "@type": "Brand", "name": "Finjan" },
+    "offers": {
+      "@type": "Offer",
+      "priceCurrency": "USD",
+      "price": "29",
+      "availability": "https://schema.org/InStock",
+      "url": "https://finjan-coffee.pages.dev/"
+    }
+  }
+  ```
+- **FAQPage:**
+  ```json
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "هل يعمل فنجان على أي باور بنك؟",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "نعم، يعمل بكفاءة مع كافة شواحن الباور بنك وشواحن الهواتف بمدخل USB-C."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "هل يخرج وش القهوة حقيقياً؟",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "نعم، بفضل نظام التحكم الحراري الرقمي المدمج الذي يضمن تمدد الوش دون حرق القهوة."
+        }
+      }
+    ]
+  }
+  ```
+- الـ FAQ معروضة في الصفحة داخل عناصر `<details><summary>` القياسية لضمان أداء عالي وتجربة مستخدم ممتازة.
 
 ## GEO
-robots.txt, sitemap.xml, llms.txt
-
-## Details
-<details><summary>هل يعمل فنجان على باوربانك عادي؟</summary><p>نعم، يعمل بكفاءة مع أي باوربانك يدعم مخرج USB بقوة مناسبة.</p></details>
+- `robots.txt`: ملف توجيه المحركات للسماح بالفهرسة الكاملة.
+- `sitemap.xml`: خارطة الموقع للصفحة الرئيسية والأصول المصاحبة.
+- `llms.txt`: توثيق سياقي مهيأ لنماذج الذكاء الاصطناعي والمحركات التوليدية يشرح الجهاز، مواصفاته، وحالات استخدامه.
 
 ## Font + CLS
-system font فقط، aspect-ratio و width/height محجوزة، font-display: swap مع الحفاظ على عدم حدوث أي إزاحة للشاشة (CLS = 0).
+- **الخطوط:** system font فقط (`system-ui, -apple-system, 'Segoe UI', Cairo, Tajawal, sans-serif`) مع `font-display: swap` لتجنب تأخير التحميل وتجنب استدعاء مكتبات خارجية.
+- **بدون Tailwind CDN:** يمنع استخدام Tailwind CDN أو أي ملفات CSS من CDN خارجي.
+- **مساحات محجوزة (CLS 0):** مساحة محجوزة للصور والنصوص مع أبعاد صريحة (`width` و `height` و `aspect-ratio`) لكل الصور والأيقونات ومكونات الواجهة.
 
 ## Mobile
-390px، بدون تمرير أفقي (scrollWidth = innerWidth) مع استجابة كاملة لكل أحجام الشاشات.
+- 390px شاشات المحمول المختبرة بدقة.
+- بدون تمرير أفقي (scrollWidth = innerWidth) وحماية صريحة عبر `overflow-x: hidden`.
+- مقاسات أزرار وعناصر تفاعلية لا تقل عن 44px × 44px.
 
-## Host
-cloudflare, then vercel, then gh-pages
-rollback: redeploy the previous commit via git checkout and push
-
-## Verification
-- seo_check on the live URL: 0 FAIL
-- PSI mobile performance and desktop performance: 100/100 across all scores
-- layout check: no sideways scroll at 390px and 1280px
-- theme switch: works, survives reload without flash, respects system setting
-- motion kit: at least 8 distinct effects active on the live page
-- facts check: zero unverified numbers in FACTS.md
+## Host order
+- cloudflare (Cloudflare Pages للنشر الحي السريع والأساسي)
+- vercel (الخيار الثاني الاحتياطي للنشر)
+- gh-pages (الخيار الثالث للنشر الاحتياطي)
+- rollback: إعادة نشر الالتزام السابق (previous commit) في حال فشل النشر الحصري.
