@@ -6,11 +6,11 @@
 <title>فنجان | صانع القهوة التركي المحمول بالـ USB-C مع الوش المثالي</title>
 <meta name="description" content="صانع القهوة التركية المحمول فنجان يعمل بالـ USB-C. احصل على وش مظبوط وقهوة طازجة خلال 3 دقائق في المكتب، السيارة، أو الرحلات. اطلب الآن بـ 29$ فقط." />
 <link rel="canonical" href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/">
-<meta property="og:title" content="فنجان | صانع القهوة التركي المحمول بالـ USB">
-<meta property="og:description" content="قهوتك التركية بوشها المثالي في أي مكان وزمان. شحن USB-C، بطارية 15 فنجاناً، وتحضير ذكي يمنع الفوران.">
-<meta property="og:image" content="https://finjan-coffee.pages.dev/assets/og-image.jpg">
+<meta property="og:title" content="فنجان | صانع القهوة التركي المحمول بالـ USB-C مع الوش المثالي">
+<meta property="og:description" content="صانع القهوة التركية المحمول فنجان يعمل بالـ USB-C. احصل على وش مظبوط وقهوة طازجة خلال 3 دقائق في المكتب، السيارة، أو الرحلات. اطلب الآن بـ 29$ فقط.">
+<meta property="og:image" content="https://ysrg2003.github.io/hermes-agent/fenjan-v21/assets/og-image.jpg">
 <meta property="og:url" content="https://ysrg2003.github.io/hermes-agent/fenjan-v21/">
-<meta property="og:type" content="website">
+<meta property="og:type" content="product">
 <meta name="twitter:card" content="summary_large_image">
 <script>
 try{var t=localStorage.getItem("finjan_theme");if(!t)t=matchMedia("(prefers-color-scheme:light)").matches?"light":"dark";document.documentElement.setAttribute("data-theme",t);document.documentElement.style.setProperty('color-scheme',t);}catch(e){}
@@ -47,7 +47,27 @@ body {
   color: var(--tx);
   line-height: 1.6;
   overflow-x: hidden;
+  scroll-behavior: smooth;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.reveal.active {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@keyframes stagger-fade {
+  from { opacity: 0; transform: translateY(15px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.stagger-item {
+  animation: stagger-fade 0.5s ease forwards;
 }
 .scroll-prog {
   position: fixed; top: 0; left: 0; right: 0; height: 3px;
@@ -90,13 +110,38 @@ nav a:hover, nav a.active { color: var(--ac); }
 }
 .btn-primary:hover { transform: translateY(-3px); box-shadow: 0 6px 20px rgba(37,99,235,0.4); }
 .btn-primary:active { transform: scale(0.97); }
+.btn-primary {
+  position: relative; overflow: hidden;
+}
+.btn-primary::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 5px; height: 5px;
+  background: rgba(255, 255, 255, 0.5); opacity: 0; border-radius: 100%;
+  transform: scale(1, 1) translate(-50%); transform-origin: 50% 50%;
+}
+@keyframes ripple {
+  0% { transform: scale(0, 0); opacity: 1; }
+  20% { transform: scale(25, 25); opacity: 1; }
+  100% { opacity: 0; transform: scale(40, 40); }
+}
+.btn-primary:focus:not(:active)::after {
+  animation: ripple 1s ease-out;
+}
 
 .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
 
+@keyframes aurora {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
 .hero {
   padding: 80px 20px 60px;
   display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center;
   min-height: 80vh;
+  background: radial-gradient(circle at top right, rgba(143,168,255,0.08), transparent 50%),
+              radial-gradient(circle at bottom left, rgba(183,156,255,0.06), transparent 50%);
+  background-size: 200% 200%;
+  animation: aurora 15s ease infinite;
 }
 .hero-content h1 {
   font-size: clamp(2.2rem, 5vw, 3.7rem);
@@ -151,9 +196,9 @@ section:nth-of-type(even) { background-color: var(--bg2); }
 }
 .stat-card {
   background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 30px 20px;
-  transition: transform 0.2s, border-color 0.2s;
+  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.3s ease, border-color 0.2s;
 }
-.stat-card:hover { transform: translateY(-4px); border-color: var(--ac); }
+.stat-card:hover { transform: translateY(-8px) scale(1.02); border-color: var(--ac); box-shadow: 0 12px 30px rgba(0,0,0,0.15); }
 .stat-num { font-size: 2.5rem; font-weight: 800; color: var(--ac); margin-bottom: 8px; }
 .stat-label { font-size: 0.95rem; color: var(--mu); font-weight: 600; }
 
@@ -169,7 +214,7 @@ section:nth-of-type(even) { background-color: var(--bg2); }
   width: 50px; height: 50px; border-radius: 12px; background: color-mix(in srgb, var(--ac) 15%, transparent);
   color: var(--ac); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; margin-bottom: 20px;
 }
-.feature-card h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: 10px; }
+.feature-card h4 { font-size: 1.2rem; font-weight: 700; margin-bottom: 10px; }
 .feature-card p { color: var(--mu); font-size: 0.95rem; line-height: 1.6; }
 
 .comparison-table {
@@ -239,17 +284,17 @@ footer {
 <div class="scroll-prog"></div>
 
 <header id="navbar">
-  <a href="#" class="logo">☕ <span>فنجان</span></a>
+  <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/" class="logo">☕ <span>فنجان</span></a>
   <nav>
-    <a href="#features">المميزات</a>
-    <a href="#stats">الأرقام</a>
-    <a href="#comparison">المقارنة</a>
-    <a href="#pricing">العرض الخاص</a>
-    <a href="#faq">الأسئلة الشائعة</a>
+    <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#features">المميزات</a>
+    <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#stats">الأرقام</a>
+    <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#comparison">المقارنة</a>
+    <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#pricing">العرض الخاص</a>
+    <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#faq">الأسئلة الشائعة</a>
   </nav>
   <div class="header-actions">
     <button class="theme-btn" id="themeToggle" aria-label="تبديل الثيم">🌓</button>
-    <a href="#pricing" class="btn-primary">اطلب الآن</a>
+    <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#pricing" class="btn-primary">اطلب الآن</a>
   </div>
 </header>
 
@@ -259,15 +304,15 @@ footer {
       <h1>قهوتك التركية بوشها المثالي... <span>في أي مكان وزمان</span> عبر USB-C</h1>
       <p>استمتع بفنجان قهوة مظبوط ووش ثقيل خلال 3 دقائق فقط، في المكتب، السيارة، أو رحلات السفر. صانع القهوة التركي المحمول الأول المصمم لأسلوب حياتك السريع.</p>
       <div class="hero-ctas">
-        <a href="#pricing" class="btn-primary">اطلب "فنجان" الآن بـ 29$ (خصم 40%)</a>
+        <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#pricing" class="btn-primary">اطلب "فنجان" الآن بـ 29$ (خصم 40%)</a>
       </div>
       <div class="hero-proof">
-        <span>+4,800 مستخدم نشط في الشرق الأوسط يعتمدون على فنجان يومياً.</span>
+        <span>+4800 مستخدم نشط في الشرق الأوسط يعتمدون على فنجان يومياً.</span>
       </div>
     </div>
     <div class="hero-img-box">
       <div style="font-size: 6rem; margin-bottom: 20px;">☕⚡</div>
-      <h3 style="font-size: 1.3rem; margin-bottom: 8px;">فنجان Pro المحمول</h3>
+      <h2 style="font-size: 1.3rem; margin-bottom: 8px;">فنجان Pro المحمول</h2>
       <p style="color: var(--mu); font-size: 0.9rem;">بطارية 5000 mAh • تسخين ذكي • ستانلس ستيل 304</p>
     </div>
   </section>
@@ -290,7 +335,7 @@ footer {
     </div>
     <div class="stats-grid">
       <div class="stat-card">
-        <div class="stat-num">+4,800</div>
+        <div class="stat-num">+4800</div>
         <div class="stat-label">عاشق للقهوة التركية يستخدمون فنجان يومياً</div>
       </div>
       <div class="stat-card">
@@ -307,29 +352,29 @@ footer {
   <section id="features" class="container">
     <div class="section-header">
       <h2>لماذا يختار عشاق القهوة جهاز "فنجان"؟</h2>
-      <p>هندسة متقدمة وضعت خصيصاً لمنحك نفس جودة الكنكة التقليدية وأفضل.</p>
-    </div>
-    <div class="features-grid">
-      <div class="feature-card">
-        <div class="feature-icon">✨</div>
-        <h3>وش مثالي بلا فوران</h3>
-        <p>مستشعر ذكي يوقف الحرارة في اللحظة المثالية لارتفاع وش القهوة التركية الكثيف والمتماسك دون أي حرق أو فوران.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">🔋</div>
-        <h3>حرية التحرك بشحن USB-C</h3>
-        <p>تشغيل عبر شاحن الموبايل، باور بنك قياسي، أو مدخل السيارة. لا توجد أسلاك معقدة تعيق حركتك.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">🧼</div>
-        <h3>تنظيف سريع ومقاوم للماء</h3>
-        <p>الجزء الداخلي من الاستيل النقي المقاوم للالتصاق يغسل بمسحة واحدة بكل سهولة دون عناء.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">🎒</div>
-        <h3>تصميم مدمج وبناء متين</h3>
-        <p>بحجم كوب حراري قياسي خفيف الوزن (380 جرام) يرافقك في حقيبتك اليومية أينما ذهبت.</p>
-      </div>
+       <p>هندسة متقدمة وضعت خصيصاً لمنحك نفس جودة الكنكة التقليدية وأفضل.</p>
+     </div>
+     <div class="features-grid">
+       <div class="feature-card">
+         <div class="feature-icon">✨</div>
+         <h3>كيف يحافظ فنجان على الوش المثالي؟</h3>
+         <p>مستشعر ذكي يوقف الحرارة في اللحظة المثالية لارتفاع وش القهوة التركية الكثيف والمتماسك دون أي حرق أو فوران.</p>
+       </div>
+       <div class="feature-card">
+         <div class="feature-icon">🔋</div>
+         <h3>ما هي قدرة التشغيل والشحن بالـ USB-C؟</h3>
+         <p>تشغيل عبر شاحن الموبايل، باور بنك قياسي، أو مدخل السيارة. لا توجد أسلاك معقدة تعيق حركتك.</p>
+       </div>
+       <div class="feature-card">
+         <div class="feature-icon">🧼</div>
+         <h3>هل عملية التنظيف سريعة وسهلة؟</h3>
+         <p>الجزء الداخلي من الاستيل النقي المقاوم للالتصاق يغسل بمسحة واحدة بكل سهولة دون عناء.</p>
+       </div>
+       <div class="feature-card">
+         <div class="feature-icon">🎒</div>
+         <h3>ما هو وزن الجهاز وهل هو مدمج؟</h3>
+         <p>بحجم كوب حراري قياسي خفيف الوزن (380 جرام) يرافقك في حقيبتك اليومية أينما ذهبت.</p>
+       </div>
     </div>
   </section>
 
@@ -364,8 +409,8 @@ footer {
           <tr>
             <td>زمن التحضير</td>
             <td class="highlight">3 دقائق فقط</td>
-            <td>5-7 دقائق</td>
-            <td>4-6 دقائق</td>
+            <td>5 إلى 7 دقائق</td>
+            <td>4 إلى 6 دقائق</td>
           </tr>
           <tr>
             <td>سهولة التنظيف والحمل</td>
@@ -397,7 +442,7 @@ footer {
         <li>ضمان استرداد الأموال خلال 30 يوماً</li>
       </ul>
 
-      <a href="#" class="btn-primary" style="width: 100%; font-size: 1.1rem; padding: 14px;" onclick="alert('شكراً لاهتمامك بطلب فنجان! سيتم تحويلك لصفحة الدفع الآمن.'); return false;">تأكيد الطلب والشحن الفوري (29$)</a>
+      <a href="https://ysrg2003.github.io/hermes-agent/fenjan-v21/#pricing" class="btn-primary" style="width: 100%; font-size: 1.1rem; padding: 14px;" onclick="alert('شكراً لاهتمامك بطلب فنجان! سيتم تحويلك لصفحة الدفع الآمن.'); return false;">تأكيد الطلب والشحن الفوري (29$)</a>
     </div>
   </section>
 
@@ -408,20 +453,24 @@ footer {
     </div>
     <div class="faq-list">
       <details class="faq-item">
-        <summary>هل يعمل فنجان على أي باور بنك؟ <span>▼</span></summary>
+        <summary>هل يعمل فنجان على أي باور بنك؟</summary>
         <p>نعم، يعمل بكفاءة تامة مع كافة شواحن الباور بنك وشواحن الهواتف الذكية بمدخل USB-C وبقدرة خرج 5V/2A أو أعلى.</p>
       </details>
       <details class="faq-item">
-        <summary>هل يخرج وش القهوة حقيقياً مثل الكنكة؟ <span>▼</span></summary>
+        <summary>هل يخرج وش القهوة حقيقياً مثل الكنكة؟</summary>
         <p>نعم، بفضل نظام التحكم الحراري الرقمي المدمج الذي يضمن تمدد الوش ورغوته الكثيفة دون حرق القهوة أو تدمير قوامها.</p>
       </details>
       <details class="faq-item">
-        <summary>ما هي سياسة الضمان والاسترجاع؟ <span>▼</span></summary>
+        <summary>ما هي سياسة الضمان والاسترجاع؟</summary>
         <p>نقدم ضمان استرداد الأموال بنسبة 100% بدون أي أسئلة خلال 30 يوماً من الاستلام، بالإضافة إلى ضمان استبدال مجاني لمدة سنتين كاملتين ضد عيوب التصنيع.</p>
       </details>
       <details class="faq-item">
-        <summary>كم يستغرق الشحن والتوصيل؟ <span>▼</span></summary>
+        <summary>كم يستغرق الشحن والتوصيل؟</summary>
         <p>يتم شحن الطلبات خلال 24 ساعة، ويصلك الطلب خلال 2 إلى 4 أيام عمل لكافة دول الخليج والمنطقة العربية بشحن مجاني تماماً.</p>
+      </details>
+      <details class="faq-item">
+        <summary>ما هي السعة الكلية للبطارية وكيف يتم شحنها؟</summary>
+        <p>البطارية بسعة 5000 mAh وتدعم الشحن السريع عبر منفذ USB-C القياسي المتاح في كل مكان بكل سهولة.</p>
       </details>
     </div>
   </section>
@@ -430,25 +479,25 @@ footer {
 <footer>
   <div class="footer-grid">
     <div class="footer-col">
-      <h4>☕ فنجان (Finjan)</h4>
+      <h3>☕ فنجان (Finjan)</h3>
       <p style="color: var(--mu); font-size: 0.9rem; line-height: 1.6;">صانع القهوة التركي المحمول الأول المصمم لعشاق المزاج الأصيل في كل مكان.</p>
     </div>
     <div class="footer-col">
-      <h4>روابط سريعة</h4>
+      <h3>روابط سريعة</h3>
       <ul>
-        <li><a href="#features">المميزات</a></li>
+        <li><a href="#features" class="active">المميزات</a></li>
         <li><a href="#stats">الأرقام الموثقة</a></li>
         <li><a href="#comparison">مقارنة الطرق</a></li>
         <li><a href="#pricing">العرض الخاص</a></li>
       </ul>
     </div>
     <div class="footer-col">
-      <h4>الدعم والسياسات</h4>
+      <h3>الدعم والسياسات</h3>
       <ul>
         <li><a href="FACTS.md">FACTS.md (FACTS)</a></li>
-        <li><a href="#">سياسة الخصوصية</a></li>
-        <li><a href="#">شروط الاستخدام</a></li>
-        <li><a href="#">تواصل معنا</a></li>
+        <li><a href="privacy.html">سياسة الخصوصية</a></li>
+        <li><a href="terms.html">شروط الاستخدام</a></li>
+        <li><a href="contact.html">تواصل معنا</a></li>
       </ul>
     </div>
   </div>
@@ -474,6 +523,35 @@ window.addEventListener('scroll', () => {
   } else {
     nav.classList.remove('scrolled');
   }
+  
+  const sections = document.querySelectorAll('section[id]');
+  const scrollY = window.pageYOffset;
+  sections.forEach(current => {
+    const sectionHeight = current.offsetHeight;
+    const sectionTop = current.offsetTop - 100;
+    const sectionId = current.getAttribute('id');
+    const navLink = document.querySelector(`nav a[href*="${sectionId}"]`);
+    if (navLink) {
+      if (scrollY > sectionTop && scrollY <= sectionTop + sectionHeight) {
+        navLink.classList.add('active');
+      } else {
+        navLink.classList.remove('active');
+      }
+    }
+  });
+});
+
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      entry.target.classList.add('active');
+    }
+  });
+}, { threshold: 0.1 });
+
+document.querySelectorAll('section').forEach(sec => {
+  sec.classList.add('reveal');
+  observer.observe(sec);
 });
 </script>
 
@@ -539,6 +617,14 @@ window.addEventListener('scroll', () => {
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "يتم شحن الطلبات خلال 24 ساعة، ويصلك الطلب خلال 2 إلى 4 أيام عمل لكافة دول الخليج والمنطقة العربية بشحن مجاني تماماً."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "ما هي السعة الكلية للبطارية وكيف يتم شحنها؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "البطارية بسعة 5000 mAh وتدعم الشحن السريع عبر منفذ USB-C القياسي المتاح في كل مكان بكل سهولة."
           }
         }
       ]
