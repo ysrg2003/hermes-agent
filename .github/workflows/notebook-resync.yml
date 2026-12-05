@@ -1,0 +1,70 @@
+# One-off (owner via main, 2026-12-05): re-sync a project's notebook after the
+# markup fix in config/project_notebook.py. Writes new versioned sources; it
+# never deletes the old FAILED ones (the API has no delete-source yet).
+name: Notebook resync
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'Project folder to sync'
+        required: true
+        default: 'projects/centum-landing'
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync the project into its notebook
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+        run: |
+          set +e
+          echo "=== sync ${{ inputs.project }} ==="
+          python3 config/project_notebook.py sync --project "${{ inputs.project }}" 2>&1 | tee /tmp/sync-out.txt
+          rc=${PIPESTATUS[0]}
+          echo "=== SYNC_EXIT=$rc ==="
+          exit $rc
+
+      - name: List the notebook sources afterwards
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          def tok():
+              d = urllib.parse.urlencode({"client_id": os.environ["NOTEBOOKLM_CLIENT_ID"],
+                  "client_secret": os.environ["NOTEBOOKLM_CLIENT_SECRET"],
+                  "refresh_token": os.environ["NOTEBOOKLM_REFRESH_TOKEN"],
+                  "grant_type": "refresh_token"}).encode()
+              return json.loads(urllib.request.urlopen("https://oauth2.googleapis.com/token", data=d, timeout=30).read())["access_token"]
+          H = {"Authorization": "Bearer " + tok(), "x-goog-user-project": os.environ["NOTEBOOKLM_PROJECT_ID"]}
+          nb = "notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950"
+          srcs, page = [], None
+          while True:
+              q = "?pageToken=" + page if page else ""
+              r = urllib.request.urlopen(urllib.request.Request(
+                  "https://notebook.googleapis.com/v1/" + nb + "/sources" + q, headers=H), timeout=60)
+              d = json.loads(r.read().decode())
+              srcs.extend(d.get("sources", []))
+              page = d.get("nextPageToken")
+              if not page:
+                  break
+          fails = [s for s in srcs if s.get("state") != "ACTIVE"]
+          print("TOTAL", len(srcs), "ACTIVE", len(srcs) - len(fails), "FAILED", len(fails))
+          newest = sorted(srcs, key=lambda s: s.get("createTime", ""))[-8:]
+          for s in newest:
+              print(s.get("state"), "|", s.get("displayName"), "|", s.get("createTime"))
+          for s in fails:
+              print("STILL_FAILED", s.get("displayName"), (s.get("error") or {}).get("message"))
+          PY
