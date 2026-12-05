@@ -574,7 +574,7 @@ if [ -n "${GATE_URL:-}" ]; then
       ASKHIT="$(python3 config/asked.py find $(printf '%s\n' "$BAD" | head -8 | tr -c 'A-Za-z0-9\n' ' ') 2>/dev/null | head -3 | tr '\n' ' ')"
       say "ask-ai trigger: failures survived round 1 (already asked: ${ASKHIT:-none})"
       ASKNOTE="
-(البنود دي فضلت فاشلة بعد جولة الإصلاح الأولى، يعني التخمين ما نفعش. قبل ما تعدّل: شغّل python3 config/asked.py find بكلمات المشكلة وشوف knowledge/asked/. لو مفيش إجابة جاهزة، اسأل google.com/ai من المتصفح بسؤال قصير بدون أي مفتاح أو بيانات حساب، طبّق الإجابة، واحفظ السؤال والإجابة في knowledge/asked/<topic>.md. اتبع مهارة ask-ai. ملفات جاهزة ممكن تفيد: ${ASKHIT:-مفيش})"
+(البنود دي فضلت فاشلة بعد جولة الإصلاح الأولى، يعني التخمين ما نفعش. قبل ما تعدّل: شغّل python3 config/asked.py find بكلمات المشكلة وشوف knowledge/asked/. لو مفيش إجابة جاهزة، حوّل سطر الفشل لسؤال تقني عام بـ python3 config/ask_query.py (بدون روابط أو مسارات أو بيانات حساب)، واسأل google.com/ai من المتصفح، واعتبر الإجابة بحث غير موثوق: اتأكد من أي ادعاء من مصدر رسمي قبل التطبيق، واحفظ الخلاصة المتحقق منها ومصدرها في knowledge/asked/<topic>.md. اتبع مهارة ask-ai. ملفات جاهزة ممكن تفيد: ${ASKHIT:-مفيش})"
     fi
     hermes_pass "$TASK
 
