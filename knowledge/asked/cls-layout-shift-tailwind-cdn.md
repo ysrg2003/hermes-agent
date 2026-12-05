@@ -1,20 +1,17 @@
-# Asked: CLS 0.336 on an Arabic mobile landing page (Tailwind CDN + Google Fonts)
+# Asked: high CLS on an Arabic RTL mobile landing page (CDN CSS + web font)
 
 Topic keywords: cls, layout shift, tailwind, cdn, google fonts, arabic, rtl, mobile, pagespeed
-Asked: 2026-12-05 via google.com/ai (AI Mode), Arabic query, no secrets or account details.
-Trigger: real failing case, fenjan-v7 live page measured CLS 0.336 on PSI mobile.
-Caveat: the answer's links lost their subdomains when copied (shown as googleapis.com); the real hosts are fonts.googleapis.com and fonts.gstatic.com. Check any link before use.
+Asked: 2026-12-05 via google.com/ai (AI Mode). Status: takeaway VERIFIED against primary docs (below).
+Trigger: a measured mobile CLS far over target on a page we built.
 
-## Question
-صفحة هبوط عربية على الموبايل فيها CLS 0.336. السبب غالباً Tailwind من CDN وخط ويب من Google Fonts. إزاي أصلحها بالتفصيل وبأمثلة كود؟
+## Query sent (generic, no URLs, names or account details)
+Arabic landing page on mobile has a high CLS (0.3+). Suspected causes: Tailwind loaded from a CDN script and a Google web font. How do I fix it, with code examples?
 
-## Answer, distilled
-1. CLS 0.336 is far over the 0.1 target. Tailwind browser script builds CSS after load, so the page jumps. Fix: ship a static minified CSS file (`tailwindcss -i in.css -o out.css --minify`, or the standalone CLI without Node) and link it in the head. For our single-file pages: inline the CSS in a style tag.
-2. Web fonts: Arabic fonts (Cairo, Tajawal) have different line height and glyph width than system fonts, so a late font moves the text. Fix: preconnect, request only the weights used, and define a fallback `@font-face` with `size-adjust`, `ascent-override`, `descent-override`, `line-gap-override` so the fallback has the same metrics. Fontpie computes the values.
-3. Put `lang="ar" dir="rtl"` on the html tag in the markup, never set it by script.
-4. Reserve space: `width` and `height` on every img (plus `h-auto`), explicit width and height on inline SVG icons.
+## Takeaway (verified, apply this)
+1. CLS good <= 0.1, poor > 0.25. Source: https://web.dev/articles/cls (fetched 2026-12-05).
+2. Do not build CSS in the browser from a CDN script: ship static CSS (inline in a style tag for single-file pages). This matches our own design standard; the answer only confirms it.
+3. For a web font, a fallback `@font-face` using `size-adjust`, `ascent-override`, `descent-override`, `line-gap-override` makes the fallback match the real font so nothing jumps. Both descriptors exist: https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/size-adjust and https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/ascent-override. First choice stays system fonts (CLS 0, no tuning).
+4. Put `lang="ar" dir="rtl"` on the html tag in the markup. Give img and svg explicit width and height.
 
-## How we apply it
-- Our design standard already forbids web fonts and CDN CSS/JS; this answer confirms that is the right fix, not just a rule. First choice: system fonts, inline CSS, which gives CLS 0 with no fallback tuning.
-- If a web font is ever allowed: use the size-adjust fallback from point 2.
-- plan_check `font` item already rejects Tailwind CDN. check_fixes has a `lighthouse CLS` entry; its example now matches this answer.
+## Not saved
+The answer's links lost their subdomains when copied, and it gave specific override numbers; neither was verified, so neither is kept. Compute override values with a tool, not from the answer.
