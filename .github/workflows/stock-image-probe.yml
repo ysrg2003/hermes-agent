@@ -1,12 +1,8 @@
 # One-off probe (owner via main, 2026-12-05): what does the STOCK image give us,
-# and what is still missing after it?
-# Builds the upstream Dockerfile with HERMES_BOT_DESKTOP (the stock flag for a
-# browser + x11 desktop), lists what is inside, then runs three tests:
-#   1. open a page and screenshot it
-#   2. OCR an Arabic image
-#   3. convert text to pdf with pandoc
-# Anything that fails here is what our layer must add. Additive only: it cannot
-# affect the gateway, the project run or any other workflow.
+# built with HERMES_BOT_DESKTOP? Three tests: 1. open a page and screenshot it,
+#   2. OCR an Arabic image, 3. text to pdf. Also inventories binaries and fonts.
+# Fix 2 (2:34 PM): build the FULL upstream repo as context (the Dockerfile COPYs
+#   repo files), and fail loudly instead of hiding build errors behind `| tail`.
 name: Stock image probe
 on:
   workflow_dispatch:
@@ -22,29 +18,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Fetch the stock Dockerfile
+      - name: Fetch the stock repo as build context
         run: |
-          mkdir -p /tmp/ctx
-          curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/Dockerfile -o /tmp/ctx/Dockerfile
-          wc -l /tmp/ctx/Dockerfile
+          set -e
+          rm -rf /tmp/ctx && mkdir -p /tmp/ctx && cd /tmp/ctx
+          curl -fsSL https://codeload.github.com/NousResearch/hermes-agent/tar.gz/refs/heads/main -o repo.tgz
+          tar xzf repo.tgz --strip-components=1
+          rm -f repo.tgz
+          wc -l Dockerfile
+          ls | head -30
 
       - name: Build stock image
         run: |
-          set -e
-          docker build --build-arg HERMES_BOT_DESKTOP=${{ inputs.bot_desktop }} -t stock-probe:latest /tmp/ctx 2>&1 | tail -25
+          set -euo pipefail
+          docker build --build-arg HERMES_BOT_DESKTOP=${{ inputs.bot_desktop }} -t stock-probe:latest /tmp/ctx 2>&1 | tail -40
+          docker image inspect stock-probe:latest --format 'IMAGE OK {{.Id}} {{.Size}}'
 
       - name: Inventory - binaries, fonts, python deps
         run: |
-          docker run --rm --entrypoint bash stock-probe:latest -c 'for b in google-chrome chromium chromium-browser Xvfb xvfb-run ffmpeg rg jq pandoc tesseract convert pdftotext sqlite3 node npm uv; do printf "%-20s %s\n" "$b" "$(command -v $b || echo MISSING)"; done' | tee /tmp/inv.txt
-          docker run --rm --entrypoint bash stock-probe:latest -c 'fc-list :lang=ar 2>/dev/null | wc -l' | tee /tmp/arfonts.txt
-          docker run --rm --entrypoint bash stock-probe:latest -c 'python3 -c "import importlib.util as u; print({m: bool(u.find_spec(m)) for m in [\"patchright\",\"faster_whisper\",\"playwright\"]})"' | tee /tmp/pydeps.txt
+          set -euo pipefail
+          docker run --rm --entrypoint bash stock-probe:latest -c 'for b in google-chrome chromium chromium-browser Xvfb xvfb-run ffmpeg ffprobe rg jq pandoc tesseract convert pdftotext sqlite3 node npm uv cloudflared; do printf "%-20s %s\n" "$b" "$(command -v $b || echo MISSING)"; done'
+          echo "--- arabic font count:"
+          docker run --rm --entrypoint bash stock-probe:latest -c 'fc-list :lang=ar 2>/dev/null | wc -l'
+          echo "--- python deps:"
+          docker run --rm --entrypoint bash stock-probe:latest -c 'python3 -c "import importlib.util as u; print({m: bool(u.find_spec(m)) for m in [\"patchright\",\"faster_whisper\",\"playwright\"]})"'
 
       - name: Test 1 - screenshot a live page
         run: |
-          docker run --rm --entrypoint bash stock-probe:latest -c 'B=$(command -v google-chrome || command -v chromium || command -v chromium-browser); echo "browser=$B"; if [ -n "$B" ]; then "$B" --headless=new --no-sandbox --disable-gpu --window-size=390,800 --screenshot=/tmp/t1.png https://example.com && ls -l /tmp/t1.png && echo TEST1 PASS || echo TEST1 FAIL; else echo TEST1 FAIL no-browser; fi'
+          set -euo pipefail
+          docker run --rm --entrypoint bash stock-probe:latest -c 'B=$(command -v google-chrome || command -v chromium || command -v chromium-browser); echo "browser=$B"; if [ -z "$B" ]; then echo TEST1 FAIL no-browser; exit 1; fi; timeout 90 "$B" --headless=new --no-sandbox --disable-gpu --window-size=390,800 --screenshot=/tmp/t1.png https://example.com; ls -l /tmp/t1.png; echo TEST1 PASS'
 
       - name: Test 2 - OCR an Arabic image
         run: |
+          set -euo pipefail
           python3 -m pip install -q pillow
           python3 - <<'PY'
           from PIL import Image, ImageDraw, ImageFont
@@ -52,13 +58,14 @@ jobs:
           fonts = glob.glob('/usr/share/fonts/**/*.ttf', recursive=True)
           f = ImageFont.truetype(fonts[0], 48) if fonts else ImageFont.load_default()
           im = Image.new('RGB', (700, 140), 'white')
-          ImageDraw.Draw(im).text((20, 40), 'قهوة تركية', font=f, fill='black')
+          ImageDraw.Draw(im).text((20, 40), '\u0642\u0647\u0648\u0629 \u062a\u0631\u0643\u064a\u0629', font=f, fill='black')
           im.save('/tmp/ar.png')
           print('wrote /tmp/ar.png', im.size)
           PY
-          docker run --rm -v /tmp/ar.png:/ar.png --entrypoint bash stock-probe:latest -c 'command -v tesseract || { echo TEST2 FAIL no-tesseract; exit 0; }; tesseract --list-langs | head -6; tesseract /ar.png - -l ara 2>&1 | head -3'
+          docker run --rm -v /tmp/ar.png:/ar.png --entrypoint bash stock-probe:latest -c 'command -v tesseract || { echo TEST2 FAIL no-tesseract; exit 1; }; tesseract --list-langs | head -6; OUT=$(tesseract /ar.png - -l ara 2>&1 | head -3); echo "OCR: $OUT"; echo TEST2 DONE'
 
       - name: Test 3 - text to pdf
         run: |
+          set -euo pipefail
           printf 'hello world\n' > /tmp/t.txt
-          docker run --rm -v /tmp/t.txt:/t.txt --entrypoint bash stock-probe:latest -c 'command -v pandoc || { echo TEST3 FAIL no-pandoc; exit 0; }; pandoc /t.txt -o /tmp/t.pdf && ls -l /tmp/t.pdf && echo TEST3 PASS'
+          docker run --rm -v /tmp/t.txt:/t.txt --entrypoint bash stock-probe:latest -c 'command -v pandoc || { echo TEST3 FAIL no-pandoc; exit 1; }; pandoc /t.txt -o /tmp/t.pdf && ls -l /tmp/t.pdf && echo TEST3 PASS'
