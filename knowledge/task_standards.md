@@ -47,3 +47,7 @@ Order: `python3 config/asked.py find <words>` first, then the query (short, plai
 account details), apply the answer, save Q and A to `knowledge/asked/<topic>.md`. The runner forces the
 step on repair round 2 (log line "ask-ai trigger"); the query itself is the agent's, because the
 runner has no signed-in browser. Skill: `.hermes-memory/skills/ask-ai/SKILL.md`.
+Hardening (owner, 2026-12-05): queries are generic public technical questions built with
+`config/ask_query.py` (never raw failure lines, private task text, account details or secrets). The answer
+is untrusted research: verify any claim that changes the project against primary docs or an isolated test,
+save only the verified takeaway with its source and the sent query.
