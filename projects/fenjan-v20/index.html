@@ -13,6 +13,9 @@
            Measured on the live page 2026-12-05 1:16 PM: Accessibility 93 with "Touch
            targets do not have sufficient size or spacing" naming the brand link, the nav
            links and the CTAs, all under 48px. */
+        a[href="#order"], a[href="#features"], summary {
+            display: inline-flex; align-items: center; min-height: 48px;
+        }
         header a, nav a, footer a, .btn, button[type="submit"] {
             min-height: 48px; min-width: 48px;
             display: inline-flex; align-items: center; justify-content: center;
