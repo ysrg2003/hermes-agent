@@ -30,7 +30,7 @@ CI, .hermes-memory/.env locally). If the bridge errors, callers must report
 to the user on Telegram and fall back to local reads - never work stale in
 silence.
 """
-import json, os, subprocess, sys, time
+import html, json, os, re, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRIDGE = os.path.join(ROOT, "config", "notebooklm.py")
@@ -92,6 +92,31 @@ def project_files(path):
             yield full
 
 
+HTML_EXT = {".html", ".htm", ".xhtml", ".xml", ".svg"}
+
+
+def readable_text(full):
+    """Text the notebook can actually ingest for this file.
+
+    Markup uploaded through text_content is labelled text/markdown by the API and
+    then reduces to nothing, so the source ends FAILED with error code 3 "The
+    source is empty and contains no content" (2026-12-05: every index.html and
+    sitemap.xml version in centum-landing). Strip markup to its text instead.
+    """
+    with open(full, encoding="utf-8", errors="replace") as f:
+        raw = f.read()
+    if os.path.splitext(full)[1].lower() not in HTML_EXT:
+        return raw
+    s = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", raw)
+    s = re.sub(r"(?s)<!--.*?-->", " ", s)
+    s = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h[1-6]|title)>", "\n", s)
+    s = re.sub(r"(?s)<[^>]+>", " ", s)
+    s = html.unescape(s)
+    s = re.sub(r"[ \t\r\f\v]+", " ", s)
+    s = re.sub(r"\n\s*\n+", "\n\n", s)
+    return s.strip()
+
+
 def cmd_notebook(project):
     name = os.path.basename(os.path.abspath(project.rstrip("/")))
     reg = load_registry()
@@ -125,9 +150,17 @@ def cmd_sync(project):
     reg = load_registry()
     nb = reg[name]["notebook"]
     synced, failed = 0, []
+    tmpdir = tempfile.mkdtemp(prefix="nb-sync-")
     for full in project_files(project):
         rel = os.path.relpath(full, project)
-        ok, out = bridge("add-text", "--notebook", nb, "--file", full,
+        text = readable_text(full)
+        if not text.strip():
+            failed.append(rel + " (nothing left after markup strip)")
+            continue
+        up = os.path.join(tmpdir, os.path.basename(full) + ".txt")
+        with open(up, "w", encoding="utf-8") as f:
+            f.write(text)
+        ok, out = bridge("add-text", "--notebook", nb, "--file", up,
                          "--title", rel)
         if ok:
             synced += 1
