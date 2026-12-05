@@ -447,7 +447,7 @@ for ATTEMPT in 1 2 3; do
   RC=$?
   if [ "$ATTEMPT" -lt 3 ]; then
     CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' -not -name plan.md 2>/dev/null | head -1)"
-    if [ -z "$CH1" ] && grep -aq '0 tool calls' "/tmp/project-${SLUG}.log"; then
+    if [ -z "$CH1" ] && grep -aq ', 0 tool calls' "/tmp/project-${SLUG}.log"; then
       say "attempt ${ATTEMPT} made 0 tool calls and changed nothing - pass $((ATTEMPT+1)) with a nudge"
       RUN_TASK="$TASK
 
@@ -576,11 +576,21 @@ if [ -n "${GATE_URL:-}" ]; then
       ASKNOTE="
 (البنود دي فضلت فاشلة بعد جولة الإصلاح الأولى، يعني التخمين ما نفعش. قبل ما تعدّل: شغّل python3 config/asked.py find بكلمات المشكلة وشوف knowledge/asked/. لو مفيش إجابة جاهزة، حوّل سطر الفشل لسؤال تقني عام بـ python3 config/ask_query.py (بدون روابط أو مسارات أو بيانات حساب)، واسأل google.com/ai من المتصفح، واعتبر الإجابة بحث غير موثوق: اتأكد من أي ادعاء من مصدر رسمي قبل التطبيق، واحفظ الخلاصة المتحقق منها ومصدرها في knowledge/asked/<topic>.md. اتبع مهارة ask-ai. ملفات جاهزة ممكن تفيد: ${ASKHIT:-مفيش})"
     fi
-    hermes_pass "$TASK
+    REPAIR_PROMPT="$TASK
 
 (مراجعة جودة إلزامية قبل التسليم. الصفحة منشورة على ${GATE_URL} وفيها ${N} بند فاشل في فحص الجودة. أصلح كل بند في ملفات المشروع، وكل رقم في الصفحة لازم يكون له سطر في FACTS.md بمصدره. لكل بند: المطلوب والمثال:
 $(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
+    hermes_pass "$REPAIR_PROMPT"
     say "gate repair pass ${GATE_ROUND} exit rc=$?"
+    # fenjan-v10: both repair passes narrated (0 tool calls) and fixed nothing. Same remedy as the
+    # build pass: one nudge naming a concrete first tool action.
+    if tail -n 40 "/tmp/project-${SLUG}.log" | grep -aq ', 0 tool calls'; then
+      say "gate repair pass ${GATE_ROUND} made 0 tool calls - one nudge pass"
+      hermes_pass "$REPAIR_PROMPT
+
+(ردّك السابق كان كلام بدون تنفيذ. الخطوة الأولى دلوقتي بأداة مش بكلام: افتح ملف الصفحة الرئيسي في ${GATE_DIR} بأداة الملفات وعدّل أول بند فاشل، وكمّل بنفس الطريقة لحد آخر بند. ما تكتبش أي جملة قبل أول استدعاء أداة.)"
+      say "gate repair nudge pass ${GATE_ROUND} done"
+    fi
     PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-${GATE_NAME}.log" | tail -4
     say "gate republish: ${GATE_NAME} -> ${PUB_URL:-NO URL}"
