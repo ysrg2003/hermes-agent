@@ -1,0 +1,34 @@
+# One-off credential check (owner via main, 2026-12-05): does the stored
+# NotebookLM OAuth refresh token still authenticate, and which notebooks can
+# the account see? Read-only: `notebooklm.py list` creates and writes nothing.
+name: NotebookLM check
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: 'Arguments for notebooklm.py (default: list)'
+        required: false
+        default: 'list'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run notebooklm.py with the stored credentials
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+        run: |
+          set +e
+          echo "=== python3 config/notebooklm.py ${{ inputs.args }} ==="
+          python3 config/notebooklm.py ${{ inputs.args }} 2>&1 | tee /tmp/nb-out.txt
+          rc=${PIPESTATUS[0]}
+          echo "=== EXIT=$rc ==="
+          exit $rc
