@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-t="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>فنجان | صانع القهوة التركي المحمول بالـ USB</title>
+  <meta name="description" content="صانع القهوة التركية المحمول 'فنجان' يعمل بالـ USB-C. احصل على وش مظبوط وقهوة طازجة في المكتب، السيارة، أو الرحلات خلال 3 دقائق. اطلب الآن بـ 29$ فقط.">
+  <link rel="canonical" href="https://finjan-coffee.pages.dev/">
+  
+  <!-- Open Graph -->
+  <meta property="og:title" content="فنجان | صانع القهوة التركي المحمول بالـ USB">
+  <meta property="og:description" content="قهوتك التركية بوشها المثالي في أي مكان وزمان. شحن USB-C، بطارية 15 فنجاناً، وتحضير ذكي يمنع الفوران.">
+  <meta property="og:image" content="https://finjan-coffee.pages.dev/assets/og-image.jpg">
+  <meta property="og:url" content="https://finjan-coffee.pages.dev/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  
+  <!-- Favicon -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☕</text></svg>">
+  
+  <!-- Critical Theme Script (No Flash) -->
+  <script>try{var t=localStorage.getItem("ct");if(!t)t=matchMedia("(prefers-color-scheme:light)").matches?"light":"dark";document.documentElement.setAttribute("data-t",t)}catch(e){}</script>
+
+  <style>
+    :root, html[data-t="dark"] {
+      --bg: #0b0d12;
+      --bg2: #11141c;
+      --card: #141824;
+      --card-hover: #1b2133;
+      --line: #262c40;
+      --tx: #eceef4;
+      --mu: #a9afc0;
+      --ac: #d97706;
+      --ac-glow: rgba(217, 119, 6, 0.25);
+      --ac-gradient: linear-gradient(135deg, #f59e0b, #d97706);
+      --on-ac: #0b0d12;
+      --success: #22c55e;
+      --theme-toggle-icon: "\2600";
+      color-scheme: dark;
+    }
+    html[data-t="light"] {
+      --bg: #faf7f2;
+      --bg2: #f2ebe1;
+      --card: #ffffff;
+      --card-hover: #fcf9f5;
+      --line: #e5dace;
+      --tx: #1c1815;
+      --mu: #665b52;
+      --ac: #b45309;
+      --ac-glow: rgba(180, 83, 9, 0.18);
+      --ac-gradient: linear-gradient(135deg, #d97706, #b45309);
+      --on-ac: #ffffff;
+      --success: #15803d;
+      --theme-toggle-icon: "\263E";
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Cairo, "Segoe UI Arabic", sans-serif; }
+    body { background: var(--bg); color: var(--tx); line-height: 1.6; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+
+    .skip-link { position: absolute; top: -100px; left: 50%; transform: translateX(-50%); background: var(--ac); color: var(--on-ac); padding: 10px 20px; z-index: 1000; transition: top 0.3s; }
+    .skip-link:focus { top: 10px; }
+
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+    section { padding: 72px 0 40px; }
+    .alt-bg { background: var(--bg2); }
+
+    /* Type Scale */
+    h1 { font-size: clamp(2.2rem, 6vw, 3.7rem); font-weight: 800; line-height: 1.1; margin-bottom: 24px; }
+    h1 span { color: var(--ac); }
+    h2 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 800; margin-bottom: 8px; }
+    .sub-heading { color: var(--mu); font-size: 1.1rem; margin-bottom: 40px; }
+    h3 { font-size: 20px; font-weight: 700; margin-bottom: 12px; }
+    p { font-size: 16px; color: var(--tx); }
+    .mu-text { color: var(--mu); font-size: 14px; }
+
+    /* Header */
+    .nav { position: sticky; top: 0; z-index: 100; background: rgba(var(--bg-rgb, 11, 13, 18), 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); transition: box-shadow 0.3s, background 0.3s; }
+    .nav.sc { box-shadow: 0 10px 30px -10px rgba(0,0,0,0.3); }
+    .nav .wrap { display: flex; align-items: center; height: 72px; gap: 20px; }
+    .logo { font-size: 24px; font-weight: 800; color: var(--tx); text-decoration: none; display: flex; align-items: center; gap: 8px; }
+    .logo:before { content: "☕"; }
+    .links { display: flex; gap: 24px; margin-right: auto; }
+    .links a { color: var(--mu); text-decoration: none; font-weight: 650; font-size: 15px; transition: color 0.2s; position: relative; padding: 8px 0; }
+    .links a:hover, .links a.on { color: var(--ac); }
+    .links a:after { content: ""; position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: var(--ac); transform: scaleX(0); transition: transform 0.25s; }
+    .links a:hover:after, .links a.on:after { transform: scaleX(1); }
+    .actions { display: flex; align-items: center; gap: 16px; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; justify-content: center; padding: 13px 24px; border-radius: 999px; font-weight: 700; text-decoration: none; cursor: pointer; border: 2px solid transparent; transition: transform 0.2s, background 0.2s, border-color 0.2s, box-shadow 0.2s; min-height: 48px; }
+    .btn.p { background: var(--ac); color: var(--on-ac); }
+    .btn.p:hover { transform: translateY(-4px); box-shadow: 0 8px 24px var(--ac-glow); }
+    .btn.s { border-color: var(--line); color: var(--tx); background: transparent; }
+    .btn.s:hover { border-color: var(--ac); transform: translateY(-4px); }
+    .btn:active { transform: scale(0.97); }
+    .btn:focus-visible { outline: 3px solid var(--ac); outline-offset: 3px; }
+
+    .tg { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--tx); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 20px; transition: background 0.2s; }
+    .tg:hover { background: var(--bg2); }
+    .tg:before { content: var(--theme-toggle-icon); }
+
+    /* Hero */
+    .hero { text-align: center; padding-top: 100px; padding-bottom: 80px; position: relative; overflow: hidden; }
+    .hero-content { position: relative; z-index: 2; max-width: 850px; margin: 0 auto; }
+    .hero .sub { font-size: clamp(1.1rem, 2.5vw, 1.4rem); color: var(--mu); margin-bottom: 40px; }
+    .hero-actions { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin-bottom: 48px; }
+    .hero-img { position: relative; width: 100%; max-width: 500px; margin: 0 auto; aspect-ratio: 1/1; }
+    .hero-img img { width: 100%; height: auto; object-fit: contain; filter: drop-shadow(0 20px 50px rgba(0,0,0,0.3)); }
+    .trust-badges { display: flex; gap: 32px; justify-content: center; color: var(--mu); font-size: 14px; font-weight: 600; }
+    .trust-badges span:before { content: "✓"; color: var(--success); margin-left: 8px; }
+
+    /* Motion Kit Basics */
+    .prog { position: fixed; inset: 0 0 auto 0; height: 3px; background: var(--ac); transform: scaleX(0); transform-origin: right; z-index: 200; pointer-events: none; }
+    [dir=ltr] .prog { transform-origin: left; }
+    
+    .mq { overflow: hidden; border-block: 1px solid var(--line); background: var(--bg2); padding: 16px 0; direction: ltr; margin: 40px 0; }
+    .mq-t { display: flex; width: max-content; gap: 60px; padding-inline: 30px; color: var(--mu); font-weight: 700; white-space: nowrap; font-size: 18px; }
+    .mq-t span:before { content: "\2022"; color: var(--ac); margin-inline-end: 60px; }
+
+    .hero:before { content: ""; position: absolute; inset: -10% -10% auto auto; width: 60%; height: 80%; z-index: 1; background: radial-gradient(circle, var(--ac-glow), transparent 70%); border-radius: 50%; opacity: 0.6; }
+
+    /* Stats */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; }
+    .stat { background: var(--card); border: 1px solid var(--line); padding: 32px; border-radius: 16px; text-align: center; transition: transform 0.3s, border-color 0.3s; }
+    .stat:hover { transform: translateY(-8px); border-color: var(--ac); }
+    .stat-val { font-size: 42px; font-weight: 800; color: var(--ac); display: block; margin-bottom: 8px; }
+    .stat-lbl { color: var(--mu); font-weight: 600; }
+
+    /* Features */
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+    .card { background: var(--card); border: 1px solid var(--line); padding: 32px; border-radius: 16px; transition: transform 0.3s, border-color 0.3s, box-shadow 0.3s; }
+    .card:hover { transform: translateY(-8px); border-color: var(--ac); box-shadow: 0 12px 32px rgba(0,0,0,0.1); }
+    .card-icon { font-size: 32px; margin-bottom: 20px; display: block; }
+
+    /* Comparison Table */
+    .comp-box { overflow-x: auto; margin-top: 40px; }
+    table { width: 100%; border-collapse: collapse; min-width: 500px; }
+    th, td { padding: 18px; text-align: right; border-bottom: 1px solid var(--line); }
+    th { font-weight: 800; color: var(--mu); }
+    .t-p { color: var(--ac); font-weight: 700; }
+    .t-check:before { content: "✓"; color: var(--success); font-weight: 900; }
+    .t-cross:before { content: "✕"; color: #ef4444; font-weight: 900; }
+
+    /* FAQ */
+    .faq-list { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; transition: border-color 0.2s; }
+    details[open] { border-color: var(--ac); }
+    summary { padding: 20px 24px; cursor: pointer; font-weight: 700; font-size: 18px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    summary::-webkit-details-marker { display: none; }
+    summary:after { content: "+"; font-size: 24px; color: var(--mu); transition: transform 0.3s; }
+    details[open] summary:after { content: "-"; transform: rotate(180deg); }
+    details p { padding: 0 24px 20px; color: var(--mu); }
+
+    /* Footer */
+    footer { border-top: 1px solid var(--line); padding: 64px 0 40px; background: var(--bg2); }
+    .footer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 48px; margin-bottom: 64px; }
+    .footer-col h4 { margin-bottom: 20px; font-weight: 700; }
+    .footer-col ul { list-style: none; }
+    .footer-col ul li { margin-bottom: 12px; }
+    .footer-col a { color: var(--mu); text-decoration: none; font-size: 15px; transition: color 0.2s; min-width: 44px; display: inline-block; }
+    .footer-col a:hover { color: var(--ac); }
+    .copy-line { border-top: 1px solid var(--line); padding-top: 32px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; color: var(--mu); font-size: 14px; }
+
+    /* Motion Reveal */
+    .js .rv { opacity: 0; transform: translateY(30px); transition: opacity 0.8s cubic-bezier(.2,.7,.2,1), transform 0.8s cubic-bezier(.2,.7,.2,1); transition-delay: var(--d, 0s); will-change: transform, opacity; }
+    .js .rv.in { opacity: 1; transform: none; }
+
+    @media (max-width: 820px) {
+      .links { display: none; }
+      h1 { font-size: 2.5rem; }
+      .hero { padding-top: 60px; }
+    }
+    @media (max-width: 560px) {
+      .hero-actions { flex-direction: column; }
+      .btn { width: 100%; }
+      .trust-badges { flex-direction: column; gap: 12px; align-items: center; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+      .prog { display: none; }
+    }
+
+    /* Animation Definitions */
+    @keyframes pg { to { transform: scaleX(1); } }
+    @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(-5%, 5%) scale(1.1); } }
+    @keyframes flt { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+    @keyframes mq { to { transform: translateX(-50%); } }
+
+    .prog { animation: pg linear both; animation-timeline: scroll(root); }
+    .hero:before { animation: drift 12s ease-in-out infinite alternate; }
+    .float { animation: flt 6s ease-in-out infinite; }
+    .mq-t { animation: mq 30s linear infinite; }
+  </style>
+</head>
+<body>
+  <div class="prog"></div>
+  <a href="#main" class="skip-link">الانتقال إلى المحتوى الرئيسي</a>
+
+  <header class="nav">
+    <div class="wrap">
+      <a href="/" class="logo" aria-label="فنجان - الصفحة الرئيسية">فنجان</a>
+      <nav class="links" aria-label="التنقل الرئيسي">
+        <a href="#features">المميزات</a>
+        <a href="#how-it-works">كيف يعمل</a>
+        <a href="#specs">المواصفات</a>
+        <a href="#faq">الأسئلة</a>
+      </nav>
+      <div class="actions">
+        <button class="tg" id="theme-toggle" aria-label="تبديل الثيم بين الفاتح والداكن" aria-pressed="false"></button>
+        <a href="#order" class="btn p">اطلب الآن</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-content">
+          <h1 class="rv">قهوتك التركية بوشها المثالي... <span>في أي مكان</span></h1>
+          <p class="sub rv">استمتع بفنجان قهوة مظبوط ووش ثقيل خلال 3 دقائق فقط، في المكتب، السيارة، أو الرحلات. صانع القهوة التركي المحمول الأول المصمم لأسلوب حياتك السريع.</p>
+          <div class="hero-actions rv">
+            <a href="#order" class="btn p">اطلب "فنجان" بـ 29$ بدلاً من 49$</a>
+            <a href="#features" class="btn s">اكتشف المميزات</a>
+          </div>
+          <div class="trust-badges rv">
+            <span>+4,800 مستخدم سعيد</span>
+            <span>شحن USB-C عالمي</span>
+            <span>ضمان استرجاع 30 يوماً</span>
+          </div>
+        </div>
+        <div class="hero-img float rv" style="--d: 0.2s">
+          <!-- Placeholder SVG for the device -->
+          <svg width="400" height="400" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="60" y="40" width="80" height="120" rx="15" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
+            <path d="M60 70H140" stroke="var(--line)" stroke-width="2"/>
+            <circle cx="100" cy="110" r="25" fill="var(--ac-glow)" stroke="var(--ac)" stroke-width="2"/>
+            <path d="M90 110H110M100 100V120" stroke="var(--ac)" stroke-width="3" stroke-linecap="round"/>
+            <rect x="90" y="150" width="20" height="5" rx="2" fill="var(--mu)"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <div class="mq" aria-hidden="true">
+      <div class="mq-t">
+        <span>تحضير ذكي في 3 دقائق</span>
+        <span>توصيل USB-C</span>
+        <span>بطارية تدوم لـ 15 فنجاناً</span>
+        <span>وعاء استيل نقي 304</span>
+        <span>تحكم حراري يمنع الفوران</span>
+        <span>وزن خفيف 380 جرام</span>
+        <!-- Duplication for infinite effect -->
+        <span>تحضير ذكي في 3 دقائق</span>
+        <span>توصيل USB-C</span>
+        <span>بطارية تدوم لـ 15 فنجاناً</span>
+        <span>وعاء استيل نقي 304</span>
+        <span>تحكم حراري يمنع الفوران</span>
+        <span>وزن خفيف 380 جرام</span>
+      </div>
+    </div>
+
+    <section class="sec" id="stats">
+      <div class="wrap">
+        <div class="stats-grid">
+          <div class="stat rv">
+            <span class="stat-val"><span data-count="4800">4800</span>+</span>
+            <span class="stat-lbl">مستخدم يومي</span>
+          </div>
+          <div class="stat rv" style="--d: 0.1s">
+            <span class="stat-val"><span data-count="98">98</span>.4%</span>
+            <span class="stat-lbl">نسبة الرضا</span>
+          </div>
+          <div class="stat rv" style="--d: 0.2s">
+            <span class="stat-val"><span data-count="15">15</span></span>
+            <span class="stat-lbl">فنجان لكل شحنة</span>
+          </div>
+          <div class="stat rv" style="--d: 0.3s">
+            <span class="stat-val"><span data-count="3">3</span></span>
+            <span class="stat-lbl">دقائق للتحضير</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec alt-bg" id="features">
+      <div class="wrap">
+        <h2 class="rv">لماذا يختار المحترفون "فنجان"؟</h2>
+        <p class="sub-heading rv">صُمم ليعطيك جودة القهوة المنزلية في أي مكان تذهب إليه.</p>
+        <div class="features-grid">
+          <div class="card rv">
+            <span class="card-icon">✨</span>
+            <h3>وش مثالي بلا فوران</h3>
+            <p>مستشعر ذكي يوقف الحرارة في اللحظة المثالية لارتفاع وش القهوة التركية، مما يضمن طعماً غنياً وشكلاً مثالياً.</p>
+          </div>
+          <div class="card rv" style="--d: 0.1s">
+            <span class="card-icon">🔋</span>
+            <h3>حرية التحرّك بشحن USB-C</h3>
+            <p>لا تحتاج لمقبس حائط؛ يعمل عبر شاحن الموبايل، باور بنك، أو مدخل السيارة بفضل تقنية الشحن السريع.</p>
+          </div>
+          <div class="card rv" style="--d: 0.2s">
+            <span class="card-icon">🧼</span>
+            <h3>تنظيف سريع ومقاوم للماء</h3>
+            <p>الجزء الداخلي من الاستيل النقي المقاوم للالتصاق يغسل بمسحة واحدة. تصميم ذكي يمنع تسرب السوائل للداخل.</p>
+          </div>
+          <div class="card rv" style="--d: 0.3s">
+            <span class="card-icon">💼</span>
+            <h3>تصميم مدمج وبناء متين</h3>
+            <p>بحجم كوب حراري قياسي وخفيف الوزن (380 جرام) يرافقك في حقيبتك اليومية دون أن يشغل مساحة كبيرة.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="how-it-works">
+      <div class="wrap">
+        <h2 class="rv">بساطة التحضير في 3 خطوات</h2>
+        <div class="features-grid" style="margin-top: 40px;">
+          <div class="rv">
+            <span class="stat-val">01</span>
+            <h3>أضف القهوة والماء</h3>
+            <p>ضع ملعقة من قهوتك المفضلة والماء البارد حتى العلامة الموضحة.</p>
+          </div>
+          <div class="rv" style="--d: 0.1s">
+            <span class="stat-val">02</span>
+            <h3>اضغط زر التشغيل</h3>
+            <p>نظام التحكم الحراري الذكي سيبدأ عملية التسخين والتحريك الهادئ.</p>
+          </div>
+          <div class="rv" style="--d: 0.2s">
+            <span class="stat-val">03</span>
+            <h3>استمتع بالوش</h3>
+            <p>خلال 3 دقائق سيعطيك الجهاز تنبيهاً ضوئياً بأن قهوتك جاهزة بوش مثالي.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec alt-bg" id="specs">
+      <div class="wrap">
+        <h2 class="rv">المواصفات التقنية</h2>
+        <div class="comp-box rv">
+          <table>
+            <thead>
+              <tr>
+                <th>الميزة</th>
+                <th>التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>البطارية</td><td>5000mAh (ليثيوم أيون)</td></tr>
+              <tr><td>طريقة الشحن</td><td>USB-C (متوافق مع 5V/2A)</td></tr>
+              <tr><td>مادة الوعاء</td><td>فولاذ مقاوم للصدأ (استيل 304)</td></tr>
+              <tr><td>الوزن</td><td>380 جرام</td></tr>
+              <tr><td>زمن التحضير</td><td>2.5 - 3.5 دقيقة</td></tr>
+              <tr><td>السعة</td><td>80 مل (فنجان قياسي)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="comparison">
+      <div class="wrap">
+        <h2 class="rv">فنجان مقابل الطرق التقليدية</h2>
+        <div class="comp-box rv">
+          <table>
+            <thead>
+              <tr>
+                <th>الحالة</th>
+                <th class="t-p">فنجان المحمول</th>
+                <th>الكنكة التقليدية</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>في المكتب</td><td class="t-check">بكبسة زر</td><td class="t-cross">تحتاج مطبخ/بوتاجاز</td></tr>
+              <tr><td>داخل السيارة</td><td class="t-check">آمن وسريع</td><td class="t-cross">مستحيل تقريباً</td></tr>
+              <tr><td>الوش والتركيز</td><td class="t-check">مضبوط رقمياً</td><td class="t-cross">يعتمد على المهارة</td></tr>
+              <tr><td>سهولة التنظيف</td><td class="t-check">مسحة سريعة</td><td class="t-cross">تحتاج غسيل عميق</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec alt-bg" id="order">
+      <div class="wrap">
+        <div class="stat rv" style="max-width: 700px; margin: 0 auto; background: var(--bg); border: 2px solid var(--ac);">
+          <h2>اغتنم عرض الإطلاق المحدود</h2>
+          <p style="font-size: 24px; margin: 16px 0;">خصم 40% لفترة محدودة</p>
+          <div style="font-size: 48px; font-weight: 800; margin-bottom: 24px;">
+            <span style="text-decoration: line-through; color: var(--mu); font-size: 32px;">49$</span>
+            <span style="color: var(--ac);">29$</span>
+          </div>
+          <ul style="list-style: none; margin-bottom: 32px; text-align: right; display: inline-block;">
+            <li>✓ شحن سريع ومجاني</li>
+            <li>✓ ضمان استبدال سنتين</li>
+            <li>✓ ضمان استرجاع 30 يوماً</li>
+          </ul>
+          <div>
+            <a href="https://buy.stripe.com/mock-link" class="btn p" style="width: 100%; font-size: 20px;">شراء الآن - الدفع عند الاستلام</a>
+          </div>
+          <p class="mu-text" style="margin-top: 16px;">* العرض ساري حتى نفاذ الكمية (باقي 14 قطعة فقط)</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="faq">
+      <div class="wrap">
+        <h2 class="rv">الأسئلة الشائعة</h2>
+        <div class="faq-list">
+          <details class="rv">
+            <summary>هل يعمل فنجان على أي باور بنك؟</summary>
+            <p>نعم، الجهاز مصمم ليعمل بكفاءة مع كافة شواحن الباور بنك وشواحن الهواتف الذكية ومدخل USB في السيارة، طالما يوفر تيار 5V/2A.</p>
+          </details>
+          <details class="rv" style="--d: 0.1s">
+            <summary>هل يخرج وش القهوة حقيقياً؟</summary>
+            <p>نعم تماماً. بفضل نظام التحكم الحراري الرقمي المدمج، يقوم الجهاز بتسخين القهوة لدرجة الحرارة المثالية التي تسمح بتمدد "الوش" دون وصوله لمرحلة الغليان المخربة للطعم.</p>
+          </details>
+          <details class="rv" style="--d: 0.2s">
+            <summary>كم يستغرق شحن البطارية بالكامل؟</summary>
+            <p>يستغرق الشحن الكامل حوالي ساعتين إلى 3 ساعات، وتكفي الشحنة الواحدة لتحضير من 12 إلى 15 فنجان قهوة تركية.</p>
+          </details>
+          <details class="rv" style="--d: 0.3s">
+            <summary>هل يمكن غسل الجهاز بالماء؟</summary>
+            <p>يمكن غسل الوعاء الداخلي (الاستيل) بالماء العادي بسهولة. ولكن يجب الحذر من غمر قاعدة الجهاز أو منفذ الشحن في الماء (الجهاز مقاوم للرذاذ وليس للغمر الكامل).</p>
+          </details>
+          <details class="rv" style="--d: 0.4s">
+            <summary>ما هو نوع القهوة المناسب؟</summary>
+            <p>يعمل فنجان مع أي نوع قهوة تركية مطحونة ناعماً. يمكنك استخدام خلطتك المفضلة مع السكر أو بدونه حسب الرغبة.</p>
+          </details>
+          <details class="rv" style="--d: 0.5s">
+            <summary>ماذا لو لم يعجبني المنتج؟</summary>
+            <p>نحن واثقون جداً من جودة فنجان، لذا نقدم ضمان استرجاع أموال 100% خلال 30 يوماً من الشراء في حال لم يلبِ المنتج توقعاتك، بدون أي تعقيدات.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a href="/" class="logo">فنجان</a>
+          <p class="mu-text" style="margin-top: 16px;">رفيقك المثالي لقهوة تركية أصلية في كل مكان. جودة التصميم تلتقي بحرية الحركة.</p>
+        </div>
+        <div class="footer-col">
+          <h4>روابط سريعة</h4>
+          <ul>
+            <li><a href="#features">المميزات</a></li>
+            <li><a href="#how-it-works">كيف يعمل</a></li>
+            <li><a href="#order">اطلب الآن</a></li>
+            <li><a href="#faq">الأسئلة الشائعة</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>قانوني</h4>
+          <ul>
+            <li><a href="/privacy">سياسة الخصوصية</a></li>
+            <li><a href="/terms">شروط الاستخدام</a></li>
+            <li><a href="/warranty">سياسة الضمان</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>تواصل معنا</h4>
+          <ul>
+            <li><a href="mailto:support@finjan.coffee">support@finjan.coffee</a></li>
+            <li><a href="tel:+966500000000">+966 50 000 0000</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="copy-line">
+        <span>© 2026 فنجان (Finjan). جميع الحقوق محفوظة.</span>
+        <span>صُنع بشغف لعشاق القهوة.</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- JSON-LD Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "name": "فنجان Finjan",
+        "url": "https://finjan-coffee.pages.dev/",
+        "logo": "https://finjan-coffee.pages.dev/assets/logo.png"
+      },
+      {
+        "@type": "Product",
+        "name": "صانع القهوة التركي المحمول فنجان USB",
+        "image": ["https://finjan-coffee.pages.dev/assets/product-main.jpg"],
+        "description": "جهاز تحضير القهوة التركية المحمول بالـ USB مع مستشعر الحرارة الذكي للوش المثالي.",
+        "brand": { "@type": "Brand", "name": "Finjan" },
+        "offers": {
+          "@type": "Offer",
+          "priceCurrency": "USD",
+          "price": "29",
+          "availability": "https://schema.org/InStock",
+          "url": "https://finjan-coffee.pages.dev/"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "هل يعمل فنجان على أي باور بنك؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "نعم، يعمل بكفاءة مع كافة شواحن الباور بنك وشواحن الهواتف بمدخل USB-C."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "هل يخرج وش القهوة حقيقياً؟",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "نعم، بفضل نظام التحكم الحراري الرقمي المدمج الذي يضمن تمدد الوش دون حرق القهوة."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <!-- Scripts: Theme + Motion -->
+  <script>
+    // Theme Toggle logic
+    document.addEventListener("click", function(e){
+      var b = e.target.closest && e.target.closest(".tg");
+      if(!b) return;
+      var h = document.documentElement;
+      var t = h.getAttribute("data-t") === "light" ? "dark" : "light";
+      h.setAttribute("data-t", t);
+      b.setAttribute("aria-pressed", t === "light");
+      try { localStorage.setItem("ct", t); } catch(x) {}
+      var m = document.querySelector("meta[name=theme-color]");
+      if(m) m.content = t === "light" ? "#faf7f2" : "#0b0d12";
+    });
+
+    // Intersection Observer for Reveals
+    if(!matchMedia("(prefers-reduced-motion:reduce)").matches && window.IntersectionObserver){
+      document.documentElement.classList.add("js");
+      var io = new IntersectionObserver(function(e){
+        e.forEach(function(x){
+          if(x.isIntersecting){
+            var t = x.target;
+            t.classList.add("in");
+            io.unobserve(t);
+          }
+        });
+      }, {threshold: 0.12});
+      document.querySelectorAll(".rv").forEach(function(el){ io.observe(el); });
+
+      // Stat Counter
+      var io3 = new IntersectionObserver(function(e){
+        e.forEach(function(x){
+          if(!x.isIntersecting) return;
+          io3.unobserve(x.target);
+          var el = x.target, to = +el.dataset.count, t0 = 0, dur = 1500;
+          function f(t){
+            t0 = t0 || t;
+            var p = Math.min((t - t0) / dur, 1);
+            var val = Math.round(to * (1 - Math.pow(1 - p, 3)));
+            el.textContent = val + (el.textContent.includes('.') ? el.textContent.substring(el.textContent.indexOf('.')) : '');
+            if(p < 1) requestAnimationFrame(f);
+            else el.textContent = to; // ensure final number is exact
+          }
+          requestAnimationFrame(f);
+        });
+      }, {threshold: 0.6});
+      document.querySelectorAll("[data-count]").forEach(function(el){ io3.observe(el); });
+    }
+
+    // Nav shrink and Active link
+    var n = document.querySelector(".nav");
+    addEventListener("scroll", function(){
+      n.classList.toggle("sc", window.scrollY > 20);
+    }, {passive: true});
+
+    var L = [].slice.call(document.querySelectorAll(".links a[href^='#']"));
+    if(window.IntersectionObserver && L.length){
+      var m = {}; L.forEach(function(a){ m[a.getAttribute("href").slice(1)] = a; });
+      var io2 = new IntersectionObserver(function(e){
+        e.forEach(function(x){
+          if(x.isIntersecting){
+            L.forEach(function(a){ a.classList.remove("on"); });
+            var a = m[x.target.id];
+            if(a) a.classList.add("on");
+          }
+        });
+      }, {rootMargin: "-40% 0px -55% 0px"});
+      Object.keys(m).forEach(function(id){ var s = document.getElementById(id); if(s) io2.observe(s); });
+    }
+
+    // Button ripple
+    document.addEventListener("pointerdown", function(e){
+      var b = e.target.closest && e.target.closest(".btn");
+      if(!b) return;
+      var k = b.getBoundingClientRect();
+      b.style.setProperty("--x", (e.clientX - k.left) + "px");
+      b.style.setProperty("--y", (e.clientY - k.top) + "px");
+    });
+  </script>
+</body>
+</html>
