@@ -82,9 +82,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Hold the desktop open
+        env:
+          HOLD_SECONDS: '1200'
         run: |
-          echo "desktop open for ${{ inputs.minutes }} minutes"
-          sleep $(( ${{ inputs.minutes }} * 60 ))
+          echo "desktop open for $HOLD_SECONDS seconds"
+          sleep "$HOLD_SECONDS"
 
       - name: Save the profile to the vault
         run: |
