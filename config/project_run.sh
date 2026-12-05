@@ -497,10 +497,11 @@ fi
 PAGETASK=0
 grep -aqiE 'task type:? *landing_page' "$WS/plan.md" 2>/dev/null && PAGETASK=1
 FINDEX=(); [ "$PAGETASK" = 1 ] && FINDEX=(-not -name '*.md')
-# fenjan-v17 (47501051436): the gate's own output (todo.json) counted as "the agent changed
-# something", so a build pass that did 40 seconds of nothing still passed the change test and
-# never got its retry. Gate output is not work.
-FINDEX+=(-not -name 'todo.json')
+# fenjan-v17 (47501051436) and fenjan-v19 (47504991217): the RUNNER's own output - todo.json, and
+# the two receipts it writes (brain-query.txt, notebook-sync.txt) - counted as "the agent changed
+# something", so a build pass that did 45 seconds of nothing still passed the change test and never
+# got its retry. Runner output is not work: only files the agent writes count.
+FINDEX+=(-not -name 'todo.json' -not -name 'brain-query.txt' -not -name 'notebook-sync.txt')
 if [ "${PLAN_RC:-0}" -eq 0 ]; then
 # fenjan-v17 (47501051436): after an approved gate the build pass answered in 227 characters in
 # 40 seconds and wrote nothing. A concrete first item, named in the same message, is the lever
