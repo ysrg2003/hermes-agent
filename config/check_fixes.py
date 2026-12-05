@@ -60,6 +60,8 @@ FIX = [
      "كل وسوم المشاركة، و og:image لازم يكون صورة حقيقية على نفس الدومين",
      '<meta property="og:title" content="..."><meta property="og:type" content="product">'
      '<meta property="og:image" content="https://.../og.jpg"><meta name="twitter:card" content="summary_large_image">'),
+    (r"heading levels never skip", "ترتيب العناوين بينط مستوى (مثال: h4 من غير h3 قبله) - ده اللي بينزّل Accessibility لـ 98 في PSI",
+     "<h2>قسم</h2> ثم <h3>فرعي</h3> ثم <h4>تفصيلة</h4>، وممنوع h4 بعد h2 على طول"),
     (r"exactly one h1", "عنوان h1 واحد بس في الصفحة", "<h1>قهوة تركية على السريع</h1>"),
     (r"<main> landmark", "المحتوى كله جوه <main>", "<main> ... </main>"),
     (r"every img has alt", "كل صورة ليها alt وصفي", '<img src="cup.webp" alt="كوب قهوة تركية على المكتب" width="640" height="420">'),
