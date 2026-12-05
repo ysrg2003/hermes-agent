@@ -68,9 +68,19 @@ jobs:
             echo "--- local check ---"; curl -s -o /dev/null -w "novnc_http=%{http_code}\n" http://localhost:6080/vnc.html || true
           '
           U=$(docker exec nb-desktop bash -lc 'grep -o "https://[a-z0-9-]*\.trycloudflare\.com" /tmp/tunnel.log | head -1' || true)
+          if [ -z "$U" ]; then
+            echo "cloudflared gave no url (often 429 from trycloudflare); trying localhost.run"
+            docker exec -d nb-desktop bash -lc 'ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 80:localhost:6080 nokey@localhost.run > /tmp/ssh.log 2>&1'
+            for i in $(seq 1 15); do
+              U=$(docker exec nb-desktop bash -lc 'grep -oE "https://[a-z0-9-]+\.lhr\.life" /tmp/ssh.log | head -1' || true)
+              [ -n "$U" ] && break
+              sleep 4
+            done
+            docker exec nb-desktop bash -lc 'tail -15 /tmp/ssh.log' || true
+          fi
           echo "=== DESKTOP_URL=$U ==="
           if [ -z "$U" ]; then
-            echo "no tunnel url - diagnostics above"
+            echo "no tunnel url from either provider - diagnostics above"
             exit 1
           fi
           {
