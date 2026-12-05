@@ -148,11 +148,12 @@ say "router up"
 SMOKE_ALIAS=heavy-model
 [ "$TIER" = "light" ] && SMOKE_ALIAS=light-model
 [ "$TIER" = "fast" ] && SMOKE_ALIAS=fast-model
-if curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions \
+[ "$TIER" = "build" ] && SMOKE_ALIAS=build-model
+SMOKE_OUT="$(curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions \
      -H "Content-Type: application/json" \
-     -d "{\"model\":\"$SMOKE_ALIAS\",\"messages\":[{\"role\":\"user\",\"content\":\"say ok\"}],\"max_tokens\":8}" \
-     | grep -q '"choices"'; then
-  say "router smoke test ok for $SMOKE_ALIAS"
+     -d "{\"model\":\"$SMOKE_ALIAS\",\"messages\":[{\"role\":\"user\",\"content\":\"say ok\"}],\"max_tokens\":8}")"
+if printf '%s' "$SMOKE_OUT" | grep -q '"choices"'; then
+  say "router smoke test ok for $SMOKE_ALIAS, served by: $(printf '%s' "$SMOKE_OUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("model","?"))' 2>/dev/null)"
 else
   say "router smoke test FAILED for $SMOKE_ALIAS - no working model behind the alias"
   tail -20 /tmp/litellm.log 2>/dev/null | sed 's/^/  litellm | /'
@@ -325,6 +326,9 @@ if [ "$TIER" = "light" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: light-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
 elif [ "$TIER" = "fast" ]; then
   sed -i -E 's/default: (heavy|fast|light)-model/default: fast-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
+elif [ "$TIER" = "build" ]; then
+  sed -i -E 's/default: (heavy|fast|light|build)-model/default: build-model/' "/tmp/hermes-project-state/${SLUG}/config.yaml" 2>/dev/null || true
+  say "config: default model -> $(grep -m1 'default:' "/tmp/hermes-project-state/${SLUG}/config.yaml")"
 fi
 
 # The container user (hermes) can have a different uid from this runner, depending on which
