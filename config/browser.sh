@@ -53,10 +53,17 @@ vault_ready() {
 do_restore() {
   [ -n "${BROWSER_PROFILE_KEY:-}" ] || { say "restore: BROWSER_PROFILE_KEY missing - fresh profile"; return 0; }
   vault_ready || { say "restore: vault unavailable - fresh profile"; return 0; }
-  [ -f "$VAULT_DIR/$ARCHIVE_REL" ] || { say "restore: no archive yet (first run)"; return 0; }
+  src="$VAULT_DIR/$ARCHIVE_REL"
+  if [ ! -f "$src" ]; then
+    if ls "$VAULT_DIR/$ARCHIVE_REL".part-* >/dev/null 2>&1; then
+      cat "$VAULT_DIR/$ARCHIVE_REL".part-* > /tmp/profile-joined.enc && src=/tmp/profile-joined.enc
+    else
+      say "restore: no archive yet (first run)"; return 0
+    fi
+  fi
   mkdir -p "$PROFILE"
   if openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BROWSER_PROFILE_KEY \
-       -in "$VAULT_DIR/$ARCHIVE_REL" 2>/dev/null | tar xzf - -C "$PROFILE" 2>/dev/null; then
+       -in "$src" 2>/dev/null | tar xzf - -C "$PROFILE" 2>/dev/null; then
     say "restore: OK ($(du -sh "$PROFILE" 2>/dev/null | cut -f1))"
   else
     say "restore: FAILED to decrypt/extract - fresh profile"
@@ -64,27 +71,49 @@ do_restore() {
 }
 
 do_save() {
-  [ -n "${BROWSER_PROFILE_KEY:-}" ] || { say "save: BROWSER_PROFILE_KEY missing"; return 0; }
-  [ -d "$PROFILE" ] || return 0
+  [ -n "${BROWSER_PROFILE_KEY:-}" ] || { say "save: BROWSER_PROFILE_KEY missing"; return 1; }
+  [ -d "$PROFILE" ] || { say "save: no profile dir at $PROFILE"; return 1; }
   now=$(date +%s); last=$(cat "$STAMP" 2>/dev/null || echo 0)
-  [ $(( now - last )) -lt "$SAVE_EVERY" ] && return 0
+  if [ "${FORCE_SAVE:-0}" != "1" ] && [ $(( now - last )) -lt "$SAVE_EVERY" ]; then
+    say "save: throttled (last save $(( now - last ))s ago)"; return 0
+  fi
   echo "$now" > "$STAMP"
-  vault_ready || return 0
+  vault_ready || { say "save: vault unavailable"; return 1; }
   mkdir -p "$VAULT_DIR/browser-profile"
-  tar czf - -C "$(dirname "$PROFILE")" \
-    --exclude='Cache' --exclude='Code Cache' --exclude='GPUCache' \
-    --exclude='Service Worker/CacheStorage' --exclude='ShaderCache' \
-    --exclude='GrShaderCache' --exclude='SingletonLock' --exclude='SingletonSocket' \
-    --exclude='SingletonCookie' --exclude='Crashpad' \
-    "$(basename "$PROFILE")" 2>/dev/null \
+  # Only the sign-in state is archived. Archiving the whole profile produced a 101.75 MB
+  # file, over GitHub's 100 MB per-file limit, so every save was rejected by the remote
+  # (2026-12-05, run 47526531102). Cookies plus the login database plus preferences are
+  # what make a restored browser still signed in.
+  items="Default/Network/Cookies Default/Cookies Local State Default/Preferences Default/Login Data Default/Login Data For Account Default/Local Storage Default/Session Storage Default/Web Data"
+  rm -f "$VAULT_DIR/$ARCHIVE_REL"
+  tar czf - -C "$PROFILE" --ignore-failed-read $items 2>/dev/null \
     | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BROWSER_PROFILE_KEY \
       -out "$VAULT_DIR/$ARCHIVE_REL" || { say "save: encrypt failed"; return 1; }
+  sz=$(stat -c %s "$VAULT_DIR/$ARCHIVE_REL" 2>/dev/null || echo 0)
+  say "save: archive ${sz} bytes"
+  if [ "$sz" -gt 95000000 ]; then
+    say "save: over 95 MB - splitting into parts under the GitHub limit"
+    rm -f "$VAULT_DIR/$ARCHIVE_REL".part-*
+    split -b 45000000 -d -a 2 "$VAULT_DIR/$ARCHIVE_REL" "$VAULT_DIR/$ARCHIVE_REL.part-" || { say "save: split failed"; return 1; }
+    rm -f "$VAULT_DIR/$ARCHIVE_REL"
+  else
+    rm -f "$VAULT_DIR/$ARCHIVE_REL".part-*
+  fi
   cd "$VAULT_DIR" || return 1
-  git add -- "$ARCHIVE_REL" 2>/dev/null
+  git add -A -- browser-profile 2>/dev/null
   if git diff --staged --quiet; then say "save: no change"; return 0; fi
   git commit -q -m "vault(browser): profile snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   git pull -q --rebase -X ours 2>/dev/null || true
-  if git push -q origin main 2>&1; then say "save: pushed"; state "save: pushed ($(du -sh "$VAULT_DIR/$ARCHIVE_REL" 2>/dev/null | cut -f1))"; else say "save: PUSH FAILED"; state "save: PUSH FAILED"; fi
+  push_out=$(git push origin main 2>&1); push_rc=$?
+  printf '%s\n' "$push_out" | tail -20
+  if [ "$push_rc" -eq 0 ]; then
+    say "save: pushed ($(du -sh "$VAULT_DIR/browser-profile" 2>/dev/null | cut -f1))"
+    state "save: pushed"
+    return 0
+  fi
+  say "save: PUSH FAILED"
+  state "save: PUSH FAILED"
+  return 1
 }
 
 do_launch() {
