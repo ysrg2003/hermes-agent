@@ -478,6 +478,19 @@ $(printf '%s\n' "$TG_OUT" | head -40))"
   fi
 fi
 
+# ---------------------------------------------------------------- brain receipts
+# Owner directive 2026-12-05 via main: ask the brain before the edit, sync it after it, and let
+# the tracker prove both. The query layer is local (config/brain_query.py) because the official
+# notebook API has no query endpoint, so nothing can block on the notebook itself. The notebook
+# sync is the asynchronous upper layer and never fatal; its receipt records which happened.
+PROJ_DIR="$WS/projects/$SLUG"
+mkdir -p "$PROJ_DIR/evidence" 2>/dev/null || true
+if [ "${PLAN_RC:-0}" -eq 0 ]; then
+  BQ_DIR="$PROJ_DIR"; [ -n "$(find "$BQ_DIR" -maxdepth 1 -type f 2>/dev/null | head -1)" ] || BQ_DIR="$WS"
+  python3 config/brain_query.py "$BQ_DIR" --question "$TASK" > "$PROJ_DIR/evidence/brain-query.txt" 2>&1 || true
+  say "brain query receipt ($BQ_DIR): $(head -1 "$PROJ_DIR/evidence/brain-query.txt" 2>/dev/null | head -c 120)"
+fi
+
 # A landing_page task is only done when a page exists. fenjan-v12: the build pass read plan.md, said
 # "I start writing index.html" and stopped; FACTS.md counted as "changed", so no retry and rc=0 with
 # no page. For page tasks, only non-markdown files count as work, and the retry fires on that alone.
@@ -665,6 +678,18 @@ $(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
     GATE_URL="$PUB_URL"
   done
 fi
+
+# ---------------------------------------------------------------- notebook sync receipt
+# The notebook must match the live code after every change (AGENTS.md rule 2). Best effort: the
+# bridge can fail on a dead token and that must not stop the work, but the receipt says what
+# happened so the leaf and the status note carry the truth instead of an assumption.
+if [ -f config/project_notebook.py ]; then
+  NS="$(timeout 300 python3 config/project_notebook.py sync --project "$PROJ_DIR" 2>&1 | tail -2)"
+else
+  NS="project_notebook.py not found"
+fi
+printf 'sync_at: %s\n%s\n' "$(date -u +%FT%TZ)" "$NS" > "$PROJ_DIR/evidence/notebook-sync.txt" 2>/dev/null || true
+say "notebook sync receipt: $(printf '%s' "$NS" | tr '\n' ' ' | head -c 160)"
 
 # ---------------------------------------------------------------- to-do tracker
 # Owner directive via main 2026-12-05: nothing is skipped, however small. Every leaf of
