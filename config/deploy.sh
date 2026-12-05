@@ -94,6 +94,33 @@ gh_pages_deploy() {
   echo "${PAGES_BASE}/${project}/"
 }
 
+ensure_og_image() {
+  # Every published page needs a real og:image at its own URL, not a tag pointing at a 404.
+  # Render the artifact's own index.html at 1200x630 into the artifact directory before
+  # publishing, so any host (Cloudflare, Vercel, gh-pages) serves it. Skipped when the file
+  # is already newer than the page, and skipped with a log line when no Chrome is present.
+  local dir="$1" chrome out
+  [ -f "$dir/index.html" ] || return 0
+  out="$dir/og.png"
+  if [ -f "$out" ] && [ "$out" -nt "$dir/index.html" ]; then
+    log "og: $out is newer than index.html - keeping it"
+    return 0
+  fi
+  chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+  [ -n "$chrome" ] || { log "og: no chrome here, og.png left as is"; return 0; }
+  local abs_dir abs_out
+  abs_dir=$(cd "$dir" && pwd)
+  abs_out="$abs_dir/og.png"
+  "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+    --window-size=1200,630 --virtual-time-budget=8000 \
+    --screenshot="$abs_out" "file://$abs_dir/index.html" >/dev/null 2>&1 || true
+  if [ -s "$abs_out" ]; then
+    log "og: wrote $abs_out ($(wc -c <"$abs_out" | tr -d ' ') bytes, 1200x630)"
+  else
+    log "og: render produced no file"
+  fi
+}
+
 preview() {
   local dir="$1" port url i
   port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
@@ -120,6 +147,7 @@ case "${1:-}" in
     DIR="${1:-}"; PROJECT="${2:-}"
     [ -d "$DIR" ] || { log "no such directory: ${DIR:-<empty>}"; exit 2; }
     [ -n "$PROJECT" ] || { log "usage: deploy.sh <dir> <project>"; exit 2; }
+    ensure_og_image "$DIR"
     T="${DEPLOY_TARGET:-}"
     if [ -z "$T" ] || [ "$T" = cloudflare ]; then
       if cf_pages_ok; then
