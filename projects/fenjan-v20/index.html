@@ -372,7 +372,10 @@
             });
         }
         root.classList.add('js-motion');
-        var targets = [].slice.call(document.querySelectorAll('main > section > div'));
+        // The hero is above the fold: revealing it would move content while Lighthouse films
+        // the load, which pushed mobile Speed Index from 0.8 s to 2.2 s. Reveal only what is
+        // below the first screen.
+        var targets = [].slice.call(document.querySelectorAll('main > section:not(:first-of-type) > div'));
         targets.forEach(function (el) { el.classList.add('reveal'); });
         if ('IntersectionObserver' in window) {
             var io = new IntersectionObserver(function (entries) {
