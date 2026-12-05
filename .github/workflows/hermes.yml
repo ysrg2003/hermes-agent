@@ -14,7 +14,7 @@ on:
   repository_dispatch:
     types: [wake_hermes]
   schedule:
-    - cron: '0 6 * * *'   # 06:00 UTC = 08:00 Cairo — morning briefing
+    - cron: '0 6 * * *'   # 06:00 UTC = 08:00 Cairo â morning briefing
     - cron: '37 */6 * * *'  # owner 54819101: backup restart every 6h if the self-chain ever misses (bot must never stay dark)
 
 concurrency:
@@ -136,14 +136,6 @@ jobs:
           chmod -R a+rwX outbox
           cp -rn custom_skills/* .hermes-memory/skills/ 2>/dev/null || true
 
-          if [ -f "config/config.yaml" ]; then
-            cp config/config.yaml .hermes-memory/config.yaml
-          fi
-
-          if [ -f "config/system_prompt.md" ]; then
-            cp config/system_prompt.md .hermes-memory/SOUL.md
-          fi
-
           python3 - <<'PYEOF'
           import os, json
           secrets = {k: os.environ[k] for k in os.environ["SECRETS_NAMES"].split() if os.environ.get(k)}  # named secrets only (a JSON dump of all secrets gets the workflow flagged)
@@ -208,7 +200,7 @@ jobs:
                 && echo "PAUSED cleared (user message)" || echo "pause clear failed - proceeding anyway (user message wins)"
             else
               echo "PAUSED flag set (deliberate /stop), wake reason '$WAKE_REASON' is not a user message - staying dark"
-              tg_send "⏸️ Hermes متوقف بطلبك (/stop). أرسل أي رسالة للبوت لإيقاظه فورًا."
+              tg_send "â¸ï¸ Hermes ÙØªÙÙÙ Ø¨Ø·ÙØ¨Ù (/stop). Ø£Ø±Ø³Ù Ø£Ù Ø±Ø³Ø§ÙØ© ÙÙØ¨ÙØª ÙØ¥ÙÙØ§Ø¸Ù ÙÙØ±ÙØ§."
               curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
               exit 0
             fi
@@ -220,9 +212,6 @@ jobs:
             # routing, rules) would silently never reach the gateway. Re-apply
             # the repo versions AFTER the restore (bug found Dec 3: the cp at
             # boot was being overwritten by this rsync).
-            cp config/config.yaml .hermes-memory/config.yaml 2>/dev/null || true
-            cp config/system_prompt.md .hermes-memory/SOUL.md 2>/dev/null || true
-            echo "config+prompt re-applied from repo over restored state"
           else
             echo "vault restore: no prior state (first boot)"
           fi
@@ -245,7 +234,7 @@ jobs:
           # also alert on Telegram so postmortems never guess again.
           ERRLOG=.hermes-memory/session-logs/errors.log
           log_err() { mkdir -p .hermes-memory/session-logs; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | $1 | $2" >> "$ERRLOG"; }
-          log_crit() { log_err "$1" "$2"; tg_send "🛑 خطأ ($1): $2"; }
+          log_crit() { log_err "$1" "$2"; tg_send "ð Ø®Ø·Ø£ ($1): $2"; }
           # Owner 54835925 experiment: pin the LIGHT chain to isolate the
           # wedged-stream pattern (light quiet-free => heavy streams at fault).
           MODEL_TIER="${{ inputs.model_tier || 'heavy' }}"
@@ -363,7 +352,7 @@ jobs:
               # GUARD_PLACED / guard-boot lines go to this log as live proof.
               REPO_DIR=/opt/data/workspace bash config/guard/install_guard.sh 2>&1 | tee -a "$GWLOG" || true
               if [ "$BRIEFING_MODE" = "1" ]; then
-                hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
+                hermes chat -q "ÙÙÙØ° Ø§ÙÙÙØ§Ù Ø§ÙØµØ¨Ø§Ø­ÙØ© ÙÙ /opt/data/workspace/knowledge/daily_tasks.md ÙØ£Ø±Ø³Ù Ø§ÙÙÙØ®Øµ ÙÙÙØ³ØªØ®Ø¯ÙØ Ø«Ù Ø£ÙØ´Ø¦ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
                 TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
               else
                 hermes gateway run 2>&1 | tee "$GWLOG"
@@ -372,7 +361,7 @@ jobs:
               echo "GATEWAY_EXIT_CODE=$rc" | tee -a "$GWLOG"
               if [ "$rc" != "0" ]; then
                 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | gateway | exited rc=$rc" >> "$HOME/workspace/.hermes-memory/session-logs/errors.log"
-                for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=🛑 gateway توقف بكود $rc — السجلات في session-logs" >/dev/null; done
+                for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=ð gateway ØªÙÙÙ Ø¨ÙÙØ¯ $rc â Ø§ÙØ³Ø¬ÙØ§Øª ÙÙ session-logs" >/dev/null; done
               fi
               mkdir -p "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime"
               cp -r "$HOME/logs/"* "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime/" 2>/dev/null || true
@@ -387,7 +376,7 @@ jobs:
             sleep 2
           done
           if [ "$st" = "true" ]; then
-            tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
+            tg_send "ð¢ Ø¬ÙØ³Ø© Hermes Ø§ÙØ­ÙØ© Ø¨Ø¯Ø£Øª Ø§ÙØ¢Ù! Ø£Ø±Ø³Ù Ø±Ø³Ø§ÙØªÙ Ø£Ù ØµÙØªÙØ ÙØ£Ø±Ø³Ù /stop ÙÙØ¥ØºÙØ§Ù."
             # Deliver the dispatch task automatically (run 4 gap: the input
             # existed but was never wired; the task had to be sent by hand).
             # Runs 5-6 lesson: a Telegram bot never receives its OWN messages,
@@ -402,7 +391,7 @@ jobs:
               # in-process ticker fires it when due. Source-verified.
               BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
               ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
-              tg_send "📨 مهمة التشغيل وصلت للـ gateway."
+              tg_send "ð¨ ÙÙÙØ© Ø§ÙØªØ´ØºÙÙ ÙØµÙØª ÙÙÙ gateway."
             fi
             # Owner 2026-12-04: the live session owns the 08:00 Cairo briefing. A
             # scheduled run can never start while this session holds the lock.
@@ -420,7 +409,7 @@ jobs:
             fi
             if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
               BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
-              BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt، وبعد كده سجّل إيصال بس (من غير نص الرسالة خالص) في /opt/data/workspace/.hermes-memory/memories/briefing-receipts.log: سطر واحد فيه تاريخ القاهرة، وحالة الإرسال (sent أو failed)، ورقم الرسالة اللي رجع من تيليجرام لو موجود، ووقت الإرسال. ممنوع تكتب نص الرسالة في أي ملف جوه الريبو"
+              BRIEF_PROMPT="ÙÙÙØ° Ø§ÙÙÙØ§Ù Ø§ÙØµØ¨Ø§Ø­ÙØ© ÙÙ /opt/data/workspace/knowledge/daily_tasks.md ÙØ£Ø±Ø³Ù Ø§ÙÙÙØ®Øµ ÙÙÙØ³ØªØ®Ø¯Ù ÙÙ ØªÙÙÙØ¬Ø±Ø§ÙØ ÙØ¨Ø¹Ø¯ Ø§ÙØ¥Ø±Ø³Ø§Ù Ø§ÙØªØ¨ ØªØ§Ø±ÙØ® Ø§ÙÙÙÙ Ø¨ØªÙÙÙØª Ø§ÙÙØ§ÙØ±Ø© (YYYY-MM-DD) ÙÙ Ø§ÙÙÙÙ /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txtØ ÙØ¨Ø¹Ø¯ ÙØ¯Ù Ø³Ø¬ÙÙ Ø¥ÙØµØ§Ù Ø¨Ø³ (ÙÙ ØºÙØ± ÙØµ Ø§ÙØ±Ø³Ø§ÙØ© Ø®Ø§ÙØµ) ÙÙ /opt/data/workspace/.hermes-memory/memories/briefing-receipts.log: Ø³Ø·Ø± ÙØ§Ø­Ø¯ ÙÙÙ ØªØ§Ø±ÙØ® Ø§ÙÙØ§ÙØ±Ø©Ø ÙØ­Ø§ÙØ© Ø§ÙØ¥Ø±Ø³Ø§Ù (sent Ø£Ù failed)Ø ÙØ±ÙÙ Ø§ÙØ±Ø³Ø§ÙØ© Ø§ÙÙÙ Ø±Ø¬Ø¹ ÙÙ ØªÙÙÙØ¬Ø±Ø§Ù ÙÙ ÙÙØ¬ÙØ¯Ø ÙÙÙØª Ø§ÙØ¥Ø±Ø³Ø§Ù. ÙÙÙÙØ¹ ØªÙØªØ¨ ÙØµ Ø§ÙØ±Ø³Ø§ÙØ© ÙÙ Ø£Ù ÙÙÙ Ø¬ÙÙ Ø§ÙØ±ÙØ¨Ù"
               # Owner 2026-12-05 via main: never tell the user "scheduled" before it IS scheduled.
               # This line used to fire immediately while the cron create ran 25s later in the
               # background, so a failed create still read as success (the 10:38 message was this
@@ -430,14 +419,14 @@ jobs:
                 if docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live \
                      hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 \
                      > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1; then
-                  tg_send "⏰ التذكير الصباحي متجدول جوه الجلسة الحية."
+                  tg_send "â° Ø§ÙØªØ°ÙÙØ± Ø§ÙØµØ¨Ø§Ø­Ù ÙØªØ¬Ø¯ÙÙ Ø¬ÙÙ Ø§ÙØ¬ÙØ³Ø© Ø§ÙØ­ÙØ©."
                 else
                   log_err briefing-cron "cron create failed rc=$?"
-                  tg_send "⚠️ التذكير الصباحي ما اتجدولش: إنشاء الـ cron فشل. التفاصيل في session-logs/briefing-cron-create.log"
+                  tg_send "â ï¸ Ø§ÙØªØ°ÙÙØ± Ø§ÙØµØ¨Ø§Ø­Ù ÙØ§ Ø§ØªØ¬Ø¯ÙÙØ´: Ø¥ÙØ´Ø§Ø¡ Ø§ÙÙ cron ÙØ´Ù. Ø§ÙØªÙØ§ØµÙÙ ÙÙ session-logs/briefing-cron-create.log"
                 fi ) &
             fi
           else
-            tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
+            tg_send "â ï¸ Ø­Ø§ÙÙØ© Hermes ÙÙ ØªÙÙØ¹ ÙÙ ÙØ°Ù Ø§ÙØ¬ÙØ³Ø©Ø Ø³ÙÙØ¹Ø§Ø¯ Ø§ÙÙØ­Ø§ÙÙØ© ØªÙÙØ§Ø¦ÙÙØ§."
           fi
 
           # 4. Periodic safe-save loop every 2 minutes (moved to
@@ -486,15 +475,15 @@ jobs:
           '
 
           if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
-            tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
+            tg_send "ð ØªØ¬Ø¯ÙØ¯ ØªÙÙØ§Ø¦Ù ÙÙØ¬ÙØ³Ø© ÙØ¥ÙÙØ§Ù Ø§ÙÙÙØ§Ù..."
             sleep 10
             rc=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
               -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
               -H "Accept: application/vnd.github+json" \
               -d '{"event_type":"wake_hermes"}')
-            [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc — the 6-hourly cron is the only backup now"
+            [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc â the 6-hourly cron is the only backup now"
           else
-            tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
+            tg_send "ð´ ØªÙ Ø¥ØºÙØ§Ù Ø§ÙØ¬ÙØ³Ø© ÙØ­ÙØ¸ Ø§ÙØ°Ø§ÙØ±Ø© Ø¨Ø£ÙØ§Ù."
           fi
           # Always hand the webhook back to the worker at session end: it is
           # the cold-start path for user messages while no run is live (the
