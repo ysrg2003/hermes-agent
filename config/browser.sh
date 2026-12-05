@@ -28,6 +28,16 @@ LOG=/tmp/chrome.log
 
 say() { echo "browser $*"; }
 
+# The profile's state must be readable from the repo after the run. .hermes-memory/session-logs
+# is NOT committed (0 files on main), so a receipt written there is invisible - which is how the
+# profile question stayed unanswerable. .hermes-memory/memories IS committed, so the receipt goes
+# there, one dated line per event.
+state() {
+  local f="${HERMES_WORKSPACE:-$HOME/workspace}/.hermes-memory/memories/browser-profile-state.md"
+  mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
+  printf '%s | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$f" 2>/dev/null || true
+}
+
 vault_ready() {
   [ -n "${HERMES_VAULT_PAT:-}" ] || { say "skip: HERMES_VAULT_PAT missing"; return 1; }
   if [ ! -d "$VAULT_DIR/.git" ]; then
@@ -74,7 +84,7 @@ do_save() {
   if git diff --staged --quiet; then say "save: no change"; return 0; fi
   git commit -q -m "vault(browser): profile snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   git pull -q --rebase -X ours 2>/dev/null || true
-  if git push -q origin main 2>&1; then say "save: pushed"; else say "save: PUSH FAILED"; fi
+  if git push -q origin main 2>&1; then say "save: pushed"; state "save: pushed ($(du -sh "$VAULT_DIR/$ARCHIVE_REL" 2>/dev/null | cut -f1))"; else say "save: PUSH FAILED"; state "save: PUSH FAILED"; fi
 }
 
 do_launch() {
@@ -85,6 +95,7 @@ do_launch() {
   # this the profile question could only be answered by guesswork (Learning Log 11).
   local restore_out
   restore_out="$(do_restore 2>&1)"; printf '%s\n' "$restore_out" >>"$LOG" 2>&1 || true
+  state "restore: $(printf '%s' "$restore_out" | tr '\n' ' ' | head -c 200)"
   mkdir -p "$PROFILE"
 
   local chrome_bin kind="google-chrome"
