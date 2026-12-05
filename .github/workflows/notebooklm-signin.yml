@@ -100,7 +100,7 @@ jobs:
 
       - name: Save the profile to the vault
         run: |
-          docker exec nb-desktop bash -lc 'bash config/browser.sh save || true'
+          docker exec nb-desktop bash -lc 'FORCE_SAVE=1 bash config/browser.sh save'
 
       - name: Close the desktop
         if: always()
