@@ -24,6 +24,7 @@ jobs:
     steps:
       - name: Fetch the stock Dockerfile
         run: |
+          mkdir -p /tmp/ctx
           curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/Dockerfile -o /tmp/ctx/Dockerfile
           wc -l /tmp/ctx/Dockerfile
 
