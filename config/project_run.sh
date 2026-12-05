@@ -502,8 +502,16 @@ FINDEX=(); [ "$PAGETASK" = 1 ] && FINDEX=(-not -name '*.md')
 # never got its retry. Gate output is not work.
 FINDEX+=(-not -name 'todo.json')
 if [ "${PLAN_RC:-0}" -eq 0 ]; then
+# fenjan-v17 (47501051436): after an approved gate the build pass answered in 227 characters in
+# 40 seconds and wrote nothing. A concrete first item, named in the same message, is the lever
+# that works on this model (Learning Log: narrate-then-stop). It is the plan's own first leaf,
+# so nothing about the task is pre-solved - only the first action is named.
+NEXT_LEAF="$(python3 -c "import json;d=json.load(open('$TODO_JSON'));ls=[i['title'] for i in d['items'] if not i['children'] and i.get('check','').startswith('file:')];print(ls[0] if ls else '')" 2>/dev/null)"
+[ -n "$NEXT_LEAF" ] && say "first build item: $NEXT_LEAF"
 for ATTEMPT in 1 2 3; do
-  hermes_pass "$RUN_TASK"
+  hermes_pass "$RUN_TASK
+
+(ابدأ فوراً بالبند ده من todo.json ونفّذه بالأدوات قبل أي كلام: ${NEXT_LEAF})"
   RC=$?
   if [ "$ATTEMPT" -lt 3 ]; then
     CH1="$(find "$WS" -type f -newer /tmp/project-run-start -not -path '*/.git/*' -not -path '*/.hermes-memory/*' -not -path '*/projects/status/*' -not -name plan.md ${FINDEX[@]+"${FINDEX[@]}"} 2>/dev/null | head -1)"
