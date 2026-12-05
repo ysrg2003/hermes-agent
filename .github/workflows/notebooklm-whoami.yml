@@ -1,0 +1,77 @@
+# One-off (owner via main, 2026-12-05): which Google account does the stored
+# NotebookLM refresh token belong to? Prints claims only - never a token value.
+name: NotebookLM whoami
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  whoami:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve the account behind the refresh token
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, base64, urllib.parse, urllib.request
+
+          cid = os.environ.get("NOTEBOOKLM_CLIENT_ID", "")
+          sec = os.environ.get("NOTEBOOKLM_CLIENT_SECRET", "")
+          rt  = os.environ.get("NOTEBOOKLM_REFRESH_TOKEN", "")
+          print("client_id_set:", bool(cid), "client_secret_set:", bool(sec), "refresh_token_len:", len(rt))
+
+          data = urllib.parse.urlencode({
+              "client_id": cid, "client_secret": sec,
+              "refresh_token": rt, "grant_type": "refresh_token",
+          }).encode()
+          try:
+              r = urllib.request.urlopen("https://oauth2.googleapis.com/token", data=data, timeout=30)
+              tok = json.loads(r.read().decode())
+          except Exception as e:
+              body = ""
+              try:
+                  body = e.read().decode()[:400]
+              except Exception:
+                  pass
+              print("REFRESH FAILED:", type(e).__name__, str(e)[:200])
+              print("BODY:", body)
+              raise SystemExit(1)
+
+          print("refresh_ok keys:", sorted(tok.keys()))
+          print("scope:", tok.get("scope", "(none)"))
+          at = tok.get("access_token", "")
+          print("access_token_len:", len(at))
+
+          claims = None
+          idt = tok.get("id_token")
+          if idt:
+              payload = idt.split(".")[1]
+              payload += "=" * (-len(payload) % 4)
+              claims = json.loads(base64.urlsafe_b64decode(payload))
+              print("id_token claims:", {k: claims.get(k) for k in ("email", "email_verified", "sub", "aud", "hd") if k in claims})
+
+          req = urllib.request.Request("https://www.googleapis.com/oauth2/v3/userinfo",
+                                       headers={"Authorization": "Bearer " + at})
+          try:
+              ui = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+              print("userinfo:", {k: ui.get(k) for k in ("email", "email_verified", "sub") if k in ui})
+          except Exception as e:
+              body = ""
+              try:
+                  body = e.read().decode()[:300]
+              except Exception:
+                  pass
+              print("userinfo failed:", type(e).__name__, str(e)[:160])
+              print("userinfo body:", body)
+
+          req2 = urllib.request.Request("https://oauth2.googleapis.com/tokeninfo?access_token=" + urllib.parse.quote(at))
+          try:
+              ti = json.loads(urllib.request.urlopen(req2, timeout=30).read().decode())
+              print("tokeninfo:", {k: ti.get(k) for k in ("email", "aud", "scope", "expires_in", "sub") if k in ti})
+          except Exception as e:
+              print("tokeninfo failed:", type(e).__name__, str(e)[:160])
+          PY
