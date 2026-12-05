@@ -362,7 +362,11 @@ hermes_pass() {
   # Per-pass cap (fenjan-v14: one build pass spent ~60 min reading runner code and never wrote
   # index.html, then the 100-min job limit cancelled the whole run). On timeout the container is
   # removed and the retry/nudge logic takes over with whatever exists.
-  timeout -k 20 1800 docker run --rm --name "hermes-project-${SLUG}" \
+  # Optional second arg: this pass's own cap in seconds. Planning gets 10 minutes and a repair
+  # pass 25 (owner via main 2026-12-05: a repair pass must leave room for a gate round before
+  # the 100-minute job limit cancels the run).
+  local cap="${2:-1800}"
+  timeout -k 20 "$cap" docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
   --network host \
   --env-file "/tmp/hermes-project-state/${SLUG}/.env" \
@@ -421,13 +425,13 @@ PLAN_TASK="$TASK
 plan_pass() {
   local before after
   before="$(sha1sum "$WS/plan.md" 2>/dev/null | cut -c1-40)"
-  hermes_pass "$1"
+  hermes_pass "$1" 600
   after="$(sha1sum "$WS/plan.md" 2>/dev/null | cut -c1-40)"
   if [ "$before" = "$after" ]; then
     say "plan pass left plan.md unchanged - one nudge pass"
     hermes_pass "$1
 
-(ردّك السابق ما غيّرش plan.md. استخدم الأدوات فعلياً دلوقتي: اكتب الملف في جذر مساحة العمل، وما تنهيش الرد قبل ما الملف يتحفظ.)"
+(ردّك السابق ما غيّرش plan.md. استخدم الأدوات فعلياً دلوقتي: اكتب الملف في جذر مساحة العمل، وما تنهيش الرد قبل ما الملف يتحفظ.)" 600
   fi
 }
 say "plan gate: asking for plan.md"
@@ -439,8 +443,8 @@ while : ; do
   say "plan gate round ${PLAN_ROUND}: ${PF:-0} failures"
   printf '%s\n' "$PLAN_OUT" | grep -a '^FAIL' | while IFS= read -r L; do say "plan-fail | $L"; done
   [ "${PF:-0}" -eq 0 ] && { say "plan gate: approved"; break; }
-  if [ "$PLAN_ROUND" -ge 2 ]; then
-    say "plan gate: rejected after 2 revisions - build will not start"
+  if [ "$PLAN_ROUND" -ge 1 ]; then
+    say "plan gate: rejected after 1 revision - build will not start"
     PLAN_RC=3; break
   fi
   PLAN_ROUND=$((PLAN_ROUND+1))
@@ -474,7 +478,7 @@ for ATTEMPT in 1 2 3; do
 done
 else
   RC=99
-  say "build skipped: plan rejected after 2 revisions - nothing built, nothing published"
+  say "build skipped: plan rejected after 1 revision - nothing built, nothing published"
 fi
 # Diagnostics for the narrate-then-stop pattern: which model is first in the heavy chain,
 # and what the router logged (fallbacks/errors) while the agent ran.
@@ -534,6 +538,16 @@ if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 
     PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-$PNAME.log" | tail -6
     say "published: ${PNAME} -> ${PUB_URL:-NO URL}"
+    # fenjan-v15 shipped canonical/og:url/sitemap/robots pointing at finjan-coffee.pages.dev, a
+    # Cloudflare Pages host that serves nothing (no token). The runner knows the URL the page is
+    # actually served from, so the runner sets it after deploy and republishes once.
+    if [ -n "$PUB_URL" ]; then
+      python3 config/fix_canonical.py "$PDIR" "$PUB_URL"; FC=$?
+      if [ "$FC" -eq 0 ]; then
+        PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
+        say "republished with the serving host in canonical/og:url: ${PNAME} -> ${PUB_URL:-NO URL}"
+      fi
+    fi
     if [ -n "$PUB_URL" ]; then GATE_URL="$PUB_URL"; GATE_DIR="$PDIR"; GATE_NAME="$PNAME"; fi
   done
 fi
@@ -605,7 +619,7 @@ if [ -n "${GATE_URL:-}" ]; then
 
 (مراجعة جودة إلزامية قبل التسليم. الصفحة منشورة على ${GATE_URL} وفيها ${N} بند فاشل في فحص الجودة. أصلح كل بند في ملفات المشروع، وكل رقم في الصفحة لازم يكون له سطر في FACTS.md بمصدره. لكل بند: المطلوب والمثال:
 $(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
-    hermes_pass "$REPAIR_PROMPT"
+    hermes_pass "$REPAIR_PROMPT" 1500
     say "gate repair pass ${GATE_ROUND} exit rc=$?"
     # fenjan-v10: both repair passes narrated (0 tool calls) and fixed nothing. Same remedy as the
     # build pass: one nudge naming a concrete first tool action.
@@ -613,7 +627,7 @@ $(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
       say "gate repair pass ${GATE_ROUND} made 0 tool calls - one nudge pass"
       hermes_pass "$REPAIR_PROMPT
 
-(ردّك السابق كان كلام بدون تنفيذ. الخطوة الأولى دلوقتي بأداة مش بكلام: افتح ملف الصفحة الرئيسي في ${GATE_DIR} بأداة الملفات وعدّل أول بند فاشل، وكمّل بنفس الطريقة لحد آخر بند. ما تكتبش أي جملة قبل أول استدعاء أداة.)"
+(ردّك السابق كان كلام بدون تنفيذ. الخطوة الأولى دلوقتي بأداة مش بكلام: افتح ملف الصفحة الرئيسي في ${GATE_DIR} بأداة الملفات وعدّل أول بند فاشل، وكمّل بنفس الطريقة لحد آخر بند. ما تكتبش أي جملة قبل أول استدعاء أداة.)" 1500
       say "gate repair nudge pass ${GATE_ROUND} done"
     fi
     PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
