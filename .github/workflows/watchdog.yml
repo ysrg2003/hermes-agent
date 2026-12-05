@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Test the alarm: query the API and send one clearly-marked test message to Telegram"
+        required: false
+        default: "false"
 
 permissions:
   actions: read
@@ -31,4 +36,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           MY_CHAT_ID: ${{ secrets.MY_CHAT_ID }}
+          WATCHDOG_FORCE: ${{ inputs.force }}
         run: python3 config/watchdog.py
