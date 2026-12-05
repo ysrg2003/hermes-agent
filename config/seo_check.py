@@ -199,6 +199,18 @@ def main():
         for href in [l.get("href", "") for l in p.links if l.get("rel") == "stylesheet" and l.get("href")][:3]:
             css += " " + get(urllib.parse.urljoin(url, href))[1]
         js = " ".join(re.findall(r"<script(?![^>]*ld\+json)[^>]*>(.*?)</script>", html, re.S | re.I))
+        # fenjan-v20 shipped with its styling dependent on the Tailwind CDN runtime, which
+        # produced no CSS: the page had 113 class attributes and not one rule for them, so it
+        # rendered as plain unstyled text and still scored 100 accessibility (measured
+        # 2026-12-05 1:23 PM). Length of CSS is not enough - the FontAwesome sheet alone is
+        # 1938 rules - so check that the classes the page actually uses are defined.
+        used = set()
+        for _m in re.finditer(r'class="([^"]+)"', html):
+            used.update(c.strip() for c in _m.group(1).split() if c.strip())
+        css_flat = css.replace("\\", "")
+        defined = [c for c in used if re.search(r"\." + re.escape(c) + r"[\s,{:]", css_flat)]
+        ck("page ships CSS that defines the classes it uses", not used or len(defined) / len(used) > 0.8,
+           f"{len(defined)}/{len(used)} classes have a rule")
         ck("motion: scroll reveal via IntersectionObserver", "IntersectionObserver" in js)
         ck("motion: prefers-reduced-motion block", "prefers-reduced-motion" in css)
         ck("motion: hover/press transitions", bool(re.search(r"transition\s*:", css)) and ":hover" in css)
