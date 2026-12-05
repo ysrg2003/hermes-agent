@@ -32,3 +32,42 @@ jobs:
           rc=${PIPESTATUS[0]}
           echo "=== EXIT=$rc ==="
           exit $rc
+
+
+      - name: Raw notebook fields and any chat endpoint
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request, urllib.error
+          def tok():
+              d = urllib.parse.urlencode({"client_id": os.environ["NOTEBOOKLM_CLIENT_ID"],
+                  "client_secret": os.environ["NOTEBOOKLM_CLIENT_SECRET"],
+                  "refresh_token": os.environ["NOTEBOOKLM_REFRESH_TOKEN"],
+                  "grant_type": "refresh_token"}).encode()
+              return json.loads(urllib.request.urlopen("https://oauth2.googleapis.com/token", data=d, timeout=30).read())["access_token"]
+          t = tok()
+          H = {"Authorization": "Bearer " + t, "x-goog-user-project": os.environ["NOTEBOOKLM_PROJECT_ID"]}
+          r = urllib.request.urlopen(urllib.request.Request("https://notebook.googleapis.com/v1/notebooks", headers=H), timeout=60)
+          nb = json.loads(r.read().decode())
+          first = (nb.get("notebooks") or [{}])[0]
+          print("NOTEBOOK_OBJECT_KEYS:", sorted(first.keys()))
+          print("NOTEBOOK_OBJECT:", json.dumps(first)[:800])
+          target = None
+          for n in nb.get("notebooks", []):
+              if n.get("displayName") == "centum-landing":
+                  target = n.get("name")
+          print("centum-landing:", target)
+          for path in ["/chat", "/queries", ":ask", "/conversations"]:
+              url = "https://notebook.googleapis.com/v1/" + (target or "notebooks/x") + path
+              try:
+                  urllib.request.urlopen(urllib.request.Request(url, headers=H), timeout=30)
+                  print(path, "-> 200 (exists)")
+              except urllib.error.HTTPError as e:
+                  print(path, "->", e.code)
+              except Exception as e:
+                  print(path, "-> ERR", type(e).__name__)
+          PY
