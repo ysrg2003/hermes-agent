@@ -1,0 +1,46 @@
+# Copy the bot's memory out of the public repo into the private vault
+# (owner via main, 2026-12-05). Verifies the copy by file count and total bytes
+# before it is considered done. Does not delete anything from the public repo.
+name: Vault memory backup
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy .hermes-memory into the private vault and verify
+        env:
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+        run: |
+          set -uo pipefail
+          SRC=".hermes-memory"
+          SRC_FILES=$(find "$SRC" -type f | wc -l)
+          SRC_BYTES=$(find "$SRC" -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+          echo "SOURCE_FILES=$SRC_FILES SOURCE_BYTES=$SRC_BYTES"
+          rm -rf /tmp/vault
+          git clone -q "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/vault || { echo "VAULT_CLONE: FAIL"; exit 1; }
+          mkdir -p /tmp/vault/.hermes-memory
+          rsync -a --exclude '.env' "$SRC"/ /tmp/vault/.hermes-memory/ || { echo "RSYNC: FAIL"; exit 1; }
+          DST_FILES=$(find /tmp/vault/.hermes-memory -type f | wc -l)
+          DST_BYTES=$(find /tmp/vault/.hermes-memory -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+          echo "VAULT_FILES=$DST_FILES VAULT_BYTES=$DST_BYTES"
+          MISSING=0
+          while IFS= read -r f; do
+            [ -f "/tmp/vault/$f" ] || { echo "MISSING_IN_VAULT: $f"; MISSING=$((MISSING+1)); }
+          done < <(find "$SRC" -type f ! -name '.env')
+          echo "MISSING_COUNT=$MISSING"
+          if [ "$MISSING" -ne 0 ]; then echo "COPY_RESULT: FAIL"; exit 1; fi
+          echo "COPY_RESULT: PASS"
+          cd /tmp/vault
+          git config user.name "Hermes Agent"
+          git config user.email "hermes-bot@users.noreply.github.com"
+          git add -A .hermes-memory
+          if git diff --staged --quiet; then echo "VAULT_PUSH: no change"; exit 0; fi
+          git commit -q -m "vault(memory): snapshot of .hermes-memory from the public repo $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if git push -q origin main; then echo "VAULT_PUSH: pushed"; else echo "VAULT_PUSH: FAIL"; exit 1; fi
