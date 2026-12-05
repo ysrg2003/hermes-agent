@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://finjan-coffee.pages.dev/sitemap.xml
