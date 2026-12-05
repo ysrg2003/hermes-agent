@@ -1,0 +1,94 @@
+name: Purge sensitive history (one-time, owner-approved)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      REPO: ysrg2003/hermes-agent
+      VAULT: ysrg2003/hermes-agent-vault
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Record original state
+        id: orig
+        run: |
+          set -euo pipefail
+          ORIG_TIP=$(git rev-parse HEAD)
+          ORIG_TREE=$(git rev-parse HEAD^{tree})
+          git checkout -B main "$ORIG_TIP"
+          GHPAGES_BEFORE=$(git ls-remote origin refs/heads/gh-pages | awk '{print $1}')
+          echo "orig_tip=$ORIG_TIP" >> "$GITHUB_OUTPUT"
+          echo "orig_tree=$ORIG_TREE" >> "$GITHUB_OUTPUT"
+          echo "ghpages_before=$GHPAGES_BEFORE" >> "$GITHUB_OUTPUT"
+          echo "CHECK orig_tip: $ORIG_TIP"
+          echo "CHECK orig_tree: $ORIG_TREE"
+          echo "CHECK ghpages_before: ${GHPAGES_BEFORE:-none}"
+
+      - name: Backup original history to private vault
+        run: |
+          set -euo pipefail
+          ORIG_TIP="${{ steps.orig.outputs.orig_tip }}"
+          VURL="https://x-access-token:${VAULT_PAT}@github.com/${VAULT}.git"
+          git push "$VURL" "${ORIG_TIP}:refs/heads/pre-purge-backup"
+          LANDED=$(git ls-remote "$VURL" refs/heads/pre-purge-backup | awk '{print $1}')
+          echo "CHECK vault_backup_ref: $LANDED"
+          if [ "$LANDED" != "$ORIG_TIP" ]; then echo "FAIL vault backup did not land"; exit 1; fi
+          echo "CHECK vault_backup_matches_tip: PASS"
+
+      - name: Rewrite main and assert it is safe
+        run: |
+          set -euo pipefail
+          ORIG_TREE="${{ steps.orig.outputs.orig_tree }}"
+          export FILTER_BRANCH_SQUELCH_WARNING=1
+          git filter-branch -f --index-filter 'git rm -r --cached --ignore-unmatch .hermes-memory knowledge/gemini-design-conversation-raw.txt config/key_probe.py config/key_probe3.py .github/workflows/key-probe.yml' -- main
+          NEW_TREE=$(git rev-parse main^{tree})
+          NEW_TIP=$(git rev-parse main)
+          echo "CHECK new_tip: $NEW_TIP"
+          echo "CHECK new_tree: $NEW_TREE"
+          if [ "$NEW_TREE" != "$ORIG_TREE" ]; then echo "FAIL rewritten tree differs from original tree"; exit 1; fi
+          echo "CHECK tree_identical: PASS"
+          TOUCHES=$(git log --format=%H main -- .hermes-memory knowledge/gemini-design-conversation-raw.txt config/key_probe.py config/key_probe3.py .github/workflows/key-probe.yml | wc -l)
+          echo "CHECK commits_touching_sensitive_paths: $TOUCHES"
+          if [ "$TOUCHES" != "0" ]; then echo "FAIL sensitive paths still in history"; exit 1; fi
+
+      - name: Delete stale branches
+        run: |
+          set -euo pipefail
+          BRANCHES="browser/chrome-profile ci/outbound-guard-http-net ci/project-run-fixes ci/project-runs ci/workflow-guard deploy-capability fix-router-ping fix/briefing-owner guard-wiring guard-wiring2 nosecjson proj-guard proj-status/brain-proof-a proj-status/brain-proof-b proj-status/brain-proof-c proj-status/centum-landing proj-status/env-probe proj-status/env-probe2 proj-status/fenjan-coffee proj-status/fenjan-v10 proj-status/fenjan-v11 proj-status/fenjan-v12 proj-status/fenjan-v13 proj-status/fenjan-v17 proj-status/fenjan-v18 proj-status/fenjan-v19 proj-status/fenjan-v2 proj-status/fenjan-v20 proj-status/fenjan-v21 proj-status/fenjan-v3 proj-status/fenjan-v4 proj-status/fenjan-v5 proj-status/fenjan-v6 proj-status/fenjan-v7 proj-status/fenjan-v8 proj-status/fenjan-v9 proj-status/gate-test proj-status/guard-proof proj-status/hermes-landing proj-status/kanban-proof proj-status/parity-probe proj-status/parity-probe2 proj-status/parity-probe3 proj-status/probe-1 proj-status/promptsize-1 proj-status/psi-demo proj-status/rate-a proj-status/rate-b proj-status/research-1 proj-status/smoke-test proj-status/speed-proof proj-status/stock-tools proj-status/stream-a proj-status/stream-b proj-status/tsauto-1 proj-status/tsauto-2 proj-status/tsauto-3 proj-status/tsoff-1 proj-status/tsoff-2 proj-status/tsoff-3 signup-run-2026-12-03 stock-hermes wf/briefing-note-truth"
+          DEL=0; KEPT=""
+          for b in $BRANCHES; do
+            ENC=$(printf '%s' "$b" | sed 's|/|%2F|g')
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPO}/git/refs/heads/${ENC}")
+            echo "CHECK delete ${b}: http=${CODE}"
+            if [ "$CODE" = "204" ]; then DEL=$((DEL+1)); else KEPT="${KEPT} ${b}"; fi
+          done
+          echo "CHECK branches_deleted: ${DEL} of 63"
+          if [ -n "$KEPT" ]; then echo "CHECK branches_not_deleted:${KEPT}"; echo "FAIL not all branches deleted"; exit 1; fi
+
+      - name: Force-push rewritten main with lease
+        run: |
+          set -euo pipefail
+          ORIG_TIP="${{ steps.orig.outputs.orig_tip }}"
+          git push --force-with-lease=main:"$ORIG_TIP" origin main:main
+          REMOTE_MAIN=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          LOCAL_MAIN=$(git rev-parse main)
+          echo "CHECK remote_main_after: $REMOTE_MAIN"
+          echo "CHECK local_main: $LOCAL_MAIN"
+          if [ "$REMOTE_MAIN" != "$LOCAL_MAIN" ]; then echo "FAIL force push did not land"; exit 1; fi
+          GHPAGES_AFTER=$(git ls-remote origin refs/heads/gh-pages | awk '{print $1}')
+          echo "CHECK ghpages_after: ${GHPAGES_AFTER:-none}"
+          if [ "$GHPAGES_AFTER" != "${{ steps.orig.outputs.ghpages_before }}" ]; then echo "FAIL gh-pages changed"; exit 1; fi
+          echo "CHECK force_push: PASS"
