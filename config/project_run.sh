@@ -484,6 +484,10 @@ fi
 PAGETASK=0
 grep -aqiE 'task type:? *landing_page' "$WS/plan.md" 2>/dev/null && PAGETASK=1
 FINDEX=(); [ "$PAGETASK" = 1 ] && FINDEX=(-not -name '*.md')
+# fenjan-v17 (47501051436): the gate's own output (todo.json) counted as "the agent changed
+# something", so a build pass that did 40 seconds of nothing still passed the change test and
+# never got its retry. Gate output is not work.
+FINDEX+=(-not -name 'todo.json')
 if [ "${PLAN_RC:-0}" -eq 0 ]; then
 for ATTEMPT in 1 2 3; do
   hermes_pass "$RUN_TASK"
@@ -795,7 +799,11 @@ fi
 
 if [ "$RC" = "0" ] && [ -z "$CHANGED" ]; then RC=4; fi
 if [ "$RC" = "0" ] && [ "${PAGETASK:-0}" = 1 ] && [ -z "${GATE_URL:-}" ]; then
-  say "page task finished with no published page - marking failed (rc=5)"; RC=5
+  say "page task finished with no published page - marking failed (rc=5)"
+  # The status file was written as "done" a few lines earlier; without this the run fails
+  # with rc=5 while projects/status says done, which is the worst possible pair.
+  status failed "page task finished with no published page"
+  RC=5
 fi
 say "project run end slug=$SLUG rc=$RC"
 exit "$RC"
