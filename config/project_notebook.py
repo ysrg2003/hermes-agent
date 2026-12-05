@@ -30,7 +30,7 @@ CI, .hermes-memory/.env locally). If the bridge errors, callers must report
 to the user on Telegram and fall back to local reads - never work stale in
 silence.
 """
-import hashlib, html, json, os, re, subprocess, sys, tempfile, time
+import html, json, os, re, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRIDGE = os.path.join(ROOT, "config", "notebooklm.py")
@@ -136,33 +136,6 @@ def cmd_notebook(project):
     return 0
 
 
-SYNC_CAP = 40
-
-
-def rotate(name, entry, have):
-    """Move a project to a fresh notebook before it hits the source cap.
-
-    The old notebook is left untouched as a read-only archive; nothing in it is
-    deleted (it cannot be). Every file is uploaded once into the new notebook.
-    """
-    rot = int(entry.get("rot", 0))
-    new_rot = 2 if rot == 0 else rot + 1
-    title = f"{name}-v{new_rot}"
-    ok, out = bridge("ensure-notebook", "--title", title)
-    if not ok:
-        sys.exit(f"ROTATE FAILED for {title}: {out}")
-    new_nb = out.splitlines()[-1].strip()
-    entry["notebook"] = new_nb
-    entry["rot"] = new_rot
-    entry["hashes"] = {}
-    entry["last_sync"] = None
-    reg = load_registry()
-    reg[name] = entry
-    save_registry(reg)
-    print(f"ROTATED {name} -> {title} ({new_nb}): the old notebook held {have} sources")
-    return new_nb
-
-
 def cmd_sync(project):
     name = os.path.basename(os.path.abspath(project.rstrip("/")))
     dec = os.path.join(project, DECISIONS)
@@ -175,23 +148,8 @@ def cmd_sync(project):
     if rc != 0:
         return rc
     reg = load_registry()
-    entry = reg[name]
-    nb = entry["notebook"]
-
-    # The API has no update and no delete (DELETE -> 501 UNIMPLEMENTED, PATCH ->
-    # 404), so nothing uploaded can be replaced or removed. Growth must come only
-    # from real edits, and a notebook must be rotated before it hits the cap
-    # (centum-landing filled up at 58 sources and then refused every upload).
-    ok_c, out_c = bridge("count", "--notebook", nb)
-    try:
-        have = int(out_c.strip().splitlines()[-1])
-    except Exception:
-        have = 0
-    if have >= SYNC_CAP:
-        nb = rotate(name, entry, have)
-        entry = load_registry()[name]
-    hashes = entry.setdefault("hashes", {})
-    uploaded, skipped, failed = 0, 0, []
+    nb = reg[name]["notebook"]
+    synced, failed = 0, []
     tmpdir = tempfile.mkdtemp(prefix="nb-sync-")
     for full in project_files(project):
         rel = os.path.relpath(full, project)
@@ -199,36 +157,21 @@ def cmd_sync(project):
         if not text.strip():
             failed.append(rel + " (nothing left after markup strip)")
             continue
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        prev = hashes.get(rel) or {}
-        if prev.get("sha256") == digest and prev.get("notebook") == nb:
-            skipped += 1
-            continue
         up = os.path.join(tmpdir, os.path.basename(full) + ".txt")
         with open(up, "w", encoding="utf-8") as f:
             f.write(text)
         ok, out = bridge("add-text", "--notebook", nb, "--file", up,
                          "--title", rel)
         if ok:
-            uploaded += 1
-            try:
-                src = json.loads(out).get("name")
-            except Exception:
-                src = None
-            hashes[rel] = {"sha256": digest, "source": src, "notebook": nb,
-                           "uploaded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-            # Recorded after the upload lands, so a failed upload is retried next
-            # sync instead of being believed.
-            save_registry(reg)
+            synced += 1
         else:
             # Keep the bridge's own error text: without it a whole-notebook
             # rejection reads as "failed" with no cause (2026-12-05).
             failed.append(f"{rel} :: {(out or '').strip()[:500]}")
     reg[name]["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     save_registry(reg)
-    print(f"synced {uploaded} uploaded, {skipped} skipped (unchanged), "
-          f"{len(failed)} failed -> {nb}"
-          + (f" | FAILED: {'; '.join(failed)}" if failed else ""))
+    print(f"synced {synced} files to {nb}"
+          + (f" | FAILED: {', '.join(failed)}" if failed else ""))
     # Keep the main notebook's project map current (owner 55351909).
     cmd_main()
     return 1 if failed else 0
