@@ -1,0 +1,63 @@
+# One-off probe (owner via main, 2026-12-05): what does the STOCK image give us,
+# and what is still missing after it?
+# Builds the upstream Dockerfile with HERMES_BOT_DESKTOP (the stock flag for a
+# browser + x11 desktop), lists what is inside, then runs three tests:
+#   1. open a page and screenshot it
+#   2. OCR an Arabic image
+#   3. convert text to pdf with pandoc
+# Anything that fails here is what our layer must add. Additive only: it cannot
+# affect the gateway, the project run or any other workflow.
+name: Stock image probe
+on:
+  workflow_dispatch:
+    inputs:
+      bot_desktop:
+        description: 'Build arg HERMES_BOT_DESKTOP (1 = browser + x11 desktop)'
+        required: true
+        default: '1'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Fetch the stock Dockerfile
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/Dockerfile -o /tmp/ctx/Dockerfile
+          wc -l /tmp/ctx/Dockerfile
+
+      - name: Build stock image
+        run: |
+          set -e
+          docker build --build-arg HERMES_BOT_DESKTOP=${{ inputs.bot_desktop }} -t stock-probe:latest /tmp/ctx 2>&1 | tail -25
+
+      - name: Inventory - binaries, fonts, python deps
+        run: |
+          docker run --rm --entrypoint bash stock-probe:latest -c 'for b in google-chrome chromium chromium-browser Xvfb xvfb-run ffmpeg rg jq pandoc tesseract convert pdftotext sqlite3 node npm uv; do printf "%-20s %s\n" "$b" "$(command -v $b || echo MISSING)"; done' | tee /tmp/inv.txt
+          docker run --rm --entrypoint bash stock-probe:latest -c 'fc-list :lang=ar 2>/dev/null | wc -l' | tee /tmp/arfonts.txt
+          docker run --rm --entrypoint bash stock-probe:latest -c 'python3 -c "import importlib.util as u; print({m: bool(u.find_spec(m)) for m in [\"patchright\",\"faster_whisper\",\"playwright\"]})"' | tee /tmp/pydeps.txt
+
+      - name: Test 1 - screenshot a live page
+        run: |
+          docker run --rm --entrypoint bash stock-probe:latest -c 'B=$(command -v google-chrome || command -v chromium || command -v chromium-browser); echo "browser=$B"; if [ -n "$B" ]; then "$B" --headless=new --no-sandbox --disable-gpu --window-size=390,800 --screenshot=/tmp/t1.png https://example.com && ls -l /tmp/t1.png && echo TEST1 PASS || echo TEST1 FAIL; else echo TEST1 FAIL no-browser; fi'
+
+      - name: Test 2 - OCR an Arabic image
+        run: |
+          python3 -m pip install -q pillow
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import glob
+          fonts = glob.glob('/usr/share/fonts/**/*.ttf', recursive=True)
+          f = ImageFont.truetype(fonts[0], 48) if fonts else ImageFont.load_default()
+          im = Image.new('RGB', (700, 140), 'white')
+          ImageDraw.Draw(im).text((20, 40), 'قهوة تركية', font=f, fill='black')
+          im.save('/tmp/ar.png')
+          print('wrote /tmp/ar.png', im.size)
+          PY
+          docker run --rm -v /tmp/ar.png:/ar.png --entrypoint bash stock-probe:latest -c 'command -v tesseract || { echo TEST2 FAIL no-tesseract; exit 0; }; tesseract --list-langs | head -6; tesseract /ar.png - -l ara 2>&1 | head -3'
+
+      - name: Test 3 - text to pdf
+        run: |
+          printf 'hello world\n' > /tmp/t.txt
+          docker run --rm -v /tmp/t.txt:/t.txt --entrypoint bash stock-probe:latest -c 'command -v pandoc || { echo TEST3 FAIL no-pandoc; exit 0; }; pandoc /t.txt -o /tmp/t.pdf && ls -l /tmp/t.pdf && echo TEST3 PASS'
