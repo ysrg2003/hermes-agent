@@ -151,8 +151,6 @@ jobs:
           mkdir -p .hermes-memory/skills .hermes-memory/memories knowledge config outbox custom_skills projects/status
           chmod -R a+rwX outbox 2>/dev/null || true
           cp -rn custom_skills/* .hermes-memory/skills/ 2>/dev/null || true
-          [ -f config/config.yaml ] && cp config/config.yaml .hermes-memory/config.yaml
-          [ -f config/system_prompt.md ] && cp config/system_prompt.md .hermes-memory/SOUL.md
           python3 - <<'PYEOF'
           import json, os
           secrets = {k: os.environ[k] for k in os.environ["SECRETS_NAMES"].split() if os.environ.get(k)}  # named secrets only (a JSON dump of all secrets gets the workflow flagged)
