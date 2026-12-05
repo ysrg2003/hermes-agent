@@ -59,6 +59,7 @@ jobs:
           NB="${{ inputs.notebook_id }}"
           docker exec nb-desktop bash -lc "B=\$(command -v google-chrome || command -v chromium || command -v chromium-browser); echo BIN=\$B; timeout 120 \"\$B\" --headless=new --no-sandbox --disable-gpu --user-data-dir=/opt/data/browser-profile --virtual-time-budget=25000 --dump-dom 'https://notebook.google.com/notebook/$NB?authuser=2' > /tmp/nb.html 2>/tmp/nb.err; echo DOM_BYTES=\$(wc -c < /tmp/nb.html)" | tee /tmp/dom.txt
           grep -q 'DOM_BYTES=' /tmp/dom.txt || { echo "ACCOUNT_RESULT: FAIL - chrome produced no dom"; exit 1; }
+          docker exec nb-desktop bash -lc "echo TITLE=\$(grep -o '<title>[^<]*' /tmp/nb.html | head -1); echo SIGNIN_MARKERS=\$(grep -c -i 'sign in' /tmp/nb.html); echo ACCOUNTS_HOST=\$(grep -c 'accounts.google.com' /tmp/nb.html); echo NOTEBOOK_HOST=\$(grep -c 'notebook.google.com' /tmp/nb.html); echo AUTHUSER=\$(grep -o 'authuser=[0-9]' /tmp/nb.html | sort -u | tr '\n' ' ')" | tee /tmp/diag.txt
           if docker exec nb-desktop bash -lc "grep -qi 'centum-landing' /tmp/nb.html"; then
             echo "NOTEBOOK_VISIBLE: PASS (this session can see centum-landing)"
           else
