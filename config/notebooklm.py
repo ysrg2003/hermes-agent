@@ -156,6 +156,11 @@ def cmd_list(a):
             print(f"{nb.get('displayName','?')}  [{nb.get('name')}]")
 
 
+def cmd_count(a):
+    tok = access_token()
+    print(len(list_sources(tok, a.notebook)))
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -165,9 +170,10 @@ def main():
     u = sub.add_parser("add-url"); u.add_argument("--notebook", required=True)
     u.add_argument("--url", required=True); u.add_argument("--title")
     l = sub.add_parser("list"); l.add_argument("--notebook")
+    c = sub.add_parser("count"); c.add_argument("--notebook", required=True)
     a = p.parse_args()
     {"ensure-notebook": cmd_ensure, "add-text": cmd_add_text,
-     "add-url": cmd_add_url, "list": cmd_list}[a.cmd](a)
+     "add-url": cmd_add_url, "list": cmd_list, "count": cmd_count}[a.cmd](a)
 
 
 if __name__ == "__main__":
