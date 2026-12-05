@@ -34,6 +34,45 @@ jobs:
           exit $rc
 
 
+      - name: Dump FAILED source objects and one ACTIVE for contrast
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          def tok():
+              d = urllib.parse.urlencode({"client_id": os.environ["NOTEBOOKLM_CLIENT_ID"],
+                  "client_secret": os.environ["NOTEBOOKLM_CLIENT_SECRET"],
+                  "refresh_token": os.environ["NOTEBOOKLM_REFRESH_TOKEN"],
+                  "grant_type": "refresh_token"}).encode()
+              return json.loads(urllib.request.urlopen("https://oauth2.googleapis.com/token", data=d, timeout=30).read())["access_token"]
+          H = {"Authorization": "Bearer " + tok(), "x-goog-user-project": os.environ["NOTEBOOKLM_PROJECT_ID"]}
+          nb = "notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950"
+          srcs, page = [], None
+          while True:
+              q = "?pageToken=" + page if page else ""
+              r = urllib.request.urlopen(urllib.request.Request(
+                  "https://notebook.googleapis.com/v1/" + nb + "/sources" + q, headers=H), timeout=60)
+              d = json.loads(r.read().decode())
+              srcs.extend(d.get("sources", []))
+              page = d.get("nextPageToken")
+              if not page:
+                  break
+          fails = [s for s in srcs if s.get("state") != "ACTIVE"]
+          ok = [s for s in srcs if s.get("state") == "ACTIVE"]
+          print("PAGES_TOTAL", len(srcs), "FAILED", len(fails), "ACTIVE", len(ok))
+          print("FAILED_KEYS", sorted(fails[0].keys()) if fails else [])
+          for s in fails[:2]:
+              print("---- FAILED OBJECT ----")
+              print(json.dumps(s, indent=1)[:1200])
+          if ok:
+              print("---- ACTIVE OBJECT (contrast) ----")
+              print(json.dumps(ok[-1], indent=1)[:800])
+          PY
+
       - name: Raw notebook fields and any chat endpoint
         env:
           NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
