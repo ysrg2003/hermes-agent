@@ -50,31 +50,36 @@ jobs:
 
       - name: Restore profile, start browser and desktop
         run: |
-          set -euo pipefail
-          docker exec nb-desktop bash -lc 'bash config/browser.sh restore; bash config/browser.sh launch; tail -6 /tmp/chrome.log'
-          docker exec -d nb-desktop bash -lc 'x11vnc -display :99 -nopw -forever -shared -rfbport 5900 -localhost > /tmp/x11vnc.log 2>&1'
-          docker exec -d nb-desktop bash -lc 'websockify --web /usr/share/novnc 6080 localhost:5900 > /tmp/websockify.log 2>&1'
-          docker exec -d nb-desktop bash -lc 'cloudflared tunnel --url http://localhost:6080 --no-autoupdate > /tmp/tunnel.log 2>&1'
-          U=""
-          for i in $(seq 1 30); do
-            U=$(docker exec nb-desktop bash -lc 'grep -o "https://[a-z0-9-]*\.trycloudflare\.com" /tmp/tunnel.log | head -1' || true)
-            [ -n "$U" ] && break
-            sleep 4
-          done
+          set -uo pipefail
+          docker exec nb-desktop bash -lc '
+            bash config/browser.sh restore || true
+            bash config/browser.sh launch || true
+            echo "--- binaries ---"
+            for b in Xvfb x11vnc websockify cloudflared; do printf "%-12s %s\n" "$b" "$(command -v $b || echo MISSING)"; done
+            echo "--- novnc web root ---"
+            ls -d /usr/share/novnc 2>/dev/null && ls /usr/share/novnc | head -5
+            nohup x11vnc -display :99 -nopw -forever -shared -rfbport 5900 -localhost >/tmp/x11vnc.log 2>&1 &
+            nohup websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/websockify.log 2>&1 &
+            nohup cloudflared tunnel --url http://localhost:6080 --no-autoupdate >/tmp/tunnel.log 2>&1 &
+            sleep 25
+            echo "--- tunnel.log ---"; head -40 /tmp/tunnel.log
+            echo "--- x11vnc.log ---"; tail -5 /tmp/x11vnc.log
+            echo "--- websockify.log ---"; tail -5 /tmp/websockify.log
+            echo "--- local check ---"; curl -s -o /dev/null -w "novnc_http=%{http_code}\n" http://localhost:6080/vnc.html || true
+          '
+          U=$(docker exec nb-desktop bash -lc 'grep -o "https://[a-z0-9-]*\.trycloudflare\.com" /tmp/tunnel.log | head -1' || true)
           echo "=== DESKTOP_URL=$U ==="
+          if [ -z "$U" ]; then
+            echo "no tunnel url - diagnostics above"
+            exit 1
+          fi
           {
             echo "### NotebookLM sign-in desktop"
             echo ""
-            echo "Open this link, sign into Google with the account that owns the notebooks, then open notebooklm.google.com and confirm centum-landing is listed."
-            echo ""
             echo "$U/vnc.html?autoconnect=1&resize=scale"
             echo ""
-            echo "The link dies when this run ends."
+            echo "Dies when this run ends."
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ -z "$U" ]; then
-            docker exec nb-desktop bash -lc 'cat /tmp/tunnel.log; cat /tmp/websockify.log; cat /tmp/x11vnc.log' || true
-            exit 1
-          fi
 
       - name: Hold the desktop open
         run: |
