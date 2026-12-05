@@ -74,7 +74,16 @@ gh_pages_deploy() {
     ( cd "$tmp" && git checkout -q --orphan gh-pages && git rm -rqf . >/dev/null 2>&1 || true )
   fi
   mkdir -p "$tmp/$project"
-  rsync -a --delete "$dir"/ "$tmp/$project"/
+  # Never copy a nested .git: git records the directory as a submodule gitlink (mode 160000),
+  # GitHub Pages then fails its own checkout with "No url found for submodule path '<dir>' in
+  # .gitmodules" and the published URL 404s (pages build #33, 2026-12-05 12:55). fenjan-v20 was
+  # published, the URL never served, and the cause was exactly this.
+  rsync -a --delete --exclude='.git/' --exclude='node_modules/' "$dir"/ "$tmp/$project"/
+  for p in $(git -C "$tmp" ls-files -s 2>/dev/null | awk '$1=="160000"{print $4}'); do
+    log "gh-pages: dropping stray gitlink $p"
+    git -C "$tmp" rm -q --cached -- "$p" 2>/dev/null || true
+    rm -rf "${tmp:?}/$p"
+  done
   : > "$tmp/.nojekyll"
   ( cd "$tmp" \
     && git add -A \
