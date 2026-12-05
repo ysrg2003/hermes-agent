@@ -14,6 +14,11 @@ Checks (todo.json "check" field):
   layout        the four layout lines are PASS (no sideways scroll 390/1280, first
                 screen text, theme switch on-screen at 390px)
   url           the published URL answers 200
+  psi           PageSpeed Insights (the official measurement) gives 100 in all four
+                categories, mobile AND desktop. Runs config/psi_check.py, which calls
+                the PSI API - the same Lighthouse engine pagespeed.web.dev uses - so
+                the runner measures the owner's standard itself instead of trusting a
+                screenshot. `psi:mobile` or `psi:desktop` restricts it to one strategy.
 
 Usage:
   python3 config/todo_track.py todo.json --url https://... [--dir projects/slug]
@@ -52,6 +57,18 @@ def http_ok(url, tries=1):
         except Exception as e:  # noqa: BLE001
             last = type(e).__name__
     return False, last
+
+
+def run_psi(url, strategy=""):
+    """Run config/psi_check.py and return (rc, text)."""
+    cmd = [sys.executable, os.path.join(HERE, "psi_check.py"), "--url", url]
+    if strategy:
+        cmd += ["--strategies", strategy]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    except Exception as e:  # noqa: BLE001
+        return 2, "", "%s: %s" % (type(e).__name__, e)
+    return out.returncode, out.stdout + out.stderr, ""
 
 
 def run_seo(url, facts):
@@ -149,6 +166,29 @@ def main():
                     bad.append(t[:60])
             st = "done" if not bad else "failed"
             note = "; ".join(bad)
+        elif ck == "psi" or ck.startswith("psi:"):
+            if not url:
+                st, note = "failed", "no --url given, PSI cannot be measured"
+            else:
+                strat = ck.split(":", 1)[1] if ":" in ck else ""
+                rc, pout, perr = run_psi(url, strat)
+                for line in pout.splitlines():
+                    if line.startswith("PSI "):
+                        print("  " + line)
+                fails = [l for l in pout.splitlines()
+                         if l.startswith("PSI-FAIL") or l.startswith("PSI-UNMEASURED")]
+                if rc == 0:
+                    st = "done"
+                elif fails:
+                    st, note = "failed", "; ".join(f[:70] for f in fails[:3])
+                elif rc == 2:
+                    # Not a page failure: the runner could not reach PSI (HTTP 429 on the
+                    # unkeyed API, or no network). Leaving it open is honest - the run is
+                    # not called done on a number nobody measured - and the note says what
+                    # to do (measure it in a real browser).
+                    st, note = "open", ("PSI ما اتقاسش من المشغّل: " + (perr or "unreachable"))[:110]
+                else:
+                    st, note = "failed", (perr or "psi_check could not measure the page")[:110]
         elif ck == "url":
             ok, code = http_ok(url) if url else (False, "no --url given")
             st, note = ("done", "") if ok else ("failed", f"HTTP {code}")
