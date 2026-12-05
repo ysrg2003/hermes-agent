@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://finjan-coffee.pages.dev/sitemap.xml
+Sitemap: https://ysrg2003.github.io/hermes-agent/fenjan-v21/sitemap.xml
