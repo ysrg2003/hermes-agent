@@ -76,7 +76,76 @@ jobs:
 
       - name: Prepare environment (no Telegram)
         env:
-          SECRETS_JSON: ${{ toJSON(secrets) }}
+          AGENTMAIL_API_KEY: ${{ secrets.AGENTMAIL_API_KEY }}
+          BASETEN_API_KEY: ${{ secrets.BASETEN_API_KEY }}
+          BAZAARLINK_API_KEY: ${{ secrets.BAZAARLINK_API_KEY }}
+          BROWSER_PROFILE_KEY: ${{ secrets.BROWSER_PROFILE_KEY }}
+          CEREBRAS_KEY_1: ${{ secrets.CEREBRAS_KEY_1 }}
+          CHEAPLLM_API_KEY: ${{ secrets.CHEAPLLM_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID_4: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_4 }}
+          CLOUDFLARE_AI_KEY_3: ${{ secrets.CLOUDFLARE_AI_KEY_3 }}
+          CLOUDFLARE_AI_KEY_4: ${{ secrets.CLOUDFLARE_AI_KEY_4 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_KEY_2: ${{ secrets.CLOUDFLARE_KEY_2 }}
+          COHERE_KEY_2: ${{ secrets.COHERE_KEY_2 }}
+          COHERE_KEY_3: ${{ secrets.COHERE_KEY_3 }}
+          COHERE_KEY_4: ${{ secrets.COHERE_KEY_4 }}
+          DAHL_API_KEY: ${{ secrets.DAHL_API_KEY }}
+          FREE_LLM_KEY_CLOUDFLARE_WORKERS_AI: ${{ secrets.FREE_LLM_KEY_CLOUDFLARE_WORKERS_AI }}
+          FREE_LLM_KEY_COHERE: ${{ secrets.FREE_LLM_KEY_COHERE }}
+          FREE_LLM_KEY_HUGGINGFACE: ${{ secrets.FREE_LLM_KEY_HUGGINGFACE }}
+          FREE_LLM_KEY_MISTRAL_AI: ${{ secrets.FREE_LLM_KEY_MISTRAL_AI }}
+          FREE_LLM_KEY_NVIDIA_NIM: ${{ secrets.FREE_LLM_KEY_NVIDIA_NIM }}
+          FREE_LLM_KEY_SAMBANOVA: ${{ secrets.FREE_LLM_KEY_SAMBANOVA }}
+          GEMINI_KEY_1: ${{ secrets.GEMINI_KEY_1 }}
+          GEMINI_KEY_10: ${{ secrets.GEMINI_KEY_10 }}
+          GEMINI_KEY_11: ${{ secrets.GEMINI_KEY_11 }}
+          GEMINI_KEY_12: ${{ secrets.GEMINI_KEY_12 }}
+          GEMINI_KEY_13: ${{ secrets.GEMINI_KEY_13 }}
+          GEMINI_KEY_14: ${{ secrets.GEMINI_KEY_14 }}
+          GEMINI_KEY_15: ${{ secrets.GEMINI_KEY_15 }}
+          GEMINI_KEY_16: ${{ secrets.GEMINI_KEY_16 }}
+          GEMINI_KEY_17: ${{ secrets.GEMINI_KEY_17 }}
+          GEMINI_KEY_18: ${{ secrets.GEMINI_KEY_18 }}
+          GEMINI_KEY_2: ${{ secrets.GEMINI_KEY_2 }}
+          GEMINI_KEY_3: ${{ secrets.GEMINI_KEY_3 }}
+          GEMINI_KEY_4: ${{ secrets.GEMINI_KEY_4 }}
+          GEMINI_KEY_5: ${{ secrets.GEMINI_KEY_5 }}
+          GEMINI_KEY_6: ${{ secrets.GEMINI_KEY_6 }}
+          GEMINI_KEY_7: ${{ secrets.GEMINI_KEY_7 }}
+          GEMINI_KEY_8: ${{ secrets.GEMINI_KEY_8 }}
+          GEMINI_KEY_9: ${{ secrets.GEMINI_KEY_9 }}
+          GONKA_API_KEY: ${{ secrets.GONKA_API_KEY }}
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
+          HANZO_API_KEY: ${{ secrets.HANZO_API_KEY }}
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+          INFERBASE_API_KEY: ${{ secrets.INFERBASE_API_KEY }}
+          LLMKIWI_API_KEY: ${{ secrets.LLMKIWI_API_KEY }}
+          MEGANOVA_API_KEY: ${{ secrets.MEGANOVA_API_KEY }}
+          MISTRAL_KEY_2: ${{ secrets.MISTRAL_KEY_2 }}
+          MIXLAYER_API_KEY: ${{ secrets.MIXLAYER_API_KEY }}
+          MY_CHAT_ID: ${{ secrets.MY_CHAT_ID }}
+          MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NVIDIA_KEY_2: ${{ secrets.NVIDIA_KEY_2 }}
+          NVIDIA_KEY_3: ${{ secrets.NVIDIA_KEY_3 }}
+          OPENROUTER_KEY_1: ${{ secrets.OPENROUTER_KEY_1 }}
+          OPENROUTER_KEY_2: ${{ secrets.OPENROUTER_KEY_2 }}
+          PLUGSKY_API_KEY: ${{ secrets.PLUGSKY_API_KEY }}
+          ROUTEWAY_API_KEY: ${{ secrets.ROUTEWAY_API_KEY }}
+          RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
+          SAMBANOVA_KEY_2: ${{ secrets.SAMBANOVA_KEY_2 }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          VLMRUN_API_KEY: ${{ secrets.VLMRUN_API_KEY }}
+          VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          ZRO_API_KEY: ${{ secrets.ZRO_API_KEY }}
+          SECRETS_NAMES: "AGENTMAIL_API_KEY BASETEN_API_KEY BAZAARLINK_API_KEY BROWSER_PROFILE_KEY CEREBRAS_KEY_1 CHEAPLLM_API_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_ACCOUNT_ID_4 CLOUDFLARE_AI_KEY_3 CLOUDFLARE_AI_KEY_4 CLOUDFLARE_API_TOKEN CLOUDFLARE_KEY_2 COHERE_KEY_2 COHERE_KEY_3 COHERE_KEY_4 DAHL_API_KEY FREE_LLM_KEY_CLOUDFLARE_WORKERS_AI FREE_LLM_KEY_COHERE FREE_LLM_KEY_HUGGINGFACE FREE_LLM_KEY_MISTRAL_AI FREE_LLM_KEY_NVIDIA_NIM FREE_LLM_KEY_SAMBANOVA GEMINI_KEY_1 GEMINI_KEY_10 GEMINI_KEY_11 GEMINI_KEY_12 GEMINI_KEY_13 GEMINI_KEY_14 GEMINI_KEY_15 GEMINI_KEY_16 GEMINI_KEY_17 GEMINI_KEY_18 GEMINI_KEY_2 GEMINI_KEY_3 GEMINI_KEY_4 GEMINI_KEY_5 GEMINI_KEY_6 GEMINI_KEY_7 GEMINI_KEY_8 GEMINI_KEY_9 GONKA_API_KEY GROQ_KEY_1 HANZO_API_KEY HERMES_VAULT_PAT INFERBASE_API_KEY LLMKIWI_API_KEY MEGANOVA_API_KEY MISTRAL_KEY_2 MIXLAYER_API_KEY MY_CHAT_ID MY_GITHUB_PAT NOTEBOOKLM_CLIENT_ID NOTEBOOKLM_CLIENT_SECRET NOTEBOOKLM_PROJECT_ID NOTEBOOKLM_REFRESH_TOKEN NVIDIA_KEY_2 NVIDIA_KEY_3 OPENROUTER_KEY_1 OPENROUTER_KEY_2 PLUGSKY_API_KEY ROUTEWAY_API_KEY RUNCRATE_API_KEY SAMBANOVA_KEY_2 TELEGRAM_BOT_TOKEN TELEGRAM_TOKEN VLMRUN_API_KEY VOYAGE_API_KEY WORKER_URL ZRO_API_KEY"
         run: |
           set -e
           mkdir -p .hermes-memory/skills .hermes-memory/memories knowledge config outbox custom_skills projects/status
@@ -86,7 +155,7 @@ jobs:
           [ -f config/system_prompt.md ] && cp config/system_prompt.md .hermes-memory/SOUL.md
           python3 - <<'PYEOF'
           import json, os
-          secrets = json.loads(os.environ["SECRETS_JSON"])
+          secrets = {k: os.environ[k] for k in os.environ["SECRETS_NAMES"].split() if os.environ.get(k)}  # named secrets only (a JSON dump of all secrets gets the workflow flagged)
           # Rule 1: every Telegram-related secret is dropped on the floor here.
           DROP = {"GITHUB_TOKEN", "TELEGRAM_TOKEN", "MY_CHAT_ID", "WORKER_URL", "WORKER_DEPLOY_TOKEN"}
           with open(".hermes-memory/.env", "w") as f:
