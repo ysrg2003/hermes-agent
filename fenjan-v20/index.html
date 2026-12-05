@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>فنجان | صانع القهوة التركي المحمول بالـ USB</title>
     <meta name="description" content="استمتع بالقهوة التركية الأصيلة في أي مكان مع فنجان، صانع القهوة المحمول بالـ USB ببطارية 5000 مللي أمبير وزمن تحضير 3 دقائق.">
-    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.tailwindcss.com" defer></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl5cvkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; }
         /* PSI tap targets: every nav/header/footer link and button needs a 48px hit box.
@@ -80,7 +81,7 @@
     <header class="sticky top-0 z-50 bg-white/90 backdrop-blur border-b border-stone-200">
         <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
             <a href="#hero" class="text-2xl font-bold text-amber-800 flex items-center gap-2">
-                <svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg> فنجان
+                <i class="fa-solid fa-mug-hot"></i> فنجان
             </a>
             <nav class="hidden md:flex items-center gap-6">
                 <a href="#features" class="text-stone-600 hover:text-amber-800 font-medium inline-flex items-center py-3 px-1">المميزات</a>
@@ -100,19 +101,19 @@
                 <p class="text-lg text-stone-600 mb-8">صانع القهوة المحمول بالـ USB بقدرة بطارية 5000 مللي أمبير، يمنحك حتى 15 فنجان قهوة برغوة غنية في 3 دقائق فقط.</p>
                 <div class="flex flex-wrap gap-4">
                     <a href="#order" class="bg-amber-700 hover:bg-amber-800 text-white px-8 py-3 rounded-xl font-bold transition shadow-md flex items-center gap-2">
-                        <svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49c.08-.14.12-.31.12-.48 0-.55-.45-1-1-1H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/></svg> اطلب فنجان الآن بـ 29$
+                        <i class="fa-solid fa-cart-shopping"></i> اطلب فنجان الآن بـ 29$
                     </a>
                     <a href="#features" class="border border-stone-300 hover:border-amber-700 text-stone-700 px-6 py-3 rounded-xl font-semibold transition">اكتشف المميزات</a>
                 </div>
                 <div class="mt-8 flex items-center gap-6 text-sm text-stone-500">
-                    <div class="flex items-center gap-2"><svg class="text-amber-600" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg> ضمان سنتين</div>
-                    <div class="flex items-center gap-2"><svg class="text-amber-600" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg> توصيل سريع</div>
-                    <div class="flex items-center gap-2"><svg class="text-amber-600" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg> رضا 98.4%</div>
+                    <div class="flex items-center gap-2"><i class="fa-solid fa-check text-amber-600"></i> ضمان سنتين</div>
+                    <div class="flex items-center gap-2"><i class="fa-solid fa-check text-amber-600"></i> توصيل سريع</div>
+                    <div class="flex items-center gap-2"><i class="fa-solid fa-check text-amber-600"></i> رضا 98.4%</div>
                 </div>
             </div>
             <div class="bg-gradient-to-br from-amber-100 to-stone-200 rounded-3xl p-8 shadow-inner flex flex-col items-center justify-center text-center">
                 <div class="w-24 h-24 bg-amber-700 text-white rounded-2xl flex items-center justify-center text-4xl shadow-lg mb-6">
-                    <svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg>
+                    <i class="fa-solid fa-mug-hot"></i>
                 </div>
                 <h2 class="text-2xl font-bold text-stone-900 mb-2">فنجان المحمول</h2>
                 <p class="text-stone-600 text-sm mb-4">السعر الخاص: <span class="text-amber-800 font-bold text-xl">29$</span> <span class="line-through text-stone-400">49$</span></p>
@@ -134,21 +135,21 @@
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
                     <div class="bg-stone-50 p-8 rounded-2xl border border-stone-200">
                         <div class="w-12 h-12 bg-amber-100 text-amber-800 rounded-xl flex items-center justify-center text-xl mb-6">
-                            <svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z"/></svg>
+                            <i class="fa-solid fa-battery-full"></i>
                         </div>
                         <h3 class="text-xl font-bold text-stone-900 mb-3">بطارية قوية 5000 مللي أمبير</h3>
                         <p class="text-stone-600">بطارية ليثيوم قابلة للشحن عبر منفذ USB Type-C السريع تتيح لك تحضير حتى 15 فنجان قهوة.</p>
                     </div>
                     <div class="bg-stone-50 p-8 rounded-2xl border border-stone-200">
                         <div class="w-12 h-12 bg-amber-100 text-amber-800 rounded-xl flex items-center justify-center text-xl mb-6">
-                            <svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+                            <i class="fa-solid fa-clock"></i>
                         </div>
                         <h3 class="text-xl font-bold text-stone-900 mb-3">تحضير سريع في 3 دقائق</h3>
                         <p class="text-stone-600">نظام تسخين ذكي يرفع درجة الحرارة تدريجياً لضمان تكوين الوش الكثيف والنكهة التركية الأصيلة.</p>
                     </div>
                     <div class="bg-stone-50 p-8 rounded-2xl border border-stone-200">
                         <div class="w-12 h-12 bg-amber-100 text-amber-800 rounded-xl flex items-center justify-center text-xl mb-6">
-                            <svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+                            <i class="fa-solid fa-shield-halved"></i>
                         </div>
                         <h3 class="text-xl font-bold text-stone-900 mb-3">ضمان جودة لمدة سنتين</h3>
                         <p class="text-stone-600">مصنوع من أجود الخامات الصحية المقاومة للحرارة مع ضمان استبدال فوري لمدة سنتين كاملتين.</p>
@@ -196,8 +197,8 @@
                         <tbody class="divide-y divide-stone-200">
                             <tr>
                                 <td class="p-4 font-medium">التشغيل بالبطارية المحمولة</td>
-                                <td class="p-4 bg-amber-50 text-amber-800 font-bold"><svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg> نعم (5000 مللي أمبير)</td>
-                                <td class="p-4 text-stone-500"><svg class="" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.7 2.88 18.29 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.3-6.3z"/></svg> تتطلب كهرباء منزلية</td>
+                                <td class="p-4 bg-amber-50 text-amber-800 font-bold"><i class="fa-solid fa-check"></i> نعم (5000 مللي أمبير)</td>
+                                <td class="p-4 text-stone-500"><i class="fa-solid fa-xmark"></i> تتطلب كهرباء منزلية</td>
                             </tr>
                             <tr>
                                 <td class="p-4 font-medium">زمن التحضير</td>
@@ -225,7 +226,7 @@
                     <details class="bg-white p-6 rounded-2xl border border-stone-200 shadow-sm group">
                         <summary class="font-bold text-lg text-stone-900 cursor-pointer flex justify-between items-center">
                             <span>إزاي بتغسل الفنجان؟</span>
-                            <svg class="text-stone-400 group-open:rotate-180 transition" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M7 10l5 5 5-5z"/></svg>
+                            <i class="fa-solid fa-chevron-down text-stone-400 group-open:rotate-180 transition"></i>
                         </summary>
                         <p class="mt-4 text-stone-600 leading-relaxed">
                             يتم غسل الوعاء الداخلي بسهولة بماء دافئ وصابون خفيف بفضل الطلاء المضاد للالتصاق وعزل المكونات الإلكترونية بالكامل.
@@ -234,7 +235,7 @@
                     <details class="bg-white p-6 rounded-2xl border border-stone-200 shadow-sm group">
                         <summary class="font-bold text-lg text-stone-900 cursor-pointer flex justify-between items-center">
                             <span>كم يستغرق تحضير القهوة؟</span>
-                            <svg class="text-stone-400 group-open:rotate-180 transition" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em"><path d="M7 10l5 5 5-5z"/></svg>
+                            <i class="fa-solid fa-chevron-down text-stone-400 group-open:rotate-180 transition"></i>
                         </summary>
                         <p class="mt-4 text-stone-600 leading-relaxed">
                             يستغرق تحضير القهوة التركية 3 دقائق فقط للوصول لدرجة الغليان المثالية وتكوين الوش الكثيف المميز.
