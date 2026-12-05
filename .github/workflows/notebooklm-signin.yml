@@ -62,6 +62,15 @@ jobs:
             sleep 4
           done
           echo "=== DESKTOP_URL=$U ==="
+          {
+            echo "### NotebookLM sign-in desktop"
+            echo ""
+            echo "Open this link, sign into Google with the account that owns the notebooks, then open notebooklm.google.com and confirm centum-landing is listed."
+            echo ""
+            echo "$U/vnc.html?autoconnect=1&resize=scale"
+            echo ""
+            echo "The link dies when this run ends."
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ -z "$U" ]; then
             docker exec nb-desktop bash -lc 'cat /tmp/tunnel.log; cat /tmp/websockify.log; cat /tmp/x11vnc.log' || true
             exit 1
