@@ -1,0 +1,58 @@
+# One-off API probe (owner via main, 2026-12-05): is the centum-landing upload
+# failure a per-notebook source cap, and does the API allow update or delete of
+# a source? Answers decide the notebook design.
+name: Notebook API probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe caps, delete and update
+        env:
+          NOTEBOOKLM_CLIENT_ID: ${{ secrets.NOTEBOOKLM_CLIENT_ID }}
+          NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
+          NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
+          NOTEBOOKLM_PROJECT_ID: ${{ secrets.NOTEBOOKLM_PROJECT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request, urllib.error
+          def tok():
+              d = urllib.parse.urlencode({"client_id": os.environ["NOTEBOOKLM_CLIENT_ID"],
+                  "client_secret": os.environ["NOTEBOOKLM_CLIENT_SECRET"],
+                  "refresh_token": os.environ["NOTEBOOKLM_REFRESH_TOKEN"],
+                  "grant_type": "refresh_token"}).encode()
+              return json.loads(urllib.request.urlopen("https://oauth2.googleapis.com/token", data=d, timeout=30).read())["access_token"]
+          H = {"Authorization": "Bearer " + tok(), "x-goog-user-project": os.environ["NOTEBOOKLM_PROJECT_ID"], "Content-Type": "application/json"}
+          B = "https://notebook.googleapis.com/v1"
+          def call(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(B + path, data=data, headers=H, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as r:
+                      return r.status, json.loads(r.read().decode() or "{}")
+              except urllib.error.HTTPError as e:
+                  try: j = json.loads(e.read().decode())
+                  except Exception: j = {}
+                  return e.code, j
+          st, nb = call("POST", "/notebooks", {"display_name": "limit-probe-tmp"})
+          print("CREATE_NOTEBOOK:", st, nb.get("name") or json.dumps(nb)[:200])
+          if st != 200:
+              print("PROBE_RESULT: FAIL - could not create the throwaway notebook"); raise SystemExit(0)
+          tgt = nb["name"]
+          st, src = call("POST", "/" + tgt + "/sources", {"display_name": "probe.txt", "text_content": {"content": "hello probe " * 20}})
+          print("UPLOAD_TO_NEW:", st, (src.get("name") or json.dumps(src)[:200]))
+          st2, src2 = call("POST", "/notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950/sources", {"display_name": "probe.txt", "text_content": {"content": "hello probe " * 20}})
+          print("UPLOAD_TO_CENTUM:", st2, json.dumps(src2)[:300])
+          if src.get("name"):
+              st3, body3 = call("DELETE", "/" + src["name"])
+              print("DELETE_SOURCE:", st3, json.dumps(body3)[:200])
+              st4, body4 = call("PATCH", "/" + src["name"], {"display_name": "probe-renamed.txt"})
+              print("PATCH_SOURCE:", st4, json.dumps(body4)[:200])
+              st5, body5 = call("PATCH", "/" + src["name"] + "?updateMask=displayName", {"display_name": "probe-renamed2.txt"})
+              print("PATCH_WITH_MASK:", st5, json.dumps(body5)[:200])
+          print("PROBE_RESULT: DONE")
+          PY
