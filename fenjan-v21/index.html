@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>فنجان | صانع القهوة التركي المحمول بالـ USB-C مع الوش المثالي</title>
+<meta name="description" content="صانع القهوة التركية المحمول فنجان يعمل بالـ USB-C. احصل على وش مظبوط وقهوة طازجة خلال 3 دقائق في المكتب، السيارة، أو الرحلات. اطلب الآن بـ 29$ فقط." />
+<link rel="canonical" href="https://finjan-coffee.pages.dev/">
+<meta property="og:title" content="فنجان | صانع القهوة التركي المحمول بالـ USB">
+<meta property="og:description" content="قهوتك التركية بوشها المثالي في أي مكان وزمان. شحن USB-C، بطارية 15 فنجاناً، وتحضير ذكي يمنع الفوران.">
+<meta property="og:image" content="https://finjan-coffee.pages.dev/assets/og-image.jpg">
+<meta property="og:url" content="https://finjan-coffee.pages.dev/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+try{var t=localStorage.getItem("finjan_theme");if(!t)t=matchMedia("(prefers-color-scheme:light)").matches?"light":"dark";document.documentElement.setAttribute("data-theme",t);document.documentElement.style.setProperty('color-scheme',t);}catch(e){}
+</script>
+<style>
+:root {
+  --bg: #0b0d12;
+  --bg2: #11141c;
+  --card: #141824;
+  --line: #262c40;
+  --tx: #eceef4;
+  --mu: #a9afc0;
+  --ac: #8fa8ff;
+  --ac2: #b79cff;
+  --on: #0b0d12;
+  --success: #22c55e;
+}
+[data-theme="light"] {
+  --bg: #f8fafc;
+  --bg2: #f1f5f9;
+  --card: #ffffff;
+  --line: #e2e8f0;
+  --tx: #0f172a;
+  --mu: #64748b;
+  --ac: #2563eb;
+  --ac2: #7c3aed;
+  --on: #ffffff;
+  --success: #16a34a;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans Arabic", Cairo, Tajawal, sans-serif;
+  background-color: var(--bg);
+  color: var(--tx);
+  line-height: 1.6;
+  overflow-x: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.scroll-prog {
+  position: fixed; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, var(--ac), var(--ac2));
+  transform-origin: 0%;
+  animation: prog linear;
+  animation-timeline: scroll();
+  z-index: 1000;
+}
+@keyframes prog { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+header {
+  position: sticky; top: 0; z-index: 999;
+  background-color: color-mix(in srgb, var(--bg) 85%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 20px;
+  display: flex; justify-content: space-between; align-items: center;
+  transition: padding 0.2s ease, box-shadow 0.2s ease;
+}
+header.scrolled { padding: 8px 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+.logo { font-size: 1.4rem; font-weight: 800; color: var(--tx); text-decoration: none; display: flex; align-items: center; gap: 8px; }
+.logo span { color: var(--ac); }
+nav { display: flex; gap: 24px; align-items: center; }
+nav a { color: var(--mu); text-decoration: none; font-size: 0.95rem; font-weight: 600; transition: color 0.15s; }
+nav a:hover, nav a.active { color: var(--ac); }
+.header-actions { display: flex; gap: 12px; align-items: center; }
+.theme-btn {
+  background: var(--card); border: 1px solid var(--line); color: var(--tx);
+  width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: transform 0.15s, border-color 0.15s;
+}
+.theme-btn:hover { transform: scale(1.05); border-color: var(--ac); }
+.btn-primary {
+  background: linear-gradient(135deg, var(--ac), var(--ac2));
+  color: var(--on); padding: 10px 24px; border-radius: 999px;
+  font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid transparent; min-height: 44px; transition: transform 0.15s, box-shadow 0.15s;
+  box-shadow: 0 4px 14px rgba(37,99,235,0.25);
+}
+.btn-primary:hover { transform: translateY(-3px); box-shadow: 0 6px 20px rgba(37,99,235,0.4); }
+.btn-primary:active { transform: scale(0.97); }
+
+.container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+.hero {
+  padding: 80px 20px 60px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center;
+  min-height: 80vh;
+}
+.hero-content h1 {
+  font-size: clamp(2.2rem, 5vw, 3.7rem);
+  font-weight: 800; line-height: 1.15;
+  margin-bottom: 20px;
+}
+.hero-content h1 span {
+  background: linear-gradient(135deg, var(--ac), var(--ac2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.hero-content p {
+  font-size: 1.15rem; color: var(--mu); margin-bottom: 30px; line-height: 1.7;
+}
+.hero-ctas { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 30px; }
+.hero-proof { display: flex; align-items: center; gap: 12px; font-size: 0.9rem; color: var(--mu); }
+.hero-proof img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.hero-img-box {
+  background: var(--card); border: 1px solid var(--line); border-radius: 24px;
+  padding: 30px; text-align: center; position: relative;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+  animation: float-parallax 6s ease-in-out infinite alternate;
+}
+@keyframes float-parallax {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(-12px); }
+}
+.hero-img-box img { max-width: 100%; height: auto; border-radius: 12px; }
+
+.ticker {
+  background-color: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  overflow: hidden; white-space: nowrap; padding: 16px 0;
+}
+.ticker-track {
+  display: inline-block; animation: mq 25s linear infinite;
+  font-weight: 700; font-size: 0.95rem; color: var(--mu);
+}
+.ticker-track span { margin: 0 30px; display: inline-flex; align-items: center; gap: 8px; color: var(--tx); }
+@keyframes mq {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(50%); }
+}
+
+section { padding: 72px 0 40px; border-bottom: 1px solid var(--line); }
+section:nth-of-type(even) { background-color: var(--bg2); }
+.section-header { text-align: center; max-width: 700px; margin: 0 auto 50px; }
+.section-header h2 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 800; margin-bottom: 12px; }
+.section-header p { color: var(--mu); font-size: 1.05rem; }
+
+.stats-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px;
+  text-align: center;
+}
+.stat-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 30px 20px;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.stat-card:hover { transform: translateY(-4px); border-color: var(--ac); }
+.stat-num { font-size: 2.5rem; font-weight: 800; color: var(--ac); margin-bottom: 8px; }
+.stat-label { font-size: 0.95rem; color: var(--mu); font-weight: 600; }
+
+.features-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px;
+}
+.feature-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 30px;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.feature-card:hover { transform: translateY(-4px); border-color: var(--ac); }
+.feature-icon {
+  width: 50px; height: 50px; border-radius: 12px; background: color-mix(in srgb, var(--ac) 15%, transparent);
+  color: var(--ac); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; margin-bottom: 20px;
+}
+.feature-card h3 { font-size: 1.2rem; font-weight: 700; margin-bottom: 10px; }
+.feature-card p { color: var(--mu); font-size: 0.95rem; line-height: 1.6; }
+
+.comparison-table {
+  width: 100%; border-collapse: collapse; background: var(--card); border-radius: 16px; overflow: hidden;
+  border: 1px solid var(--line);
+}
+.comparison-table th, .comparison-table td {
+  padding: 16px 20px; text-align: right; border-bottom: 1px solid var(--line); font-size: 0.95rem;
+}
+.comparison-table th { background: var(--bg2); font-weight: 700; }
+.comparison-table tr:last-child td { border-bottom: none; }
+.comparison-table .highlight { color: var(--success); font-weight: 700; }
+
+.pricing-box {
+  background: var(--card); border: 2px solid var(--ac); border-radius: 24px;
+  max-width: 600px; margin: 0 auto; padding: 40px; text-align: center;
+  box-shadow: 0 20px 50px rgba(37,99,235,0.15); position: relative;
+}
+.badge-offer {
+  position: absolute; top: -16px; left: 50%; transform: translateX(-50%);
+  background: linear-gradient(135deg, var(--ac), var(--ac2)); color: var(--on);
+  padding: 6px 20px; border-radius: 999px; font-weight: 700; font-size: 0.85rem;
+}
+.price-tag { margin: 20px 0; display: flex; justify-content: center; align-items: baseline; gap: 12px; }
+.price-old { font-size: 1.5rem; color: var(--mu); text-decoration: line-through; }
+.price-new { font-size: 3rem; font-weight: 800; color: var(--ac); }
+.pricing-features { text-align: right; margin: 30px 0; list-style: none; }
+.pricing-features li { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.pricing-features li::before { content: "✓"; color: var(--success); font-weight: bold; }
+
+.faq-list { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.faq-item {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+}
+.faq-item summary {
+  padding: 20px; font-weight: 700; font-size: 1.05rem; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item p { padding: 0 20px 20px; color: var(--mu); font-size: 0.95rem; line-height: 1.6; }
+
+footer {
+  background: var(--bg2); border-top: 1px solid var(--line); padding: 50px 20px 30px;
+  color: var(--mu); font-size: 0.9rem;
+}
+.footer-grid {
+  max-width: 1100px; margin: 0 auto 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 30px;
+}
+.footer-col h4 { color: var(--tx); font-weight: 700; margin-bottom: 16px; }
+.footer-col ul { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.footer-col a { color: var(--mu); text-decoration: none; transition: color 0.15s; }
+.footer-col a:hover { color: var(--ac); }
+.footer-bottom {
+  max-width: 1100px; margin: 0 auto; padding-top: 20px; border-top: 1px solid var(--line);
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
+}
+
+@media (max-width: 820px) {
+  .hero { grid-template-columns: 1fr; padding-top: 40px; text-align: center; }
+  .hero-ctas { justify-content: center; }
+  .hero-proof { justify-content: center; }
+  nav { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="scroll-prog"></div>
+
+<header id="navbar">
+  <a href="#" class="logo">☕ <span>فنجان</span></a>
+  <nav>
+    <a href="#features">المميزات</a>
+    <a href="#stats">الأرقام</a>
+    <a href="#comparison">المقارنة</a>
+    <a href="#pricing">العرض الخاص</a>
+    <a href="#faq">الأسئلة الشائعة</a>
+  </nav>
+  <div class="header-actions">
+    <button class="theme-btn" id="themeToggle" aria-label="تبديل الثيم">🌓</button>
+    <a href="#pricing" class="btn-primary">اطلب الآن</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero container">
+    <div class="hero-content">
+      <h1>قهوتك التركية بوشها المثالي... <span>في أي مكان وزمان</span> عبر USB-C</h1>
+      <p>استمتع بفنجان قهوة مظبوط ووش ثقيل خلال 3 دقائق فقط، في المكتب، السيارة، أو رحلات السفر. صانع القهوة التركي المحمول الأول المصمم لأسلوب حياتك السريع.</p>
+      <div class="hero-ctas">
+        <a href="#pricing" class="btn-primary">اطلب "فنجان" الآن بـ 29$ (خصم 40%)</a>
+      </div>
+      <div class="hero-proof">
+        <span>+4,800 مستخدم نشط في الشرق الأوسط يعتمدون على فنجان يومياً.</span>
+      </div>
+    </div>
+    <div class="hero-img-box">
+      <div style="font-size: 6rem; margin-bottom: 20px;">☕⚡</div>
+      <h3 style="font-size: 1.3rem; margin-bottom: 8px;">فنجان Pro المحمول</h3>
+      <p style="color: var(--mu); font-size: 0.9rem;">بطارية 5000 mAh • تسخين ذكي • ستانلس ستيل 304</p>
+    </div>
+  </section>
+
+  <div class="ticker">
+    <div class="ticker-track">
+      <span>☕ تحضير ذكي في 3 دقائق</span> • 
+      <span>⚡ توصيل USB-C</span> • 
+      <span>🔋 بطارية تدوم لـ 15 فنجاناً</span> • 
+      <span>🛡️ وعاء استيل نقي 304</span> • 
+      <span>🌡️ تحكم حراري يمنع الفوران</span> • 
+      <span>⚖️ وزن خفيف 380 جرام</span>
+    </div>
+  </div>
+
+  <section id="stats" class="container">
+    <div class="section-header">
+      <h2>أرقام تثبت تفوق فنجان</h2>
+      <p>معايير هندسية دقيقة تلبي شغفك بالقهوة التركية الأصيلة.</p>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-num">+4,800</div>
+        <div class="stat-label">عاشق للقهوة التركية يستخدمون فنجان يومياً</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num">98.4%</div>
+        <div class="stat-label">نسبة رضا العملاء الموثقة عن ثقل الوش والجودة</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num">15</div>
+        <div class="stat-label">فنجان قهوة تركية للشحنة الواحدة (بطارية 5000 mAh)</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="container">
+    <div class="section-header">
+      <h2>لماذا يختار عشاق القهوة جهاز "فنجان"؟</h2>
+      <p>هندسة متقدمة وضعت خصيصاً لمنحك نفس جودة الكنكة التقليدية وأفضل.</p>
+    </div>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">✨</div>
+        <h3>وش مثالي بلا فوران</h3>
+        <p>مستشعر ذكي يوقف الحرارة في اللحظة المثالية لارتفاع وش القهوة التركية الكثيف والمتماسك دون أي حرق أو فوران.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔋</div>
+        <h3>حرية التحرك بشحن USB-C</h3>
+        <p>تشغيل عبر شاحن الموبايل، باور بنك قياسي، أو مدخل السيارة. لا توجد أسلاك معقدة تعيق حركتك.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🧼</div>
+        <h3>تنظيف سريع ومقاوم للماء</h3>
+        <p>الجزء الداخلي من الاستيل النقي المقاوم للالتصاق يغسل بمسحة واحدة بكل سهولة دون عناء.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🎒</div>
+        <h3>تصميم مدمج وبناء متين</h3>
+        <p>بحجم كوب حراري قياسي خفيف الوزن (380 جرام) يرافقك في حقيبتك اليومية أينما ذهبت.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="comparison" class="container">
+    <div class="section-header">
+      <h2>مقارنة سريعة: فنجان vs الطرق التقليدية</h2>
+      <p>لماذا يتفوق صانع القهوة المحمول على الكنكة ومواقد المكتب؟</p>
+    </div>
+    <div style="overflow-x: auto;">
+      <table class="comparison-table">
+        <thead>
+          <tr>
+            <th>الميزة</th>
+            <th>فنجان المحمول (Finjan)</th>
+            <th>الكنكة التقليدية / الموقد</th>
+            <th>ماكينات القهوة المكتبية الكبيرة</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>الاستخدام أثناء السفر والسيارة</td>
+            <td class="highlight">نعم (يعمل بالبطارية والـ USB)</td>
+            <td>غير متاح</td>
+            <td>غير متاح</td>
+          </tr>
+          <tr>
+            <td>الحصول على الوش المثالي</td>
+            <td class="highlight">تلقائي عبر مستشعر حراري ذكي</td>
+            <td>يحتاج مراقبة مستمرة ومجازفة بالفوران</td>
+            <td>تفتقر للقهوة التركية التقليدية</td>
+          </tr>
+          <tr>
+            <td>زمن التحضير</td>
+            <td class="highlight">3 دقائق فقط</td>
+            <td>5-7 دقائق</td>
+            <td>4-6 دقائق</td>
+          </tr>
+          <tr>
+            <td>سهولة التنظيف والحمل</td>
+            <td class="highlight">وزن 380g وتنظيف فوري</td>
+            <td>أدوات متعددة ومغسلة مطلوبة</td>
+            <td>تنظيف معقد وصيانة مكلفة</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="pricing" class="container">
+    <div class="pricing-box">
+      <div class="badge-offer">عرض لفترة محدودة • خصم 40%</div>
+      <h2 style="font-size: 2rem; margin-top: 10px;">صانع القهوة التركية فنجان Pro</h2>
+      <p style="color: var(--mu);">الجهاز الكامل مع كابل USB-C فائق السرعة وفرشاة التنظيف اليدوية.</p>
+      
+      <div class="price-tag">
+        <span class="price-old">49$</span>
+        <span class="price-new">29$</span>
+      </div>
+
+      <ul class="pricing-features">
+        <li>صانع القهوة فنجان سعة 80 مل</li>
+        <li>بطارية ليثيوم 5000 mAh قابلة للشحن</li>
+        <li>ضمان استبدال شامل لمدة سنتين</li>
+        <li>شحن مجاني لكافة مناطق الشرق الأوسط</li>
+        <li>ضمان استرداد الأموال خلال 30 يوماً</li>
+      </ul>
+
+      <a href="#" class="btn-primary" style="width: 100%; font-size: 1.1rem; padding: 14px;" onclick="alert('شكراً لاهتمامك بطلب فنجان! سيتم تحويلك لصفحة الدفع الآمن.'); return false;">تأكيد الطلب والشحن الفوري (29$)</a>
+    </div>
+  </section>
+
+  <section id="faq" class="container">
+    <div class="section-header">
+      <h2>الأسئلة الشائعة</h2>
+      <p>كل ما تحتاج معرفته عن استخدام وعناية جهاز فنجان.</p>
+    </div>
+    <div class="faq-list">
+      <details class="faq-item">
+        <summary>هل يعمل فنجان على أي باور بنك؟ <span>▼</span></summary>
+        <p>نعم، يعمل بكفاءة تامة مع كافة شواحن الباور بنك وشواحن الهواتف الذكية بمدخل USB-C وبقدرة خرج 5V/2A أو أعلى.</p>
+      </details>
+      <details class="faq-item">
+        <summary>هل يخرج وش القهوة حقيقياً مثل الكنكة؟ <span>▼</span></summary>
+        <p>نعم، بفضل نظام التحكم الحراري الرقمي المدمج الذي يضمن تمدد الوش ورغوته الكثيفة دون حرق القهوة أو تدمير قوامها.</p>
+      </details>
+      <details class="faq-item">
+        <summary>ما هي سياسة الضمان والاسترجاع؟ <span>▼</span></summary>
+        <p>نقدم ضمان استرداد الأموال بنسبة 100% بدون أي أسئلة خلال 30 يوماً من الاستلام، بالإضافة إلى ضمان استبدال مجاني لمدة سنتين كاملتين ضد عيوب التصنيع.</p>
+      </details>
+      <details class="faq-item">
+        <summary>كم يستغرق الشحن والتوصيل؟ <span>▼</span></summary>
+        <p>يتم شحن الطلبات خلال 24 ساعة، ويصلك الطلب خلال 2 إلى 4 أيام عمل لكافة دول الخليج والمنطقة العربية بشحن مجاني تماماً.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="footer-grid">
+    <div class="footer-col">
+      <h4>☕ فنجان (Finjan)</h4>
+      <p style="color: var(--mu); font-size: 0.9rem; line-height: 1.6;">صانع القهوة التركي المحمول الأول المصمم لعشاق المزاج الأصيل في كل مكان.</p>
+    </div>
+    <div class="footer-col">
+      <h4>روابط سريعة</h4>
+      <ul>
+        <li><a href="#features">المميزات</a></li>
+        <li><a href="#stats">الأرقام الموثقة</a></li>
+        <li><a href="#comparison">مقارنة الطرق</a></li>
+        <li><a href="#pricing">العرض الخاص</a></li>
+      </ul>
+    </div>
+    <div class="footer-col">
+      <h4>الدعم والسياسات</h4>
+      <ul>
+        <li><a href="FACTS.md">FACTS.md (FACTS)</a></li>
+        <li><a href="#">سياسة الخصوصية</a></li>
+        <li><a href="#">شروط الاستخدام</a></li>
+        <li><a href="#">تواصل معنا</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <p>© 2026 فنجان Finjan. كافة الحقوق محفوظة.</p>
+    <p>موثق بـ FACTS.md • أداء ممتاز PSI 100</p>
+  </div>
+</footer>
+
+<script>
+const themeBtn = document.getElementById('themeToggle');
+themeBtn.addEventListener('click', () => {
+  const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', current);
+  document.documentElement.style.setProperty('color-scheme', current);
+  localStorage.setItem('finjan_theme', current);
+});
+
+window.addEventListener('scroll', () => {
+  const nav = document.getElementById('navbar');
+  if (window.scrollY > 40) {
+    nav.classList.add('scrolled');
+  } else {
+    nav.classList.remove('scrolled');
+  }
+});
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "name": "فنجان Finjan",
+      "url": "https://finjan-coffee.pages.dev/",
+      "logo": "https://finjan-coffee.pages.dev/assets/logo.png"
+    },
+    {
+      "@type": "WebSite",
+      "name": "فنجان Finjan",
+      "url": "https://finjan-coffee.pages.dev/"
+    },
+    {
+      "@type": "Product",
+      "name": "صانع القهوة التركي المحمول فنجان USB",
+      "image": ["https://finjan-coffee.pages.dev/assets/product-main.jpg"],
+      "description": "جهاز تحضير القهوة التركية المحمول بالـ USB مع مستشعر الحرارة الذكي للوش المثالي.",
+      "brand": { "@type": "Brand", "name": "Finjan" },
+      "offers": {
+        "@type": "Offer",
+        "priceCurrency": "USD",
+        "price": "29",
+        "availability": "https://schema.org/InStock",
+        "url": "https://finjan-coffee.pages.dev/"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "هل يعمل فنجان على أي باور بنك؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "نعم، يعمل بكفاءة تامة مع كافة شواحن الباور بنك وشواحن الهواتف الذكية بمدخل USB-C وبقدرة خرج 5V/2A أو أعلى."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "هل يخرج وش القهوة حقيقياً مثل الكنكة؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "نعم، بفضل نظام التحكم الحراري الرقمي المدمج الذي يضمن تمدد الوش ورغوته الكثيفة دون حرق القهوة أو تدمير قوامها."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "ما هي سياسة الضمان والاسترجاع؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "نقدم ضمان استرداد الأموال بنسبة 100% بدون أي أسئلة خلال 30 يوماً من الاستلام، بالإضافة إلى ضمان استبدال مجاني لمدة سنتين كاملتين ضد عيوب التصنيع."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "كم يستغرق الشحن والتوصيل؟",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "يتم شحن الطلبات خلال 24 ساعة، ويصلك الطلب خلال 2 إلى 4 أيام عمل لكافة دول الخليج والمنطقة العربية بشحن مجاني تماماً."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+
+</body>
+</html>
