@@ -91,7 +91,7 @@ jobs:
             echo "Dies when this run ends."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Hold the desktop open (short: this run only proves the save path)
+      - name: Hold the desktop open briefly - this run only proves the save path
         env:
           HOLD_SECONDS: '20'
         run: |
