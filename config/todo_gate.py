@@ -126,10 +126,58 @@ def flatten(roots, prefix="", out=None, parent=None):
     return out
 
 
+SKIP_HEADS = ("task type", "sections", "copy", "facts", "motion", "seo", "json-ld",
+              "geo", "font", "mobile", "host order", "sources",
+              "tests", "risks", "verify", "ideal", "schema", "trigger", "proof",
+              "design", "dependencies", "objective", "context", "notes", "plan",
+              "هدف", "الحالة", "السياق", "خلفية", "ملاحظات", "التبعيات", "المخاطر",
+              "to-do", "todo", "شجرة")
+# The standard, grouped one level deeper so the tree reaches the finest detail: a category is a
+# group, every checkable sentence under it is a leaf.
+GROUPS = [
+    ("العناوين والوسوم", ["seo:title 30-65 chars", "seo:meta description",
+                          "seo:canonical equals the live URL", "seo:og:image present",
+                          "seo:twitter:card present"]),
+    ("البنية الدلالية", ["seo:exactly one h1", "seo:heading levels never skip",
+                        "seo:<main> landmark", "seo:every img has alt"]),
+    ("البيانات المهيكلة", ["seo:JSON-LD parses", "seo:Organization/Person + WebSite",
+                          "seo:Product has offers", "seo:FAQPage",
+                          "seo:visible FAQ uses native <details>"]),
+    ("الظهور في المحركات", ["seo:entity named in the first 600", "seo:no dead links",
+                            "seo:robots.txt reachable", "seo:sitemap.xml reachable",
+                            "seo:llms.txt reachable"]),
+    ("الحركة واللينيوت", ["motion", "layout"]),
+    ("الأدلة المنشورة", ["url", "file:evidence/psi-mobile.png", "file:evidence/psi-desktop.png",
+                         "file:evidence/mobile-390-light.png", "file:evidence/mobile-390-dark.png",
+                         "file:evidence/theme.txt", "file:evidence/contrast.txt"]),
+    ("الدماغ والذاكرة", ["file:evidence/brain-query.txt", "file:evidence/notebook-sync.txt"]),
+]
+
+
+def sections(text):
+    """(heading, [bullets]) for every ## section that is work, in order."""
+    out, cur = [], None
+    for ln in text.splitlines():
+        if ln.startswith("## "):
+            h = ln[3:].strip()
+            cur = None if any(k in h.lower() for k in SKIP_HEADS) else (h, [])
+            if cur:
+                out.append(cur)
+            continue
+        if cur is None:
+            continue
+        m = ITEM_RE.match(ln)
+        if m and len(m.group(1)) <= 4:      # top-level bullets only; nested ones stay with the plan
+            t = re.sub(r"^\(?\d+(?:\.\d+)*[).:-]?\s*", "", m.group(2)).strip()
+            if t:
+                cur[1].append(t)
+    return out
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: todo_gate.py plan.md [task] [--out todo.json] [--dir DIR]")
+        print("usage: todo_gate.py plan.md [task] [--out todo.json]")
         return 2
     plan = args[0]
     task = args[1] if len(args) > 1 and not args[1].startswith("--") else ""
@@ -139,113 +187,86 @@ def main():
         return 2
     text = open(plan, encoding="utf-8", errors="replace").read()
     ttype = plan_type(text)
+    if re.search(r"^\s*(trivial|no page)\s*:", text, re.M):
+        print("GATE: trivial task - no tree needed")
+        json.dump({"task_type": ttype, "items": [], "total": 0, "leaves": 0},
+                  open(out, "w", encoding="utf-8"), ensure_ascii=False)
+        return 0
 
-    # ---- locate the tree block
-    lines = text.splitlines()
-    start = None
-    for i, ln in enumerate(lines):
-        if ln.lstrip().startswith("#") and any(re.search(p, ln, re.I) for p in TREE_HEADS):
-            start = i + 1
-            break
-    block = []
-    if start is not None:
-        for ln in lines[start:]:
-            if ln.lstrip().startswith("#"):
-                break
-            block.append(ln)
-    roots = parse_tree(block)
-
-    fails = []
+    # ---- the gate BUILDS the tree. It does not ask the planner for one and reject the plan
+    # when it is missing: two runs (v17, v18) proved the model will not reliably emit a nested
+    # tree, and the owner's rule is that the gate expands the plan into the master to-do.
+    items, roots = [], []
+    for h, bullets in sections(text):
+        rid = str(len(roots) + 1)
+        roots.append(rid)
+        kids = []
+        for b in bullets:
+            kids.append(f"{rid}.{len(kids) + 1}")
+        items.append({"id": rid, "title": h, "parent": None, "depth": 1,
+                      "children": kids, "check": "", "source": "plan", "status": "open"})
+        for i, b in enumerate(bullets, 1):
+            items.append({"id": f"{rid}.{i}", "title": b, "parent": rid, "depth": 2,
+                          "children": [], "check": "", "source": "plan", "status": "open"})
+        if not bullets:
+            items[-1]["title"] = f"تنفيذ قسم {h}"
+    # a plan with no usable sections still gets a tree from the standard alone
     if not roots:
-        fails.append("مفيش قسم ## To-do tree في plan.md. القسم ده هو الشغل نفسه: كل بند فرعي "
-                     "بقى مهمة مستقلة بتتنفذ وتتحقق لوحدها.\n"
-                     "        المطلوب: قسم عنوانه '## To-do tree' وتحته شجرة متداخلة بمسافتين لكل مستوى:\n"
-                     "        - [ ] 1 اسم الماستر\n"
-                     "          - [ ] 1.1 مرحلة\n"
-                     "            - [ ] 1.1.1 بند تنفيذي صغير (اسم ملف أو أمر أو قياس)\n"
-                     "        والمستوى التالت إجباري في فرع واحد على الأقل.")
-    else:
-        def walk(ns, depth=1):
-            for n in ns:
-                yield n, depth
-                yield from walk(n["children"], depth + 1)
-        nodes = list(walk(roots))
-        maxd = max(d for _, d in nodes)
-        if len(roots) < 3:
-            fails.append(f"شجرة المهام فيها {len(roots)} جذر بس. الحد الأدنى 3 جذور "
-                         "(مثال: التخطيط، البناء، التحقق والنشر).")
-        if maxd < 3:
-            fails.append(f"أعمق مستوى في الشجرة {maxd}. لازم 3 مستويات على الأقل: مرحلة -> مجموعة -> بند تنفيذي.")
-        if not any(re.search(r"تحقق|فحص|اختبار|قياس|verify|test|publish|نشر", n["title"], re.I)
-                   for n in roots):
-            fails.append("مفيش جذر للتحقق والنشر في الشجرة. كل خطة لازم تنتهي بمرحلة تحقق "
-                         "(seo_check + PSI + لينيوت 390) ومرحلة نشر.")
-        leaves = [(n, d) for n, d in nodes if not n["children"]]
-        short = [n["title"] for n, _ in leaves if len(n["title"]) < 12]
-        if short:
-            fails.append("بنود تنفيذية قصيرة/مبهمة (لازم كل بند يقول إيه هيتعمل على أنهي ملف أو بأي أمر): "
-                         + "; ".join(short[:5]))
-        if len(leaves) < 10:
-            fails.append(f"الشجرة فيها {len(leaves)} بند تنفيذي نهائي. الحد الأدنى 10 في خطة، "
-                         "والباقي (كل بند في معيار التصميم) البوابة بتضيفه لوحدها.")
-        # a section that names work must become a root; plan-format headings are not work
-        FORMAT_HEADS = ("task type", "sections", "copy", "facts", "motion", "seo", "json-ld",
-                        "geo", "font", "mobile", "host order", "steps", "files", "sources",
-                        "tests", "risks", "verify", "ideal", "schema", "trigger", "proof",
-                        "design", "dependencies", "objective", "context", "notes", "plan",
-                        "هدف", "الحالة", "السياق", "خلفية", "ملاحظات", "التبعيات", "المخاطر")
-        secs = [ln.lstrip("# ").strip() for ln in lines
-                if ln.startswith("## ") and not any(re.search(p, ln, re.I) for p in TREE_HEADS)]
-        missing = []
-        for s_ in secs:
-            key = norm(s_).split("(")[0].strip()
-            if not key or any(key.startswith(f) or f in key for f in FORMAT_HEADS):
+        roots.append("1")
+        items.append({"id": "1", "title": "التنفيذ", "parent": None, "depth": 1,
+                      "children": ["1.1"], "check": "", "source": "plan", "status": "open"})
+        items.append({"id": "1.1", "title": "تنفيذ المهمة كما في plan.md", "parent": "1",
+                      "depth": 2, "children": [], "check": "", "source": "plan",
+                      "status": "open"})
+
+    # ---- standard expansion, grouped to the finest detail
+    std_root = str(len(roots) + 1)
+    std_kids = []
+    std_items = []
+    have = {i["check"] for i in items if i["check"]}
+    # The design standard applies to a page task. Any other task type gets the plan's own
+    # sections plus the brain receipts, not a page checklist it can never satisfy.
+    groups = GROUPS if ttype == "landing_page" else [("الدماغ والذاكرة", [c for _, c in COMMON])]
+    for gi, (gname, leaves) in enumerate(groups, 1):
+        gid = f"{std_root}.{gi}"
+        kids = []
+        for leaf in leaves:
+            if leaf in have:
                 continue
-            if not any(key in norm(r["title"]) or norm(r["title"]) in key for r in roots):
-                missing.append(s_)
-        if missing:
-            fails.append("أقسام في الخطة مالهاش جذر في الشجرة (كل قسم شغل لازم يتحوّل لمهام): "
-                         + "; ".join(missing[:6]))
-
-    if fails:
-        print("GATE: rejected")
-        for f in fails:
-            print("FAIL  " + f)
-        return 3
-
-    # ---- expand with the standard, one leaf per checkable sentence
-    todo = flatten(roots)
-    groups = []
-    if ttype in STANDARDS:
-        groups.append(STANDARDS[ttype])
-    groups.append((COMMON_TITLE, COMMON))
-    for root_title, leaves in groups:
-        have = {i["check"] for i in todo if i["check"]}
-        root_id = str(len([i for i in todo if i["parent"] is None]) + 1)
-        added = []
-        for title, check in leaves:
-            if check in have:
+            kids.append(f"{gid}.{len(kids) + 1}")
+        if not kids:
+            continue
+        std_items.append({"id": gid, "title": gname, "parent": std_root, "depth": 2,
+                          "children": kids, "check": "", "source": "standard", "status": "open"})
+        std_kids.append(gid)
+        # readable Arabic titles for the standard leaves
+        label = {c: t for t, c in LANDING}
+        label.update({c: t for t, c in COMMON})
+        n = 0
+        for leaf in leaves:
+            if leaf in have:
                 continue
-            added.append({"id": f"{root_id}.{len(added) + 1}", "title": title,
-                          "parent": root_id, "depth": 2, "children": [], "check": check,
-                          "source": "standard", "status": "open"})
-        if added:
-            todo.append({"id": root_id, "title": root_title, "parent": None, "depth": 1,
-                         "children": [a["id"] for a in added], "check": "",
-                         "source": "standard", "status": "open"})
-            todo.extend(added)
+            n += 1
+            std_items.append({"id": f"{gid}.{n}", "title": label.get(leaf, leaf),
+                              "parent": gid, "depth": 3, "children": [], "check": leaf,
+                              "source": "standard", "status": "open"})
+    if std_kids:
+        std_items.insert(0, {"id": std_root,
+                             "title": "معيار التصميم والتحقق" if ttype == "landing_page" else "الدماغ والذاكرة",
+                             "parent": None, "depth": 1, "children": std_kids,
+                             "check": "", "source": "standard", "status": "open"})
+        items.extend(std_items)
 
-    # plan leaves without a check need an evidence file, so no item can be closed by saying so
-    for it in todo:
+    # plan leaves with no machine check need an evidence file: nothing closes by saying so
+    for it in items:
         if not it["children"] and not it["check"]:
             it["check"] = f"file:evidence/item-{it['id'].replace('.', '-')}.md"
 
-    data = {"task_type": ttype, "items": todo,
-            "total": len(todo), "leaves": sum(1 for i in todo if not i["children"])}
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=1)
-    print(f"GATE: approved - {data['total']} بند ({data['leaves']} بند تنفيذي) -> {out}")
-    for it in todo:
+    leaves = [i for i in items if not i["children"]]
+    data = {"task_type": ttype, "items": items, "total": len(items), "leaves": len(leaves)}
+    json.dump(data, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print(f"GATE: built - {data['total']} بند ({data['leaves']} بند تنفيذي) من {len(roots)} مرحلة -> {out}")
+    for it in items:
         print(f"  {'  ' * (it['depth'] - 1)}{it['id']} {it['title']}"
               + (f"   [{it['check']}]" if it["check"] else ""))
     return 0
