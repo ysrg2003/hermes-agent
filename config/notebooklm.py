@@ -90,6 +90,23 @@ def list_notebooks(token):
             return out
 
 
+def list_sources(token, notebook):
+    """All sources of a notebook, following nextPageToken.
+
+    cmd_list used a single GET, so a notebook with more sources than one API
+    page reported a page size as if it were the total (2026-12-05: centum-landing
+    showed 50, which happened to be the whole list, but nothing proved it).
+    """
+    out, page = [], None
+    while True:
+        q = f"?pageToken={page}" if page else ""
+        resp = api("GET", f"/{notebook}/sources{q}", token)
+        out.extend(resp.get("sources", []))
+        page = resp.get("nextPageToken")
+        if not page:
+            return out
+
+
 def cmd_ensure(a):
     tok = access_token()
     for nb in list_notebooks(tok):
@@ -130,9 +147,10 @@ def cmd_add_url(a):
 def cmd_list(a):
     tok = access_token()
     if a.notebook:
-        resp = api("GET", f"/{a.notebook}/sources", tok)
-        for s in resp.get("sources", []):
+        srcs = list_sources(tok, a.notebook)
+        for s in srcs:
             print(f"{s.get('state','?'):10} {s.get('displayName','?')}  [{s.get('name')}]")
+        print(f"TOTAL {len(srcs)}")
     else:
         for nb in list_notebooks(tok):
             print(f"{nb.get('displayName','?')}  [{nb.get('name')}]")
