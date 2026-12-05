@@ -1,0 +1,107 @@
+# One-off (owner via main, 2026-12-05): stand up a viewable desktop inside the
+# gateway image so the owner can sign into Google once, then save the encrypted
+# browser profile to the vault. The tunnel is a cloudflared quick tunnel: random
+# URL, dies with the run, nothing to guess.
+name: Profile save test
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'How long the desktop stays open'
+        required: true
+        default: '25'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare env file
+        env:
+          BROWSER_PROFILE_KEY: ${{ secrets.BROWSER_PROFILE_KEY }}
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+          MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+        run: |
+          set -euo pipefail
+          mkdir -p .hermes-memory
+          : > .hermes-memory/.env
+          [ -n "${BROWSER_PROFILE_KEY:-}" ] && echo "BROWSER_PROFILE_KEY=$BROWSER_PROFILE_KEY" >> .hermes-memory/.env
+          [ -n "${HERMES_VAULT_PAT:-}" ] && echo "HERMES_VAULT_PAT=$HERMES_VAULT_PAT" >> .hermes-memory/.env
+          [ -n "${MY_GITHUB_PAT:-}" ] && echo "GH_TOKEN=$MY_GITHUB_PAT" >> .hermes-memory/.env
+          chmod 600 .hermes-memory/.env
+          echo "env file lines: $(wc -l < .hermes-memory/.env)"
+
+      - name: Start the desktop container
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin || true
+          IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+          docker pull "$IMG"
+          docker run -d --name nb-desktop --user hermes --network host \
+            --env-file "$(pwd)/.hermes-memory/.env" -e HOME=/opt/data \
+            -v "$(pwd)/.hermes-memory:/opt/data" -v "$(pwd):/opt/data/workspace" \
+            -w /opt/data/workspace --entrypoint /bin/bash "$IMG" -lc 'sleep 3600'
+          sleep 3
+          docker ps --filter name=nb-desktop --format '{{.Names}} {{.Status}}'
+
+      - name: Restore profile, start browser and desktop
+        run: |
+          set -uo pipefail
+          docker exec nb-desktop bash -lc '
+            bash config/browser.sh restore || true
+            bash config/browser.sh launch || true
+            echo "--- binaries ---"
+            for b in Xvfb x11vnc websockify cloudflared; do printf "%-12s %s\n" "$b" "$(command -v $b || echo MISSING)"; done
+            echo "--- novnc web root ---"
+            ls -d /usr/share/novnc 2>/dev/null && ls /usr/share/novnc | head -5
+            nohup x11vnc -display :99 -nopw -forever -shared -rfbport 5900 -localhost >/tmp/x11vnc.log 2>&1 &
+            nohup websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/websockify.log 2>&1 &
+            nohup cloudflared tunnel --url http://localhost:6080 --no-autoupdate >/tmp/tunnel.log 2>&1 &
+            sleep 25
+            echo "--- tunnel.log ---"; head -40 /tmp/tunnel.log
+            echo "--- x11vnc.log ---"; tail -5 /tmp/x11vnc.log
+            echo "--- websockify.log ---"; tail -5 /tmp/websockify.log
+            echo "--- local check ---"; curl -s -o /dev/null -w "novnc_http=%{http_code}\n" http://localhost:6080/vnc.html || true
+          '
+          U=$(docker exec nb-desktop bash -lc 'grep -o "https://[a-z0-9-]*\.trycloudflare\.com" /tmp/tunnel.log | head -1' || true)
+          if [ -z "$U" ]; then
+            echo "cloudflared gave no url (often 429 from trycloudflare); trying localhost.run"
+            docker exec -d nb-desktop bash -lc 'ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 80:localhost:6080 nokey@localhost.run > /tmp/ssh.log 2>&1'
+            for i in $(seq 1 15); do
+              U=$(docker exec nb-desktop bash -lc 'grep -oE "https://[a-z0-9-]+\.lhr\.life" /tmp/ssh.log | head -1' || true)
+              [ -n "$U" ] && break
+              sleep 4
+            done
+            docker exec nb-desktop bash -lc 'tail -15 /tmp/ssh.log' || true
+          fi
+          echo "=== DESKTOP_URL=$U ==="
+          if [ -z "$U" ]; then
+            echo "no tunnel url from either provider - diagnostics above"
+            exit 1
+          fi
+          {
+            echo "### NotebookLM sign-in desktop"
+            echo ""
+            echo "$U/vnc.html?autoconnect=1&resize=scale"
+            echo ""
+            echo "Dies when this run ends."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Hold the desktop open (short: this run only proves the save path)
+        env:
+          HOLD_SECONDS: '20'
+        run: |
+          echo "desktop open for $HOLD_SECONDS seconds"
+          sleep "$HOLD_SECONDS"
+
+      - name: Save the profile to the vault
+        run: |
+          docker exec nb-desktop bash -lc 'FORCE_SAVE=1 bash config/browser.sh save'
+
+      - name: Close the desktop
+        if: always()
+        run: docker rm -f nb-desktop || true
