@@ -210,6 +210,8 @@ keep it in process memory or heredoc it at use time.
     معيار تصميم مكتوب مستخرج من موقعينا الحيّين (`knowledge/design_standard.md`) + بوابة
     تقييم ذاتي قبل أي تسليم + اختبار فعلي لكل زر ورابط وسكرين شوت بعرض الموبايل.
 
+14. **2026-12-05 — أول محاولة إعادة بناء بصفحة Centum (stock Hermes، تشغيل 47557149115): الوكيل مات قبل ما يكتب أي ملف.** الدليل من السجل نفسه: أول نداء كتابة رجع `✗ Write [write_file: missing required field 'path']` — خطأ في شكل نداء الأداة، مش في المهمة؛ وبعد 15 دقيقة و36 ثانية تخطيط رجع المزوّد بـ 402: «Prompt tokens limit exceeded: 33504 > 7015» وبعدها «You requested up to 131072 tokens, but can only afford 1252» من OpenRouter لموديل z-ai/glm-5.3، والرانر أنهى بـ `page task finished with no published page - marking failed (rc=5)`. الدروس: (أ) عيب نداء `write_file` عيب في هيرمز نفسه، يُسجَّل ويُحاسب في التقييم ولا يُرقّع من عندنا؛ (ب) طبقة heavy كانت مربوطة بموديل OpenRouter رصيده شبه صفر، فأي مهمة كبيرة تفشل عند أول رسالة كبيرة — التوجيه لازم يروح لمنصة مجانية مش محسوبة بالرصيد (Gemini/Groq/NVIDIA)؛ (ج) الخطة وحدها ليست تقدّماً: 15 دقيقة بلا ملف واحد هي الدرس 7 (narrate-then-stop) بشكل جديد.
+
 ## مبادئ الإشراف العشرة (المالك عبر المشرف 2026-12-03 — ملزمة دائماً)
 
 ذاكرتك التشغيلية الكاملة في `knowledge/supervisor_principles.md` — اقرأها في بداية كل جلسة وطبّقها. الخلاصة الملزمة:
