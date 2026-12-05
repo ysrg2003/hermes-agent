@@ -18,7 +18,6 @@ while true; do
       # non-secret memory subpaths. Runtime state (state.db, caches,
       # locks, session stores) is gitignored and never staged.
       git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox" 2>&1
-      git add -- .hermes-memory/memories .hermes-memory/skills .hermes-memory/session-logs .hermes-memory/SOUL.md .hermes-memory/config.yaml 2>&1 || true
       if ! git diff --staged --quiet; then
         git config user.name "Hermes Agent"
         git config user.email "hermes-bot@users.noreply.github.com"
