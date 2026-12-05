@@ -80,7 +80,11 @@ do_save() {
 do_launch() {
   local bootlog="$HOME/workspace/.hermes-memory/session-logs/chrome-boot.log"
   mkdir -p "$(dirname "$bootlog")" 2>/dev/null || true
-  do_restore >>"$LOG" 2>&1 || true
+  # The restore result must be visible in the repo, not only in /tmp: the bootlog is committed
+  # with the session, so a session that started on a fresh profile says so in writing. Without
+  # this the profile question could only be answered by guesswork (Learning Log 11).
+  local restore_out
+  restore_out="$(do_restore 2>&1)"; printf '%s\n' "$restore_out" >>"$LOG" 2>&1 || true
   mkdir -p "$PROFILE"
 
   local chrome_bin kind="google-chrome"
@@ -123,6 +127,7 @@ do_launch() {
     echo "CHROME_KIND=$kind"
     echo "CHROME_SANDBOX=$sandbox"
     echo "DISPLAY=$DISPLAY"
+    echo "RESTORE=${restore_out:-none}"
     "$chrome_bin" --version 2>&1 | head -1
     curl -s "http://127.0.0.1:$CDP_PORT/json/version" || echo "CDP NOT READY"
   } > "$bootlog" 2>&1
