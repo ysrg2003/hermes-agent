@@ -63,6 +63,13 @@ LANDING = [
     ("الثيم بيفضل بعد الريلود وبيحترم إعداد النظام (دليل مكتوب)", "file:evidence/theme.txt"),
     ("التباين وفوكس-فيزيبل مفحوصين (دليل مكتوب بالنسب)", "file:evidence/contrast.txt"),
 ]
+# Every task, whatever its type, must show the brain was asked before the edit and the notebook
+# synced after it (owner directive 2026-12-05 via main). These are receipts on disk, not claims.
+COMMON = [
+    ("خريطة التبعيات اتبنت قبل أي تعديل (إيصال brain-query.txt)", "file:evidence/brain-query.txt"),
+    ("الدفتر اتزامن بعد آخر تعديل (إيصال notebook-sync.txt)", "file:evidence/notebook-sync.txt"),
+]
+COMMON_TITLE = "الدماغ والذاكرة (brain_query + NotebookLM)"
 STANDARDS = {
     "landing_page": ("معيار التصميم (design_standard.md)", LANDING),
 }
@@ -208,8 +215,11 @@ def main():
 
     # ---- expand with the standard, one leaf per checkable sentence
     todo = flatten(roots)
+    groups = []
     if ttype in STANDARDS:
-        root_title, leaves = STANDARDS[ttype]
+        groups.append(STANDARDS[ttype])
+    groups.append((COMMON_TITLE, COMMON))
+    for root_title, leaves in groups:
         have = {i["check"] for i in todo if i["check"]}
         root_id = str(len([i for i in todo if i["parent"] is None]) + 1)
         added = []
