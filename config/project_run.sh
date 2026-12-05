@@ -597,6 +597,17 @@ if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 
         PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
         say "republished with the serving host in canonical/og:url: ${PNAME} -> ${PUB_URL:-NO URL}"
       fi
+      # fenjan-v20 was published with index.html + FACTS.md and no robots.txt, sitemap.xml or
+      # llms.txt, so the tracker's three GEO leaves could never pass. Publishing owns those
+      # files: write the ones that are missing or point at a stale host, then republish once.
+      if [ -n "$PUB_URL" ]; then
+        python3 config/gen_geo.py "$PDIR" "$PUB_URL" >/tmp/gen-geo-$PNAME.log 2>&1; GC=$?
+        sed 's/^/  geo | /' "/tmp/gen-geo-$PNAME.log" | tail -2
+        if [ "$GC" -eq 0 ]; then
+          PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
+          say "republished with robots.txt/sitemap.xml/llms.txt: ${PNAME} -> ${PUB_URL:-NO URL}"
+        fi
+      fi
     fi
     if [ -n "$PUB_URL" ]; then GATE_URL="$PUB_URL"; GATE_DIR="$PDIR"; GATE_NAME="$PNAME"; fi
   done
