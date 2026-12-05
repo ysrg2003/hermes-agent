@@ -59,13 +59,23 @@ jobs:
           python3 - <<'PY'
           from PIL import Image, ImageDraw, ImageFont
           import glob
-          fonts = glob.glob('/usr/share/fonts/**/*.ttf', recursive=True)
-          f = ImageFont.truetype(fonts[0], 48) if fonts else ImageFont.load_default()
+          def load_font(size=48):
+              for path in sorted(glob.glob('/usr/share/fonts/**/*.ttf', recursive=True) + glob.glob('/usr/share/fonts/**/*.otf', recursive=True)):
+                  try:
+                      return ImageFont.truetype(path, size)
+                  except Exception:
+                      continue
+              try:
+                  return ImageFont.load_default(size=size)
+              except TypeError:
+                  return ImageFont.load_default()
+          f = load_font()
           im = Image.new('RGB', (700, 140), 'white')
           ImageDraw.Draw(im).text((20, 40), '\u0642\u0647\u0648\u0629 \u062a\u0631\u0643\u064a\u0629', font=f, fill='black')
           im.save('/tmp/ar.png')
-          print('wrote /tmp/ar.png', im.size)
+          print('wrote /tmp/ar.png', im.size, 'font', getattr(f, 'path', 'default'))
           PY
+          if [ ! -s /tmp/ar.png ]; then echo "TEST2 IMAGE: MISSING - the Arabic test image was not created, OCR leg not exercised"; FAILS=$((FAILS+1)); fi
           docker run --rm -v /tmp/ar.png:/ar.png --entrypoint bash stock-probe:latest -c 'command -v tesseract || { echo "TEST2 FAIL no-tesseract"; exit 1; }; tesseract --list-langs | head -6; OUT=$(tesseract /ar.png - -l ara 2>&1 | head -3); echo "OCR: $OUT"; echo "TEST2 PASS"'
           rc=$?
           if [ $rc -ne 0 ]; then echo "TEST2 RESULT: FAIL rc=$rc"; FAILS=$((FAILS+1)); else echo "TEST2 RESULT: PASS"; fi
