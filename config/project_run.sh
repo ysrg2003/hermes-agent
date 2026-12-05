@@ -614,8 +614,10 @@ if [ -n "${GATE_URL:-}" ]; then
   GATE_ROUND=0
   while : ; do
     # Pages needs time to serve a fresh publish: gate-test round 0 read HTTP 404 right after
-    # "published" and counted 22 false failures. Wait up to 150s for 200 before checking.
-    for _W in 1 2 3 4 5 6 7 8 9 10; do
+    # "published" and counted 22 false failures. 150s was still too short: a gh-pages push
+    # queues a Pages build of its own (fenjan-v20, pages build #33, 2026-12-05), so the gate
+    # can read 404 for minutes while that build runs. Wait up to 450s for 200 before checking.
+    for _W in $(seq 1 30); do
       [ "$(curl -s -o /dev/null -w '%{http_code}' -L "$GATE_URL" 2>/dev/null)" = "200" ] && break
       say "gate: waiting for $GATE_URL to serve (try ${_W})"; sleep 15
     done
