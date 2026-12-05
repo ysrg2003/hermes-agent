@@ -165,7 +165,9 @@ def cmd_sync(project):
         if ok:
             synced += 1
         else:
-            failed.append(rel)
+            # Keep the bridge's own error text: without it a whole-notebook
+            # rejection reads as "failed" with no cause (2026-12-05).
+            failed.append(f"{rel} :: {(out or '').strip()[:220]}")
     reg[name]["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     save_registry(reg)
     print(f"synced {synced} files to {nb}"
