@@ -84,9 +84,19 @@ do_save() {
   # file, over GitHub's 100 MB per-file limit, so every save was rejected by the remote
   # (2026-12-05, run 47526531102). Cookies plus the login database plus preferences are
   # what make a restored browser still signed in.
-  items="Default/Network/Cookies Default/Cookies Local State Default/Preferences Default/Login Data Default/Login Data For Account Default/Local Storage Default/Session Storage Default/Web Data"
+  # An array, not a space-separated string: "Local State" and "Login Data" contain
+  # spaces, and unquoted expansion split them into fragments that tar then skipped
+  # silently - which is how an 11,920-byte archive with no Local State got saved
+  # (2026-12-05). Local State holds the key that lets Chrome decrypt the cookies.
+  items=("Default/Network/Cookies" "Default/Cookies" "Local State" "Default/Preferences" \
+         "Default/Login Data" "Default/Login Data For Account" "Default/Local Storage" \
+         "Default/Session Storage" "Default/Web Data")
+  if [ ! -f "$PROFILE/Local State" ] || { [ ! -f "$PROFILE/Default/Cookies" ] && [ ! -f "$PROFILE/Default/Network/Cookies" ]; }; then
+    say "save: REFUSED - profile has no Local State or no Cookies; an archive of this would restore signed out"
+    return 1
+  fi
   rm -f "$VAULT_DIR/$ARCHIVE_REL"
-  tar czf - -C "$PROFILE" --ignore-failed-read $items 2>/dev/null \
+  tar czf - -C "$PROFILE" --ignore-failed-read "${items[@]}" 2>/dev/null \
     | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BROWSER_PROFILE_KEY \
       -out "$VAULT_DIR/$ARCHIVE_REL" || { say "save: encrypt failed"; return 1; }
   sz=$(stat -c %s "$VAULT_DIR/$ARCHIVE_REL" 2>/dev/null || echo 0)
