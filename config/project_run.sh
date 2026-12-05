@@ -355,7 +355,7 @@ touch /tmp/project-run-start
 RUN_TASK="$TASK
 
 (تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.
-اتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.)"
+ملفات الصفحة كلها (index.html وFACTS.md وrobots.txt وsitemap.xml وllms.txt) تتحط في مجلد projects/${SLUG}/ مش في جذر المساحة، والنشر بيتم تلقائياً من المشغّل، فما تنشرش بنفسك ولا تفتح أنفاق.\nاتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.)"
 # One agent pass, factored out of the retry loop so the quality gate below can
 # send Hermes a repair pass with the same container, env and mounts.
 hermes_pass() {
@@ -508,6 +508,16 @@ say "agent answer chars: ${ANSWER_CHARS:-0}"
 # config/deploy.sh (Cloudflare Pages when the token allows, else gh-pages) and log the URL.
 GATE_URL=""; GATE_DIR=""; GATE_NAME=""
 if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 ]; }; then
+  # fenjan-v13: Hermes wrote index.html, robots.txt, sitemap.xml, llms.txt and FACTS.md at the workspace
+  # ROOT, the publisher only looks under projects/, and the run ended with a finished page nobody could
+  # open. Move a root-level page into projects/<slug>/ so it publishes (nothing is overwritten).
+  if [ -f "$WS/index.html" ] && [ "$WS/index.html" -nt /tmp/project-run-start ] && [ -z "$(find "$WS/projects" -maxdepth 2 -name index.html -newer /tmp/project-run-start 2>/dev/null | head -1)" ]; then
+    mkdir -p "$WS/projects/$SLUG"
+    for F in index.html robots.txt sitemap.xml llms.txt FACTS.md; do
+      [ -f "$WS/$F" ] && [ ! -e "$WS/projects/$SLUG/$F" ] && mv "$WS/$F" "$WS/projects/$SLUG/$F"
+    done
+    say "root-level page moved into projects/$SLUG for publishing"
+  fi
   for IDX in $(find "$WS/projects" -maxdepth 2 -name index.html -newer /tmp/project-run-start 2>/dev/null | head -3); do
     PDIR="$(dirname "$IDX")"; PNAME="$(basename "$PDIR")"
     case "$PNAME" in status|queue) continue;; esac
