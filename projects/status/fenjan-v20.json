@@ -1,7 +1,7 @@
 {
   "slug": "fenjan-v20",
-  "state": "running",
-  "note": "agent working",
+  "state": "failed",
+  "note": "بنود لسه مفتوحة - الشغل مش مكتمل: 15/31 done, 3 open, 9 failed, 4 manual (browser-measured)",
   "run_id": "47510598526",
-  "updated_at": "2026-12-05T10:45:39Z"
+  "updated_at": "2026-12-05T11:02:43Z"
 }
