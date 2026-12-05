@@ -408,6 +408,16 @@ jobs:
             # scheduled run can never start while this session holds the lock.
             BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "today 08:00" +%s); NOW_EPOCH=$(date +%s)
             [ "$BRIEF_EPOCH" -le "$NOW_EPOCH" ] && BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "tomorrow 08:00" +%s)
+            # Catch-up (owner 2026-12-05): a session that boots after 08:00 used to
+            # skip today's briefing and wait a whole day - so a dark 08:00 meant no
+            # briefing at all. If the slot already passed today and today's date is
+            # not in last-briefing.txt, brief now instead. Only 08:00-11:59 Cairo so
+            # a late-night boot never sends a "morning" briefing.
+            BRIEF_HOUR=$(( 10#$(TZ=Africa/Cairo date +%H) ))
+            if [ "$BRIEFING_MODE" != "1" ] && [ "$BRIEF_HOUR" -ge 8 ] && [ "$BRIEF_HOUR" -lt 12 ] \
+               && ! grep -qx "$(TZ=Africa/Cairo date +%F)" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then
+              BRIEF_EPOCH=$(( NOW_EPOCH + 120 ))
+            fi
             if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
               BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
               BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt"
