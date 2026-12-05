@@ -38,7 +38,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Owner-measured evidence: PSI is taken in a real browser by the owner/main (standing rule)
 # and a 390px screenshot needs one too. The runner cannot produce either, so these leaves
 # are reported as MANUAL and do not fail the run; everything else must prove itself.
-MANUAL_PREFIXES = ("file:evidence/psi-", "file:evidence/mobile-390-")
+# Empty on purpose (owner via main, 2026-12-05 13:57): the run environment can take its own
+# screenshots with headless Chrome, so no leaf is "browser-measured" any more. Kept as a tuple
+# so a genuinely human-only check can be declared again without reshaping the code.
+MANUAL_PREFIXES = ()
 LAYOUT_KEYS = ["no sideways scroll at phone", "first screen shows text at phone",
                "theme switch visible and on-screen", "no sideways scroll at desktop",
                "first screen shows text at desktop"]
