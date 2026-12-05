@@ -134,7 +134,7 @@ LIB = {
     "font": dict(
         head=[r"font", r"cls", r"الخطوط"],
         need=[(r"system font|self-host|@font-face|font-display", "استراتيجية الخط"),
-              (r"aspect-ratio|reserved|width=|min-height|مساحة محجوزة", "مساحة محجوزة")],
+              (r"aspect-ratio|reserved|width=|min-height|width.{0,6}height|محجوز", "مساحة محجوزة")],
         bullets=0, forbid=[r"tailwind.{0,24}cdn", r"cdn.{0,24}tailwind", r"cdn\.tailwindcss\.com"],
         req="خطوط النظام أو self-host، ممنوع Tailwind/CSS من CDN، ومساحة محجوزة للصور والنصوص",
         ex="## Font + CLS\nsystem font فقط، aspect-ratio و width/height محجوزة، font-display: swap"),
@@ -247,8 +247,11 @@ def main():
         for rx, label in spec["need"]:
             if not re.search(rx, low):
                 why.append(f"ناقص: {label}")
+        # A plan that SAYS "no Tailwind CDN" must not be rejected for naming it (fenjan-v11 lost
+        # two rounds to that). A forbidden pattern counts only on a line with no negation word.
+        NEG = re.compile(r"ممنوع|بدون|مفيش|من غير|لا |لن |مش |تجنب|avoid|\bno\b|\bnot\b|never|without|forbid|don't|instead of|بدل")
         for rx in spec.get("forbid", []):
-            if re.search(rx, low):
+            if any(re.search(rx, ln) and not NEG.search(ln) for ln in low.splitlines()):
                 why.append("ممنوع موجود: CDN لـ Tailwind (القسم 7)")
         if not why:
             print(f"PASS  {key}")
