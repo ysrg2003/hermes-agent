@@ -355,11 +355,14 @@ touch /tmp/project-run-start
 RUN_TASK="$TASK
 
 (تنفيذ مباشر: استخدم الأدوات فعلياً من أول خطوة بدل وصف اللي هتعمله، وما تنهيش الرد قبل ما الشغل يتنفذ ويتحقق.
-ملفات الصفحة كلها (index.html وFACTS.md وrobots.txt وsitemap.xml وllms.txt) تتحط في مجلد projects/${SLUG}/ مش في جذر المساحة، والنشر بيتم تلقائياً من المشغّل، فما تنشرش بنفسك ولا تفتح أنفاق.\nاتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.)"
+ما تقراش كود المشغّل أو الفحوصات (project_run.sh وconfig/*.py)، كل المطلوب في plan.md وknowledge/design_standard.md. اكتب index.html الأول وبعدين حسّن.\nملفات الصفحة كلها (index.html وFACTS.md وrobots.txt وsitemap.xml وllms.txt) تتحط في مجلد projects/${SLUG}/ مش في جذر المساحة، والنشر بيتم تلقائياً من المشغّل، فما تنشرش بنفسك ولا تفتح أنفاق.\nاتبع plan.md حرفياً: نفس الأقسام ونفس النصوص ونفس تأثيرات الحركة اللي فيها، وكل رقم لازم يكون له سطر في FACTS.md بمصدره.)"
 # One agent pass, factored out of the retry loop so the quality gate below can
 # send Hermes a repair pass with the same container, env and mounts.
 hermes_pass() {
-  docker run --rm --name "hermes-project-${SLUG}" \
+  # Per-pass cap (fenjan-v14: one build pass spent ~60 min reading runner code and never wrote
+  # index.html, then the 100-min job limit cancelled the whole run). On timeout the container is
+  # removed and the retry/nudge logic takes over with whatever exists.
+  timeout -k 20 1800 docker run --rm --name "hermes-project-${SLUG}" \
   --user hermes \
   --network host \
   --env-file "/tmp/hermes-project-state/${SLUG}/.env" \
@@ -383,6 +386,12 @@ hermes_pass() {
     if [ -z \"\$PROJECT_TASK\" ]; then echo 'FATAL: PROJECT_TASK is empty inside the container' >&2; exit 9; fi
     hermes chat -q \"\$PROJECT_TASK\"
   " 2>&1 | tee -a "/tmp/project-${SLUG}.log"
+  local _rc=${PIPESTATUS[0]}
+  if [ "$_rc" = "124" ] || [ "$_rc" = "137" ]; then
+    say "agent pass hit the 30-minute cap - container stopped"
+    docker rm -f "hermes-project-${SLUG}" >/dev/null 2>&1 || true
+  fi
+  return 0
 }
 # ---------------------------------------------------------------- pre-build plan gate
 # Owner directive via main, 2026-12-05: no page is written before a detailed plan
