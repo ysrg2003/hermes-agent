@@ -35,7 +35,7 @@ class P(HTMLParser):
             k = a.get("name") or a.get("property") or a.get("http-equiv")
             if k: self.meta[k.lower()] = a.get("content", "")
         if tag == "link": self.links.append(a)
-        if tag in ("h1", "h2", "h3"): self._h = tag; self._buf = ""
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"): self._h = tag; self._buf = ""
         if tag == "script" and a.get("type") == "application/ld+json": self._ld = True; self._buf = ""
         if tag in ("script", "style"): self._skip += 1
         if tag == "details": self.details += 1
@@ -45,7 +45,7 @@ class P(HTMLParser):
         if tag == "a": self.anchors.append(a)
     def handle_endtag(self, tag):
         if tag == "title": self._t = False
-        if tag in ("h1", "h2", "h3") and self._h == tag: self.h.append((tag, self._buf.strip())); self._h = None
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6") and self._h == tag: self.h.append((tag, self._buf.strip())); self._h = None
         if tag == "script" and self._ld: self.ld.append(self._buf); self._ld = False
         if tag in ("script", "style") and self._skip: self._skip -= 1
         if tag == "summary" and self._s: self.summaries.append(self._buf.strip()); self._s = False
@@ -113,6 +113,16 @@ def main():
         ck(f"{k} present", bool(p.meta.get(k)), p.meta.get(k, "")[:60])
     h1 = [t for tag, t in p.h if tag == "h1"]
     ck("exactly one h1", len(h1) == 1, h1)
+    # PSI accessibility 98 on fenjan-v15 was exactly Lighthouse's heading-order audit: an <h4>
+    # with no <h3> before it. Measured locally first (lighthouse --only-categories=accessibility
+    # named heading-order), then made a gate check so the repair pass fixes it by name.
+    levels = [int(tag[1]) for tag, _ in p.h]
+    skips, prev = [], 0
+    for lv in levels:
+        if lv > prev + 1:
+            skips.append(f"h{prev or 0}->h{lv}")
+        prev = lv
+    ck("heading levels never skip a level (h1,h2,h3,h4 in order)", not skips, skips or levels)
     ck("<main> landmark", p.main == 1, p.main)
     noalt = [i.get("src", "")[:40] for i in p.imgs if "alt" not in i]
     ck("every img has alt", not noalt, noalt)
