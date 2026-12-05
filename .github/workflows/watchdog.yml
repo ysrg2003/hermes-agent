@@ -1,6 +1,9 @@
 name: Hermes Watchdog
 
 # Alarm only - never starts, stops or edits a Hermes session.
+# A run existing is not enough: today's failure was a run sitting at "Action required".
+# It alerts unless the newest run since the slot is in_progress and its gateway step
+# has started, and it marks the slot so one slot alerts once.
 # Owner 2026-12-05 via main: "if the Hermes session is not up within 30 minutes
 # of a scheduled start, it reports to me". Kept in its own workflow file on
 # purpose: when hermes.yml is stuck at "Approve and run" or fails before it
@@ -18,7 +21,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write   # one tiny marker per slot so a slot never alerts twice
 
 jobs:
   watchdog:
