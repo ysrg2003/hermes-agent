@@ -49,7 +49,10 @@ jobs:
                   "grant_type": "refresh_token"}).encode()
               return json.loads(urllib.request.urlopen("https://oauth2.googleapis.com/token", data=d, timeout=30).read())["access_token"]
           H = {"Authorization": "Bearer " + tok(), "x-goog-user-project": os.environ["NOTEBOOKLM_PROJECT_ID"]}
-          nb = "notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950"
+          proj = "${{ inputs.project }}".rstrip("/").split("/")[-1]
+          reg = json.load(open(".hermes-memory/notebooks.json"))
+          nb = reg.get(proj, {}).get("notebook", "notebooks/aa9dbe98-cb7d-4c12-99a9-105a0f6f3950")
+          print("LISTING_NOTEBOOK:", nb)
           srcs, page = [], None
           while True:
               q = "?pageToken=" + page if page else ""
