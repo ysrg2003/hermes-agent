@@ -21,6 +21,7 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Record original state
         id: orig
@@ -82,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           ORIG_TIP="${{ steps.orig.outputs.orig_tip }}"
-          git push --force-with-lease=main:"$ORIG_TIP" origin main:main
+          git push --force-with-lease=main:"$ORIG_TIP" "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" main:main
           REMOTE_MAIN=$(git ls-remote origin refs/heads/main | awk '{print $1}')
           LOCAL_MAIN=$(git rev-parse main)
           echo "CHECK remote_main_after: $REMOTE_MAIN"
