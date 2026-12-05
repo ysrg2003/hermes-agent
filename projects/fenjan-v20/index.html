@@ -9,6 +9,14 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl5cvkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; }
+        /* PSI tap targets: every nav/header/footer link and button needs a 48px hit box.
+           Measured on the live page 2026-12-05 1:16 PM: Accessibility 93 with "Touch
+           targets do not have sufficient size or spacing" naming the brand link, the nav
+           links and the CTAs, all under 48px. */
+        header a, nav a, footer a, .btn, button[type="submit"] {
+            min-height: 48px; min-width: 48px;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
     </style>
     <!-- JSON-LD Structured Data -->
     <script type="application/ld+json">
