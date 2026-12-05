@@ -1,7 +1,7 @@
 {
   "slug": "centum-rebuild",
-  "state": "done",
-  "note": "agent finished: workspace=changed, answer_chars=1018, todo=none",
-  "run_id": "47559671928",
-  "updated_at": "2026-12-05T19:41:22Z"
+  "state": "blocked",
+  "note": "agent exit code 99",
+  "run_id": "47566251552",
+  "updated_at": "2026-12-05T21:34:31Z"
 }
