@@ -149,11 +149,12 @@ SMOKE_ALIAS=heavy-model
 [ "$TIER" = "light" ] && SMOKE_ALIAS=light-model
 [ "$TIER" = "fast" ] && SMOKE_ALIAS=fast-model
 [ "$TIER" = "build" ] && SMOKE_ALIAS=build-model
-SMOKE_OUT="$(curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions \
+SMOKE_OUT="$(curl -s -m 90 -D /tmp/smoke.hdr -X POST http://127.0.0.1:4000/v1/chat/completions \
      -H "Content-Type: application/json" \
      -d "{\"model\":\"$SMOKE_ALIAS\",\"messages\":[{\"role\":\"user\",\"content\":\"say ok\"}],\"max_tokens\":8}")"
 if printf '%s' "$SMOKE_OUT" | grep -q '"choices"'; then
-  say "router smoke test ok for $SMOKE_ALIAS, served by: $(printf '%s' "$SMOKE_OUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("model","?"))' 2>/dev/null)"
+  say "router smoke test ok for $SMOKE_ALIAS, resolved: $(grep -i -E '^x-litellm-(model-api-base|model-group|model-id|attempted-fallbacks)' /tmp/smoke.hdr 2>/dev/null | tr -d '\r' | sed -E 's/\?.*//' | tr '\n' ' ')"
+  say "router smoke deployments in chain for $SMOKE_ALIAS: $(grep -A3 "model_name: $SMOKE_ALIAS" /tmp/dynamic_router.yaml 2>/dev/null | grep -E 'model: ' | sed -E 's/^ +//' | head -2 | tr '\n' ' ')"
 else
   say "router smoke test FAILED for $SMOKE_ALIAS - no working model behind the alias"
   tail -20 /tmp/litellm.log 2>/dev/null | sed 's/^/  litellm | /'
@@ -306,6 +307,15 @@ if [ -f "$CFG0" ]; then
   say "config: memory.nudge_interval=1 (skills: prompt-driven + background review, no nudge key in v0.23.6)"
 fi
 
+# Route the in-container agent through the local router. Stock Hermes with no config.yaml and
+# OPENROUTER_API_KEY in its env picks OpenRouter (z-ai/glm-5.3) on its own, bypassing the router
+# entirely (runs 47557149115, 47559671928, 47562453033). Name the endpoint and the tier alias.
+PROJ_CFG="/tmp/hermes-project-state/${SLUG}/config.yaml"
+case "$TIER" in light) ROUTE_ALIAS=light-model;; fast) ROUTE_ALIAS=fast-model;; build) ROUTE_ALIAS=build-model;; *) ROUTE_ALIAS=heavy-model;; esac
+if ! grep -q '^model:' "$PROJ_CFG" 2>/dev/null; then
+  printf 'model:\n  provider: free-router\n  default: %s\n\nproviders:\n  free-router:\n    api: http://127.0.0.1:4000/v1\n' "$ROUTE_ALIAS" >> "$PROJ_CFG"
+fi
+say "route: $(grep -A2 '^model:' "$PROJ_CFG" | tr '\n' ' ')"
 # Desktop-parity fix: force tool-use enforcement (router aliases never match the
 # model-name list Hermes uses for "auto"). Idempotent; see config/config.yaml.
 CFG="/tmp/hermes-project-state/${SLUG}/config.yaml"
