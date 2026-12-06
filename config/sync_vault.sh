@@ -40,8 +40,14 @@ git -C "$VAULT_DIR" checkout -q -B main 2>/dev/null || true
 NEST_SRC="$SRC/.hermes-memory/hermes-vault"
 FILES_BEFORE=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null | wc -l)
 if [ -e "$NEST_SRC" ]; then
-  if [ "$(cd "$NEST_SRC" 2>/dev/null && pwd -P)" = "$(cd "$VAULT_DIR" 2>/dev/null && pwd -P)" ]; then
-    echo "vault sync: WARNING .hermes-memory/hermes-vault IS the vault clone, not deleting"
+  NEST_REAL="$(cd "$NEST_SRC" 2>/dev/null && pwd -P)"
+  VAULT_REAL="$(cd "$VAULT_DIR" 2>/dev/null && pwd -P)"
+  case "$VAULT_REAL/" in
+    "$NEST_REAL"/*) SAFE=no ;;
+    *) SAFE=yes ;;
+  esac
+  if [ -z "$NEST_REAL" ] || [ -z "$VAULT_REAL" ] || [ "$SAFE" = no ] || [ -d "$NEST_SRC/.git" ]; then
+    echo "vault sync: WARNING .hermes-memory/hermes-vault is, contains or may be the vault clone (or has its own .git), not deleting"
   else
     NEST_LEVELS=$(find "$NEST_SRC" -type d -name hermes-vault 2>/dev/null | awk -F/hermes-vault '{print NF-1}' | sort -n | tail -1)
     echo "vault sync: dropping nested vault copy at .hermes-memory/hermes-vault (nest levels ${NEST_LEVELS:-1})"
