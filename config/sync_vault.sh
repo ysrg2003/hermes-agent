@@ -5,6 +5,8 @@
 # outputs only; the private repo carries state.db (conversations), memory,
 # session logs, runtime state and the credentials registry (owner direction
 # 2026-12-03: the private repo IS the vault; plaintext accepted there).
+# Attachments Hermes caches (cache/documents, images, audio, ...) and the docmd .md files live under
+# /cache/ and are never mirrored (owner via main 2026-12-06: his documents are not backed up to GitHub).
 # Session/env secrets (.env, auth*) are excluded even here; GitHub Secrets
 # remains the runtime store for workflows.
 set -u
@@ -31,6 +33,7 @@ rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
   --exclude='browser-profile/' \
   --exclude='.npm/' \
   --exclude='.cache/' \
+ --exclude='/cache/' \
   "$SRC/.hermes-memory/" "$VAULT_DIR/.hermes-memory/"
 # Redact stray key patterns in narrative .md files; the credentials registry
 # is NOT in sanitize.py's globs - it is the designated credential store.
