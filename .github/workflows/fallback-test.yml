@@ -1,0 +1,22 @@
+name: fallback test
+
+# Forces provider failures against local stubs and shows the router walking the chain
+# to the last-resort web step. No real keys, no Telegram, never touches the live bot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install router and browser driver
+        run: pip install -q 'litellm[proxy]' patchright 2>&1 | tail -2
+      - name: Walk the chain
+        run: |
+          mkdir -p /tmp/lr && cp config/last_resort.py config/last_resort_web.py config/router_hooks.py config/fallback_selftest.py /tmp/lr/
+          python3 /tmp/lr/fallback_selftest.py
