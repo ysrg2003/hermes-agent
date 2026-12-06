@@ -123,7 +123,7 @@ def show(tag):
     print("--- %s: router log lines ---" % tag)
     for f in ("/tmp/fb_litellm.log", "/tmp/fb_lr.log"):
         for l in open(f, errors="replace"):
-            if "router-fallback:" in l or "last-resort:" in l or "router-hook-debug:" in l:
+            if "router-fallback:" in l or "last-resort:" in l or "router-hook-debug:" in l or "RateLimit" in l or "allback" in l or "ooldown" in l or "InternalServer" in l:
                 print(l.rstrip()[:260])
 
 
