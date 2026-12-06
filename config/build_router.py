@@ -372,7 +372,8 @@ def discover_all():
                     candidates.append(("groq", m, env_key, val))
 
         elif "OPENROUTER" in env_key:
-            _, data = fetch_json("https://openrouter.ai/api/v1/models", {"Authorization": f"Bearer {val}"})
+            continue  # Disabled due to exhausted credits (402)
+            # _, data = ...
             if data and "data" in data:
                 listed = [m["id"] for m in data["data"] if m["id"].endswith(":free")]
                 for m in seeded("openrouter", listed):
