@@ -4,6 +4,61 @@
 // then deletes the webhook so the gateway's own polling takes over.
 // The scheduled() watchdog re-arms the webhook whenever no run is active.
 
+// Returns a short reason when a Hermes run looks wedged, or "" when it looks alive.
+// 2026-12-06: a run sat in its shutdown flush for 20+ minutes, held the concurrency group
+// and left the bot with no session at all. Two independent read-only signals:
+//   1. the run is stuck inside a step that is not the main gateway step for over 12 minutes;
+//   2. the vault heartbeat is silent: the save loop writes a heartbeat and syncs the vault
+//      every 2 minutes, so a live session always has a vault commit within ~15 minutes.
+// Never reports frozen on an API error. The heartbeat signal only applies after the main
+// step has run 25 minutes (a slow boot is not a hang) and only to a run that has already
+// heartbeated once (a commit five minutes after it started), so a run without a working
+// save loop - or a broken vault token - is never cancelled on this signal.
+async function frozenSession(ghRepoApi, ghHeaders, run) {
+  if (run.status !== "in_progress") return "";
+  const now = Date.now();
+  try {
+    let mainStarted = NaN;
+    const jobsRes = await fetch(ghRepoApi + "/actions/runs/" + run.id + "/jobs", { headers: ghHeaders });
+    if (jobsRes.ok) {
+      const jobs = (await jobsRes.json()).jobs || [];
+      for (const job of jobs) {
+        if (job.status !== "in_progress") continue;
+        for (const step of (job.steps || [])) {
+          if (step.status !== "in_progress" || !step.started_at) continue;
+          const started = Date.parse(step.started_at);
+          const mins = (now - started) / 60000;
+          const isMain = /model router and live Hermes gateway/i.test(step.name || "");
+          if (isMain) mainStarted = started;
+          if (!isMain && mins > 12) return "step '" + step.name + "' running " + Math.round(mins) + " min";
+        }
+      }
+    }
+    if (!isNaN(mainStarted) && (now - mainStarted) / 60000 > 25) {
+      const vaultRes = await fetch("https://api.github.com/repos/ysrg2003/hermes-agent-vault/commits?per_page=10", { headers: ghHeaders });
+      if (vaultRes.ok) {
+        const commits = await vaultRes.json();
+        const times = (Array.isArray(commits) ? commits : [])
+          .map(c => Date.parse(c && c.commit && c.commit.committer && c.commit.committer.date))
+          .filter(t => !isNaN(t));
+        const runStart = Date.parse(run.created_at);
+        // Only judge a run that has actually been heartbeating: at least one vault commit
+        // five minutes after it started. A run whose save loop never beat (or a vault token
+        // that is broken) is never cancelled on this signal.
+        const beating = times.some(t => !isNaN(runStart) && t > runStart + 5 * 60000);
+        const newest = times.length ? Math.max.apply(null, times) : NaN;
+        if (beating && !isNaN(newest)) {
+          const ageMin = (now - newest) / 60000;
+          if (ageMin > 15) return "vault heartbeat silent " + Math.round(ageMin) + " min";
+        }
+      }
+    }
+  } catch (e) {
+    return "";
+  }
+  return "";
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -42,11 +97,12 @@ export default {
       "User-Agent": "Hermes-Smart-Bridge"
     };
 
-    const runsRes = await fetch(ghRepoApi + "/actions/runs?per_page=3", { headers: ghHeaders });
-    const runsData = await runsRes.json();
-    const activeRun = (runsData.workflow_runs || []).find(
-      r => r.status === "in_progress" || r.status === "queued"
-    );
+    // Same scoped query as the watchdog: only the session workflow, and any status other
+    // than "completed" counts as active (a run held by the concurrency group sits at
+    // "pending", and the repo-wide last-3 window hid the live session behind pages builds).
+    const runsRes = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=5", { headers: ghHeaders });
+    const runsData = runsRes.ok ? await runsRes.json() : {};
+    const activeRun = (runsData.workflow_runs || []).find(r => r.status !== "completed");
 
     if (activeRun) {
       // Session already starting: the gateway will pick the message up from
@@ -127,7 +183,15 @@ export default {
     const activeRun = (runsData.workflow_runs || []).find(r => r.status !== "completed");
 
     if (activeRun) {
-      console.log("watchdog: skip setWebhook, run " + activeRun.id + " is " + activeRun.status);
+      const frozen = await frozenSession(ghRepoApi, ghHeaders, activeRun);
+      if (frozen) {
+        // A wedged run holds the concurrency group (cancel-in-progress is false), so the
+        // queued session can never start and the bot goes dark. Cancel it, let the chain run.
+        const cancelRes = await fetch(ghRepoApi + "/actions/runs/" + activeRun.id + "/cancel", { method: "POST", headers: ghHeaders });
+        console.log("watchdog: cancelled frozen run " + activeRun.id + " (" + frozen + "), HTTP " + cancelRes.status);
+      } else {
+        console.log("watchdog: skip setWebhook, run " + activeRun.id + " is " + activeRun.status);
+      }
     } else if (env.WORKER_URL) {
       const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
       await fetch(tgBase + "/setWebhook?url=" + env.WORKER_URL);
