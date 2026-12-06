@@ -85,7 +85,7 @@ json.dump({"build-model": {"provider": "stub-gemini", "env_key": "KEY_0"},
           open("/tmp/router_steps.json", "w"))
 
 env = dict(os.environ, KEY_0="k0", KEY_1="k1", KEY_2="k2", KEY_3="k3", ROUTER_STEPS_JSON="/tmp/router_steps.json",
-           LAST_RESORT_SECS="60", PYTHONPATH="/tmp")
+           LAST_RESORT_SECS="60", PYTHONPATH="/tmp", LITELLM_MASTER_KEY="sk-selftest-local-only")
 lr = subprocess.Popen([sys.executable, os.path.join(HERE, "last_resort.py")], env=env,
                       stdout=open("/tmp/fb_lr.log", "w"), stderr=subprocess.STDOUT)
 lt = subprocess.Popen(["litellm", "--config", "/tmp/fb_router.yaml", "--port", "4000", "--host", "127.0.0.1"],
@@ -104,7 +104,7 @@ else:
 
 def ask(model, label):
     req = urllib.request.Request("http://127.0.0.1:4000/v1/chat/completions", method="POST",
-                                 headers={"Content-Type": "application/json", "Authorization": "Bearer x"},
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer sk-selftest-local-only"},
                                  data=json.dumps({"model": model, "max_tokens": 16,
                                                   "messages": [{"role": "user", "content": "In one sentence, what is the capital of France?"}]}).encode())
     t0 = time.time()
