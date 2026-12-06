@@ -28,32 +28,18 @@ git -C "$VAULT_DIR" config user.name "Hermes Agent"
 git -C "$VAULT_DIR" config user.email "hermes-bot@users.noreply.github.com"
 git -C "$VAULT_DIR" checkout -q -B main 2>/dev/null || true
 
-# A stray copy of the vault clone can appear inside the mirrored tree as
-# .hermes-memory/hermes-vault, and it nests itself one level deeper on every
-# sync. It is pure bloat (owner via main 2026-12-06: exclude the top-level
-# hermes-vault directory). It is deleted here, before rsync, rather than added
-# to the rsync exclude list: an exclude also protects the path from --delete,
-# so the already-nested copy in the vault would never be removed. With the
-# source copy gone, --delete prunes it from the vault. The exact path is
-# matched, never a wildcard on "vault"; if the live vault clone itself sat
-# there, the delete is skipped.
-NEST_SRC="$SRC/.hermes-memory/hermes-vault"
+# A stray copy of the vault clone appears inside the mirrored tree as
+# .hermes-memory/hermes-vault and nests one level deeper on every sync. It is
+# pure bloat (owner via main 2026-12-06: keep the top-level hermes-vault
+# directory out). The first attempt deleted the copy in the source tree and was
+# refused on the first live run: the guard could not tell the copy from the
+# clone, so nothing was removed (save_loop.log 2026-12-06T19:23:17Z). The fix
+# now works on the vault side, where the path can only ever be a nested copy:
+# it sits under $VAULT_DIR/.hermes-memory and is never the clone root. The rsync
+# exclude keeps new copies out; the rm below clears the one already there. Both
+# name the exact directory at that level, never a wildcard on "vault". rm -rf
+# does not follow symlinks, so even a link to the clone loses only the link.
 FILES_BEFORE=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null | wc -l)
-if [ -e "$NEST_SRC" ]; then
-  NEST_REAL="$(cd "$NEST_SRC" 2>/dev/null && pwd -P)"
-  VAULT_REAL="$(cd "$VAULT_DIR" 2>/dev/null && pwd -P)"
-  case "$VAULT_REAL/" in
-    "$NEST_REAL"/*) SAFE=no ;;
-    *) SAFE=yes ;;
-  esac
-  if [ -z "$NEST_REAL" ] || [ -z "$VAULT_REAL" ] || [ "$SAFE" = no ] || [ -d "$NEST_SRC/.git" ]; then
-    echo "vault sync: WARNING .hermes-memory/hermes-vault is, contains or may be the vault clone (or has its own .git), not deleting"
-  else
-    NEST_LEVELS=$(find "$NEST_SRC" -type d -name hermes-vault 2>/dev/null | awk -F/hermes-vault '{print NF-1}' | sort -n | tail -1)
-    echo "vault sync: dropping nested vault copy at .hermes-memory/hermes-vault (nest levels ${NEST_LEVELS:-1})"
-    rm -rf "$NEST_SRC"
-  fi
-fi
 # Belt-and-braces: even in the private repo, never store session/env secrets.
 printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' > "$VAULT_DIR/.gitignore"
 rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
@@ -61,9 +47,24 @@ rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
   --exclude='.npm/' \
   --exclude='.cache/' \
  --exclude='/cache/' \
+  --exclude='/hermes-vault/' \
   "$SRC/.hermes-memory/" "$VAULT_DIR/.hermes-memory/"
 # Redact stray key patterns in narrative .md files; the credentials registry
 # is NOT in sanitize.py's globs - it is the designated credential store.
+# Clear the nested copy earlier syncs left behind in the vault. Guarded: skip
+# when the path does not resolve, or when it resolves to the vault root itself.
+NEST_VAULT="$VAULT_DIR/.hermes-memory/hermes-vault"
+if [ -e "$NEST_VAULT" ]; then
+  NEST_REAL="$(cd "$NEST_VAULT" 2>/dev/null && pwd -P)"
+  VAULT_REAL="$(cd "$VAULT_DIR" 2>/dev/null && pwd -P)"
+  if [ -z "$NEST_REAL" ] || [ "$NEST_REAL" = "$VAULT_REAL" ]; then
+    echo "vault sync: WARNING nested path resolves to the vault root or not at all, not deleting"
+  else
+    NEST_LEVELS=$(find "$NEST_VAULT" -type d -name hermes-vault 2>/dev/null | awk -F/hermes-vault '{print NF-1}' | sort -n | tail -1)
+    rm -rf "$NEST_VAULT"
+    echo "vault sync: pruned nested vault copy from the vault tree (nest levels ${NEST_LEVELS:-1})"
+  fi
+fi
 (cd "$VAULT_DIR" && python3 "$SRC/config/sanitize.py") || true
 cd "$VAULT_DIR"
 git add -A
@@ -79,4 +80,5 @@ FILES_AFTER=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null 
 MEM_FILES=$(find "$VAULT_DIR/.hermes-memory/memories" -type f 2>/dev/null | wc -l)
 LOG_FILES=$(find "$VAULT_DIR/.hermes-memory/session-logs" -type f 2>/dev/null | wc -l)
 STATEDB=$([ -f "$VAULT_DIR/.hermes-memory/state.db" ] && echo present || echo MISSING)
-echo "vault sync: files before=${FILES_BEFORE:-?} after=$FILES_AFTER memories=$MEM_FILES session-logs=$LOG_FILES state.db=$STATEDB"
+NEST_NOW=$([ -e "$VAULT_DIR/.hermes-memory/hermes-vault" ] && echo present || echo absent)
+echo "vault sync: files before=${FILES_BEFORE:-?} after=$FILES_AFTER memories=$MEM_FILES session-logs=$LOG_FILES state.db=$STATEDB nested=$NEST_NOW"
