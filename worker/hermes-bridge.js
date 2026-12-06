@@ -10,10 +10,12 @@
 //   1. the run is stuck inside a step that is not the main gateway step for over 12 minutes;
 //   2. the vault heartbeat is silent: the save loop writes a heartbeat and syncs the vault
 //      every 2 minutes, so a live session always has a vault commit within ~15 minutes.
-// Never reports frozen on an API error. The heartbeat signal only applies after the main
-// step has run 25 minutes (a slow boot is not a hang) and only to a run that has already
-// heartbeated once (a commit five minutes after it started), so a run without a working
-// save loop - or a broken vault token - is never cancelled on this signal.
+// 2026-12-06 06:05: the vault-heartbeat signal was removed again. It cancelled a live
+// session at 01:30Z because the vault had gone quiet while the session was still running -
+// exactly the false positive it was supposed to avoid. It goes back in only after the new
+// save loop is proven to write heartbeat.txt on a live session. Until then the step-age
+// rule is the whole guard: it cannot fire on the long main step, so a healthy session is
+// never cancelled, and the flush steps are bounded so a hang there ends by itself.
 async function frozenSession(ghRepoApi, ghHeaders, run) {
   if (run.status !== "in_progress") return "";
   const now = Date.now();
@@ -31,25 +33,6 @@ async function frozenSession(ghRepoApi, ghHeaders, run) {
           const isMain = /model router and live Hermes gateway/i.test(step.name || "");
           if (isMain) mainStarted = started;
           if (!isMain && mins > 12) return "step '" + step.name + "' running " + Math.round(mins) + " min";
-        }
-      }
-    }
-    if (!isNaN(mainStarted) && (now - mainStarted) / 60000 > 25) {
-      const vaultRes = await fetch("https://api.github.com/repos/ysrg2003/hermes-agent-vault/commits?per_page=10", { headers: ghHeaders });
-      if (vaultRes.ok) {
-        const commits = await vaultRes.json();
-        const times = (Array.isArray(commits) ? commits : [])
-          .map(c => Date.parse(c && c.commit && c.commit.committer && c.commit.committer.date))
-          .filter(t => !isNaN(t));
-        const runStart = Date.parse(run.created_at);
-        // Only judge a run that has actually been heartbeating: at least one vault commit
-        // five minutes after it started. A run whose save loop never beat (or a vault token
-        // that is broken) is never cancelled on this signal.
-        const beating = times.some(t => !isNaN(runStart) && t > runStart + 5 * 60000);
-        const newest = times.length ? Math.max.apply(null, times) : NaN;
-        if (beating && !isNaN(newest)) {
-          const ageMin = (now - newest) / 60000;
-          if (ageMin > 15) return "vault heartbeat silent " + Math.round(ageMin) + " min";
         }
       }
     }
