@@ -212,6 +212,23 @@ jobs:
             # routing, rules) would silently never reach the gateway. Re-apply
             # the repo versions AFTER the restore (bug found Dec 3: the cp at
             # boot was being overwritten by this rsync).
+            # Gateway config is CODE, not state (owner via main 2026-12-06). The runtime
+            # copy had vanished from the vault, so the gateway booted on Hermes's built-in
+            # default (openrouter z-ai/glm-5.3, zero credits) and every real prompt died on
+            # HTTP 402 "Prompt tokens limit exceeded: 70778 > 2843". Restore the newest
+            # known-good gateway config, then put the main route and the first fallback on
+            # the Gemini-by-name chain (build-model) so no OpenRouter model is selectable.
+            GWCFG=$(ls -1t /tmp/hermes-vault-restore/.hermes-memory/backups/config/config.yaml.good.* 2>/dev/null | head -1)
+            if [ -n "$GWCFG" ] && [ -s "$GWCFG" ]; then
+              cp "$GWCFG" .hermes-memory/config.yaml
+              sed -i -E 's/^  default: fast-model/  default: build-model/' .hermes-memory/config.yaml
+              sed -i '/^fallback_providers:/a\  - provider: free-router\n    model: build-model' .hermes-memory/config.yaml
+              echo "gateway config: restored from $(basename "$GWCFG")"
+              echo "gateway config route:"; sed -n '/^model:/,/^providers:/p' .hermes-memory/config.yaml
+              echo "gateway config fallbacks:"; sed -n '/^fallback_providers:/,/^$/p' .hermes-memory/config.yaml
+            else
+              echo "gateway config: NO known-good backup found - gateway would run on built-in defaults"
+            fi
           else
             echo "vault restore: no prior state (first boot)"
           fi
