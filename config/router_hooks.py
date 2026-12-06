@@ -24,7 +24,7 @@ _logged = {}   # request id -> groups already printed as FAIL by the failure eve
 # request finally succeeds we print the missing FAIL lines from there. Status comes from the
 # exception class name only; the exception text is never printed (it could echo key material).
 _STATUS_BY_EXC = {
-    "RateLimitError": 429, "InternalServerError": 500, "ServiceUnavailableError": 503,
+    "RateLimitError": 429, "RouterRateLimitError": 429, "InternalServerError": 500, "ServiceUnavailableError": 503,
     "AuthenticationError": 401, "PermissionDeniedError": 403, "NotFoundError": 404,
     "BadRequestError": 400, "Timeout": 408, "APIConnectionError": "conn", "BadGatewayError": 502,
 }
