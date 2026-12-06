@@ -1,0 +1,44 @@
+name: docmd test
+
+# Runs the docmd plugin on a real long PDF (RFC 9110, 200+ pages) and a real long
+# text inside the same base image the live bot uses. No Telegram, no bot token,
+# no gateway: it never touches the live session.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch real documents
+        run: |
+          mkdir -p /tmp/docs
+          curl -fsSL https://www.rfc-editor.org/rfc/rfc9110.pdf -o /tmp/docs/rfc9110.pdf
+          curl -fsSL https://www.rfc-editor.org/rfc/rfc9110.txt -o /tmp/docs/rfc9110.txt
+          ls -l /tmp/docs
+          pdfinfo /tmp/docs/rfc9110.pdf | grep -E '^Pages'
+      - name: Run hook in the base image
+        run: |
+          echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin || true
+          IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+          docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
+          echo "image: $IMG"
+          chmod -R a+rwX /tmp/docs
+          docker run --rm --entrypoint /bin/bash \
+            -e HERMES_HOME=/tmp/hh -v "$(pwd)/config:/w/config:ro" -v /tmp/docs:/tmp/docs \
+            "$IMG" -lc '
+              mkdir -p /tmp/hh && cd /w
+              echo "== system python3 =="
+              python3 config/docmd_selftest.py /tmp/docs/rfc9110.pdf /tmp/docs/rfc9110.txt
+              echo "== gateway venv python =="
+              /opt/hermes/.venv/bin/python3 config/docmd_selftest.py /tmp/docs/rfc9110.pdf 2>&1 | grep -E "SELFTEST (interpreter|pdf)|docmd:" || true
+              echo "== plugin doctor =="
+              hermes plugins doctor /w/config/plugins/docmd 2>&1 | tail -20 || true
+              echo "== docmd.log =="
+              cat /tmp/hh/session-logs/docmd.log
+            '
