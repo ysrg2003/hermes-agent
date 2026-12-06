@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Restore the gateway's runtime config at boot (owner via main 2026-12-06).
+#
+# .hermes-memory/config.yaml had vanished from the vault, so `hermes gateway run`
+# booted on Hermes's built-in default - provider openrouter, model z-ai/glm-5.3 -
+# and that free account has no credits. Every real prompt died with
+# HTTP 402 "Prompt tokens limit exceeded: 70778 > 2843" and the bot answered nothing.
+#
+# The gateway config is CODE, not state, so it is re-applied after the vault restore
+# from the newest known-good copy Hermes itself saved. Route: primary build-model and
+# first fallback build-model - the chain build_router.py builds with the Gemini models
+# first by name, so the gateway rides the free Gemini path and no OpenRouter model can
+# be picked for it. The LiteLLM router behind it starts later in the same job.
+set -u
+RESTORE_DIR="${HERMES_VAULT_RESTORE:-/tmp/hermes-vault-restore}"
+BAK_DIR="$RESTORE_DIR/.hermes-memory/backups/config"
+TARGET=.hermes-memory/config.yaml
+
+GWCFG=$(ls -1t "$BAK_DIR"/config.yaml.good.* 2>/dev/null | head -1)
+if [ -z "$GWCFG" ] || [ ! -s "$GWCFG" ]; then
+  echo "gateway config: NO known-good backup in the vault - the gateway would boot on built-in defaults (openrouter glm-5.3, no credits)"
+  exit 0
+fi
+
+cp "$GWCFG" "$TARGET"
+sed -i -E 's/^  default: fast-model/  default: build-model/' "$TARGET"
+sed -i '/^fallback_providers:/a\  - provider: free-router\n    model: build-model' "$TARGET"
+echo "gateway config: restored from $(basename "$GWCFG") ($(wc -c < "$TARGET") bytes)"
+echo "gateway config route:"; sed -n '/^model:/,/^providers:/p' "$TARGET"
+echo "gateway config fallbacks:"; sed -n '/^fallback_providers:/,/^$/p' "$TARGET"
