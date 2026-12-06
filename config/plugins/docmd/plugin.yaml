@@ -1,0 +1,5 @@
+name: docmd
+version: 1.0.0
+description: Convert inbound documents (PDF, Word, Excel, PowerPoint, HTML, text) and huge pasted messages to Markdown once, hand the model a path plus an outline instead of the full text.
+provides_hooks:
+  - pre_gateway_dispatch
