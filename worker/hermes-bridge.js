@@ -4,42 +4,63 @@
 // then deletes the webhook so the gateway's own polling takes over.
 // The scheduled() watchdog re-arms the webhook whenever no run is active.
 
-// Returns a short reason when a Hermes run looks wedged, or "" when it looks alive.
-// 2026-12-06: a run sat in its shutdown flush for 20+ minutes, held the concurrency group
-// and left the bot with no session at all. Two independent read-only signals:
-//   1. the run is stuck inside a step that is not the main gateway step for over 12 minutes;
-//   2. the vault heartbeat is silent: the save loop writes a heartbeat and syncs the vault
-//      every 2 minutes, so a live session always has a vault commit within ~15 minutes.
-// 2026-12-06 06:05: the vault-heartbeat signal was removed again. It cancelled a live
-// session at 01:30Z because the vault had gone quiet while the session was still running -
-// exactly the false positive it was supposed to avoid. It goes back in only after the new
-// save loop is proven to write heartbeat.txt on a live session. Until then the step-age
-// rule is the whole guard: it cannot fire on the long main step, so a healthy session is
-// never cancelled, and the flush steps are bounded so a hang there ends by itself.
-async function frozenSession(ghRepoApi, ghHeaders, run) {
-  if (run.status !== "in_progress") return "";
-  const now = Date.now();
+// 2026-12-06: this file must never cancel a hermes.yml run again. On 2026-12-06 it
+// cancelled a live session at 01:30Z and the bot was dark for 4.5 hours, silently. The
+// watchdog only ever ADDS now: it keeps the webhook armed for the cold-start path and it
+// starts a session when none is active. Both are idempotent and cannot kill anything.
+const VAULT_API = "https://api.github.com/repos/ysrg2003/hermes-agent-vault/contents/";
+const OUTAGE_PATH = ".hermes-memory/watchdog/worker-state.json";
+
+async function vaultPaused(ghHeaders) {
   try {
-    let mainStarted = NaN;
-    const jobsRes = await fetch(ghRepoApi + "/actions/runs/" + run.id + "/jobs", { headers: ghHeaders });
-    if (jobsRes.ok) {
-      const jobs = (await jobsRes.json()).jobs || [];
-      for (const job of jobs) {
-        if (job.status !== "in_progress") continue;
-        for (const step of (job.steps || [])) {
-          if (step.status !== "in_progress" || !step.started_at) continue;
-          const started = Date.parse(step.started_at);
-          const mins = (now - started) / 60000;
-          const isMain = /model router and live Hermes gateway/i.test(step.name || "");
-          if (isMain) mainStarted = started;
-          if (!isMain && mins > 12) return "step '" + step.name + "' running " + Math.round(mins) + " min";
-        }
-      }
-    }
+    const r = await fetch(VAULT_API + ".hermes-memory/PAUSED", { headers: ghHeaders });
+    return r.ok;
   } catch (e) {
-    return "";
+    return false;
   }
-  return "";
+}
+
+async function readOutage(ghHeaders) {
+  try {
+    const r = await fetch(VAULT_API + OUTAGE_PATH, { headers: ghHeaders });
+    if (!r.ok) return { state: {}, sha: null };
+    const j = await r.json();
+    const txt = atob((j.content || "").replace(/\n/g, ""));
+    return { state: JSON.parse(txt || "{}"), sha: j.sha };
+  } catch (e) {
+    return { state: {}, sha: null };
+  }
+}
+
+async function writeOutage(ghHeaders, state, sha) {
+  try {
+    const body = { message: "watchdog: outage state", content: btoa(JSON.stringify(state)) };
+    if (sha) body.sha = sha;
+    await fetch(VAULT_API + OUTAGE_PATH, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
+  } catch (e) { /* state is best effort, never a reason to skip the dispatch */ }
+}
+
+async function dispatchSession(ghRepoApi, ghHeaders) {
+  try {
+    const r = await fetch(ghRepoApi + "/dispatches", {
+      method: "POST",
+      headers: ghHeaders,
+      body: JSON.stringify({ event_type: "wake_hermes", client_payload: { initial_prompt: "", reason: "watchdog_no_session" } })
+    });
+    return r.status === 204;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function alarm(tgBase, env, text) {
+  for (const cid of env.ALLOWED_CHAT_ID.split(",")) {
+    await fetch(tgBase + "/sendMessage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: cid.trim(), text: text })
+    });
+  }
 }
 
 export default {
@@ -142,43 +163,65 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // Watchdog: if no Actions run is active, make sure the webhook is armed
-    // so sleeping Hermes can still be woken by a Telegram message.
     const ghRepoApi = "https://api.github.com/repos/" + env.GITHUB_REPO;
     const ghHeaders = {
       "Authorization": "Bearer " + env.GITHUB_PAT,
       "Accept": "application/vnd.github+json",
       "User-Agent": "Hermes-Watchdog"
     };
+    const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
 
-    // Ask about the Hermes session workflow only. The old query read the latest 3 runs of the
-    // whole repo, so a few "pages build and deployment" runs (every gh-pages push makes one)
-    // pushed the live session out of the window, and a run held by the concurrency group has
-    // status "pending", which was not counted. Both made this watchdog arm the webhook while a
-    // session was polling, which kicked the gateway off Telegram every 5 minutes.
-    // If GitHub cannot be read, do nothing: never arm the webhook on an error.
+    // Only the session workflow matters here: a run held by the concurrency group sits at
+    // "pending", and the repo-wide last-3 window used to hide the live session behind pages
+    // builds, which is what made this watchdog act on a session that was up.
     const runsRes = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=10", { headers: ghHeaders });
     if (!runsRes.ok) {
-      console.log("watchdog: could not read runs (HTTP " + runsRes.status + "), webhook left as it is");
+      console.log("watchdog: could not read runs (HTTP " + runsRes.status + "), doing nothing");
       return;
     }
     const runsData = await runsRes.json();
     const activeRun = (runsData.workflow_runs || []).find(r => r.status !== "completed");
 
     if (activeRun) {
-      const frozen = await frozenSession(ghRepoApi, ghHeaders, activeRun);
-      if (frozen) {
-        // A wedged run holds the concurrency group (cancel-in-progress is false), so the
-        // queued session can never start and the bot goes dark. Cancel it, let the chain run.
-        const cancelRes = await fetch(ghRepoApi + "/actions/runs/" + activeRun.id + "/cancel", { method: "POST", headers: ghHeaders });
-        console.log("watchdog: cancelled frozen run " + activeRun.id + " (" + frozen + "), HTTP " + cancelRes.status);
-      } else {
-        console.log("watchdog: skip setWebhook, run " + activeRun.id + " is " + activeRun.status);
+      console.log("watchdog: run " + activeRun.id + " is " + activeRun.status + ", nothing to do");
+      const { state, sha } = await readOutage(ghHeaders);
+      if (state && state.since) {
+        await writeOutage(ghHeaders, { since: null, alerted: false }, sha);
+        console.log("watchdog: session is back, outage state cleared");
       }
-    } else if (env.WORKER_URL) {
-      const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
+      return;
+    }
+
+    // No session. Arm the cold-start path first, then start one.
+    if (env.WORKER_URL) {
       await fetch(tgBase + "/setWebhook?url=" + env.WORKER_URL);
-      console.log("watchdog: no active Hermes run, webhook armed");
+      console.log("watchdog: no active run, webhook armed");
+    }
+    if (await vaultPaused(ghHeaders)) {
+      console.log("watchdog: PAUSED set by /stop, not dispatching");
+      return;
+    }
+
+    const dispatched = await dispatchSession(ghRepoApi, ghHeaders);
+    console.log("watchdog: no active run, dispatch " + (dispatched ? "sent" : "FAILED"));
+
+    // Alarm only when the self-heal is not working: either GitHub refused the dispatch, or
+    // no session has been alive for 15 minutes since we first noticed. One alarm per outage,
+    // in his own Telegram, because a dead bot that says nothing is the worst outcome.
+    const now = Date.now();
+    const { state, sha } = await readOutage(ghHeaders);
+    if (!state || !state.since) {
+      await writeOutage(ghHeaders, { since: new Date(now).toISOString(), alerted: false }, sha);
+      return;
+    }
+    const mins = Math.round((now - Date.parse(state.since)) / 60000);
+    if (!dispatched || (mins >= 15 && !state.alerted)) {
+      await alarm(tgBase, env,
+        "⚠️ هيرمس مش شغال: مفيش جلسة حية من " + mins + " دقيقة" +
+        (dispatched ? "، وحاولت أشغّل واحدة دلوقتي." : "، ومحاولة التشغيل نفسها فشلت.") +
+        " البوت ممكن ما يردش لحد ما الجلسة تقوم.");
+      console.log("watchdog: outage alarm sent after " + mins + " min");
+      await writeOutage(ghHeaders, { since: state.since, alerted: true }, sha);
     }
   }
 };
