@@ -72,6 +72,7 @@ lines += ["", "router_settings:", "  fallbacks:",
           '    - {"build-model": ["step-2", "step-3", "last-resort"]}',
           '    - {"down-1": ["down-2", "down-3", "last-resort"]}',
           "  num_retries: 1", "  allowed_fails: 1", "  cooldown_time: 60", "  timeout: 45", "  max_fallbacks: 12",
+          "  allowed_fails_policy:", "    RateLimitErrorAllowedFails: 0",
           "", "litellm_settings:", "  request_timeout: 45", "  callbacks: router_hooks.proxy_handler_instance", ""]
 open("/tmp/fb_router.yaml", "w").write("\n".join(lines))
 shutil.copy(os.path.join(HERE, "router_hooks.py"), "/tmp/router_hooks.py")
