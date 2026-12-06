@@ -306,6 +306,12 @@ jobs:
           echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
           IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
           docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
+          # 3b. Periodic safe-save loop, started BEFORE the gateway blocks (owner via main
+          # 2026-12-06). It used to be launched after `docker run` returned, so it only ever
+          # ran during shutdown and never saved anything mid-session. Interval 10 minutes,
+          # change-driven: a tick with no change in .hermes-memory commits and syncs nothing.
+          SAVELOG=.hermes-memory/session-logs/save_loop.log bash config/save_loop.sh &
+          BACKUP_PID=$!
           docker run --rm --name hermes-live \
             --user hermes \
             --network host \
@@ -429,10 +435,9 @@ jobs:
             tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
           fi
 
-          # 4. Periodic safe-save loop every 2 minutes (moved to
-          # config/save_loop.sh to keep this run block under GitHub's 21k limit)
-          SAVELOG=.hermes-memory/session-logs/save_loop.log bash config/save_loop.sh &
-          BACKUP_PID=$!
+          # 4. The safe-save loop was started above, before the gateway blocked, so it runs
+          # during the session instead of only during shutdown. BACKUP_PID is already set
+          # and is killed below.
 
           # 5. Outbox delivery + shutdown monitor
           python3 config/outbox_monitor.py
