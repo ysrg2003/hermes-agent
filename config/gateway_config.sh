@@ -40,7 +40,11 @@ if [ -f "$PLUG_SRC/__init__.py" ]; then
  mkdir -p .hermes-memory/plugins/docmd
  cp "$PLUG_SRC/plugin.yaml" "$PLUG_SRC/__init__.py" .hermes-memory/plugins/docmd/
  if grep -q '^plugins:' "$TARGET"; then
-  echo "docmd plugin: config already has a plugins: block, NOT enabled (needs a manual line)"
+  if grep -q -E '^[[:space:]]*-[[:space:]]*docmd([[:space:]]|$)' "$TARGET"; then
+   echo "docmd plugin: config already has a plugins: block that lists docmd (enabled, nothing to add)"
+  else
+   echo "docmd plugin: config has a plugins: block WITHOUT docmd, NOT enabled (needs a manual line)"
+  fi
  else
   printf '\nplugins:\n  enabled:\n  - docmd\n' >> "$TARGET"
   echo "docmd plugin: installed to .hermes-memory/plugins/docmd and enabled in config.yaml"
