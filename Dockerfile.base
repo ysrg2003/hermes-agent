@@ -58,6 +58,14 @@ RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
 RUN python3 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')" \
  && python3 -c "import faster_whisper; print('faster-whisper import OK', faster_whisper.__version__)"
 
+# --- Document to Markdown (owner via main 2026-12-06): inbound attachments are
+# converted once to .md by the docmd plugin (config/plugins/docmd). MarkItDown
+# is baked here so no message ever triggers an install. Non-fatal: if it fails
+# the plugin falls back to pdftotext / pandoc (both already in this image). ---
+RUN (python3 -m pip install -q 'markitdown[pdf,docx,pptx,xlsx,xls]' \
+ && markitdown --help >/dev/null && echo "markitdown install OK") \
+ || echo "markitdown: install failed (non-fatal, docmd falls back to pdftotext/pandoc)"
+
 # --- Query tier + media MCPs: pre-pull the uvx/npx packages used by
 # config/optional_mcps.yaml so first activation is seconds, not minutes. ---
 RUN npm install -g -q --prefix /usr/local repomix @playwright/mcp@latest \
