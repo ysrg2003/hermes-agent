@@ -112,15 +112,26 @@ export default {
       "User-Agent": "Hermes-Watchdog"
     };
 
-    const runsRes = await fetch(ghRepoApi + "/actions/runs?per_page=3", { headers: ghHeaders });
+    // Ask about the Hermes session workflow only. The old query read the latest 3 runs of the
+    // whole repo, so a few "pages build and deployment" runs (every gh-pages push makes one)
+    // pushed the live session out of the window, and a run held by the concurrency group has
+    // status "pending", which was not counted. Both made this watchdog arm the webhook while a
+    // session was polling, which kicked the gateway off Telegram every 5 minutes.
+    // If GitHub cannot be read, do nothing: never arm the webhook on an error.
+    const runsRes = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=10", { headers: ghHeaders });
+    if (!runsRes.ok) {
+      console.log("watchdog: could not read runs (HTTP " + runsRes.status + "), webhook left as it is");
+      return;
+    }
     const runsData = await runsRes.json();
-    const activeRun = (runsData.workflow_runs || []).find(
-      r => r.status === "in_progress" || r.status === "queued"
-    );
+    const activeRun = (runsData.workflow_runs || []).find(r => r.status !== "completed");
 
-    if (!activeRun && env.WORKER_URL) {
+    if (activeRun) {
+      console.log("watchdog: skip setWebhook, run " + activeRun.id + " is " + activeRun.status);
+    } else if (env.WORKER_URL) {
       const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
       await fetch(tgBase + "/setWebhook?url=" + env.WORKER_URL);
+      console.log("watchdog: no active Hermes run, webhook armed");
     }
   }
 };
