@@ -16,7 +16,9 @@ RESTORE_DIR="${HERMES_VAULT_RESTORE:-/tmp/hermes-vault-restore}"
 BAK_DIR="$RESTORE_DIR/.hermes-memory/backups/config"
 TARGET=.hermes-memory/config.yaml
 
-GWCFG=$(ls -1t "$BAK_DIR"/config.yaml.good.* 2>/dev/null | head -1)
+# Sort by NAME, not mtime: in a fresh clone every file has the checkout time, so
+# `ls -t` picked an arbitrary backup (2026-12-06: it restored the Dec 3 copy).
+GWCFG=$(ls -1 "$BAK_DIR"/config.yaml.good.* 2>/dev/null | sort | tail -1)
 if [ -z "$GWCFG" ] || [ ! -s "$GWCFG" ]; then
   echo "gateway config: NO known-good backup in the vault - the gateway would boot on built-in defaults (openrouter glm-5.3, no credits)"
   exit 0
