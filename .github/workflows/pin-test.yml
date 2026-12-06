@@ -1,0 +1,18 @@
+name: litellm pin test
+on: workflow_dispatch
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Same pip.conf as build_router.py, then the same install line
+        run: |
+          python3 --version
+          mkdir -p ~/.config/pip
+          printf 'litellm==1.112.2\n' > /tmp/pip-constraints.txt
+          printf '[global]\nconstraint = /tmp/pip-constraints.txt\n' > ~/.config/pip/pip.conf
+          cat ~/.config/pip/pip.conf
+          python3 -m pip install -q "litellm[proxy]" 2>&1 | tail -5
+          echo "PINTEST installed: $(python3 -m pip show litellm | grep -i '^Version')"
+          echo "PINTEST latest on index: $(python3 -m pip index versions litellm 2>/dev/null | head -1)"
+          echo "PINTEST without constraint would pick: $(PIP_CONFIG_FILE=/dev/null python3 -m pip install --dry-run -q litellm 2>&1 | grep -i -o 'litellm-[0-9.]*' | head -1)"
