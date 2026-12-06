@@ -687,7 +687,35 @@ def discover_all():
     # Fallback-chain bound (owner via main 2026-12-06): the first API steps (Gemini keys
     # first, then other free keys), then the Free-LLM router, then the local last-resort
     # (google.com/ai once, else a plain-Arabic line). The primary stays build-model.
+    # Provider diversity (owner via main 2026-12-06): ten Gemini keys are one provider with ten
+    # chances, not a fallback chain. Keep the first 4 Gemini steps, then the best step of each
+    # other provider that passed the probe, then the rest; the cut below keeps 10. On any error
+    # the old order is used unchanged.
+    _old_chain = list(build_chain)
+    _inv = {}
+    try:
+        _inv = {v: k for k, v in step_of.items()}
+        _div, _seen = [], set()
+        for _n in steps["heavy"] + steps["fast"] + steps["light"]:
+            _p = _inv.get(_n, ("",))[0]
+            if _p and _p != "gemini" and _p not in _seen:
+                _seen.add(_p)
+                _div.append(_n)
+        _merged = []
+        for _n in gemini_step_names[:4] + _div + build_chain:
+            if _n not in _merged:
+                _merged.append(_n)
+        build_chain = _merged
+    except Exception as _e:
+        build_chain = _old_chain
+        print(f"chain diversify skipped ({_e!r})")
     build_chain = build_chain[:10] + ["fast-fallback", "last-resort"]
+    try:
+        print("router chain (build-model): " + " ".join(
+            "%d:%s=%s/%s" % (i, n, _inv[n][0], _inv[n][2]) if n in _inv else "%d:%s" % (i, n)
+            for i, n in enumerate(build_chain, 1)))
+    except Exception as _e:
+        print(f"router chain line skipped ({_e!r})")
     alias_src = {
         "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
         "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
