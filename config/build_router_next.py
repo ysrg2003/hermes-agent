@@ -1,0 +1,783 @@
+#!/usr/bin/env python3
+"""Task-weight-aware Capability-First Waterfall router builder.
+
+Discovers every free LLM key in the environment, lists the models each key
+can actually use, live-pings candidates, sorts them lightest-first, and
+writes /tmp/dynamic_router.yaml for LiteLLM plus knowledge/available_models.md.
+
+Routing policy (owner amendment 51885371):
+  * Light tasks use the LIGHTEST verified working model. Light is the default.
+  * Heavy tasks (AGENTS.md stage 1 classification) climb to heavy models.
+  * Escalation on failure/complexity: LiteLLM fallbacks walk each chain
+    upward, across keys of the same provider, then across providers.
+  * This preserves free quotas: heavyweight models are only touched when
+    the task is heavy or every lighter model failed.
+
+Seeds: config/verified_models.json is PROBE TRUTH (owner override 2026-12-03
+22:28): regenerated per key on every full verify (FORCE_MODEL_VERIFY=1 or the
+daily scheduled run) - for each key, exactly the models that answered a tiny
+real completion on that key's quota. Official docs are secondary hints only.
+Runtime pings still decide what is actually usable today.
+
+Verified endpoints (Dec 2026):
+  Gemini       https://generativelanguage.googleapis.com/v1beta
+  Groq         https://api.groq.com/openai/v1
+  OpenRouter   https://openrouter.ai/api/v1
+  Cerebras     https://api.cerebras.ai/v1
+  Cohere       https://api.cohere.com/v2
+  Mistral      https://api.mistral.ai/v1
+  NVIDIA NIM   https://integrate.api.nvidia.com/v1
+  SambaNova    https://api.sambanova.ai/v1
+  Cloudflare   https://api.cloudflare.com/client/v4/accounts/<acct>/ai
+"""
+import os, json, re, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+FREE_LLM_PORT = os.environ.get("FREE_LLM_PORT", "4001")
+CF_ACCOUNT = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+CF_ACCT_BY_KEY = {}  # env_key -> paired Cloudflare account id
+
+HEAVY_HINTS = ["pro", "405b", "235b", "550b", "480b", "120b", "70b", "72b",
+               "large", "ultra", "command-a-plus", "kimi-k3"]
+LIGHT_HINTS = ["flash-lite", "lite", "mini", "nano", "small", "1b", "3b", "4b",
+               "7b", "8b", "9b", "12b", "14b", "r7b", "micro", "guard"]
+
+
+# Families excluded from the CHAT alias only (see the chat-alias block below).
+# Populated from the A/B language test (owner via main 2026-12-04), never from
+# origin: a family that shows zero leaks in both arms stays. Override at run
+# time with HERMES_CHAT_EXCLUDE="glm,minimax".
+import os as _os
+CHAT_EXCLUDE = [f.strip().lower() for f in
+                _os.environ.get("HERMES_CHAT_EXCLUDE", "").split(",") if f.strip()]
+
+
+def size_b(model_id):
+    m = re.search(r"(\d+(?:\.\d+)?)b", model_id.lower())
+    return float(m.group(1)) if m else None
+
+
+def _mk_hint(h):
+    # Boundary-safe hint matching (verifier 2026-12-03): bare substring
+    # matching misclassified - "mini" matched "gemini"/"minimaxai", "7b"
+    # matched "27b", "1b" would match "41b". Size-style hints (start with
+    # a digit) need a non-alphanumeric left edge so 27b/120b stay out of
+    # 7b/1b; word hints need letter boundaries so gemini stays out of mini
+    # and nemotron out of pro.
+    if h[0].isdigit():
+        return re.compile(r"(?<![0-9a-z])" + re.escape(h) + r"(?![0-9])")
+    return re.compile(r"(?<![a-z])" + re.escape(h) + r"(?![a-z])")
+
+
+HEAVY_RES = [_mk_hint(h) for h in HEAVY_HINTS]
+LIGHT_RES = [_mk_hint(h) for h in LIGHT_HINTS]
+
+
+# Official-docs tier overrides (2026-12-03; per-model sources cited in
+# knowledge/model_evals.md): real classes the name heuristics cannot see.
+TIER_OVERRIDES = {
+    # Cohere docs: Command A is "our most performant model to date" (flagship
+    # class, 256k ctx) - the id carries no size/hint so heuristics read fast.
+    "command-a-03-2025": "heavy",
+}
+
+
+def tier(model_id):
+    m = model_id.lower()
+    for key, t in TIER_OVERRIDES.items():
+        if key in m:
+            return t
+    if any(r.search(m) for r in HEAVY_RES):
+        s = size_b(m)
+        if s is not None and s < 20:
+            return "light"
+        return "heavy"
+    if any(r.search(m) for r in LIGHT_RES):
+        return "light"
+    s = size_b(m)
+    if s is not None:
+        if s < 20:
+            return "light"
+        if s >= 60:
+            return "heavy"
+    return "fast"
+
+
+# Owner's within-tier ordering (2026-12-03 22:26): strongest model first
+# through all its keys. Ranks grounded in the sourced classification
+# (knowledge/model_evals.md, per-model dated citations; published evidence
+# first, in-house confirmation only). Substring keys; first hit wins after
+# sorting by length so "gemini-2.5-flash-lite" never matches the
+# "gemini-2.5-flash" rank. This rule SUPERSEDES lightest-first-in-light
+# (51885371) - same rule now applies to every tier.
+MODEL_STRENGTH = [
+    # Gemini 4 / 3.1 Pro: strongest per ai.google.dev - not on our free keys
+    # today; ranked so they take the head the day they verify.
+    "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.1-pro",
+    # Google: "frontier-class performance rivaling larger models".
+    "gemini-3-flash-preview",
+    # Cohere: latest Command A MoE flagship; then "our most performant model".
+    "command-a-plus", "command-a-03",
+    # Flagship heavies (provider docs).
+    "mistral-large", "nemotron-3-ultra-550b", "gpt-oss-120b",
+    "nemotron-3.5-super-vl", "llama-3.3-70b",
+    # Strong mids.
+    "gemini-2.5-flash", "c4ai-aya-expanse", "c4ai-aya-vision", "qwen3.8-27b",
+    "gpt-oss-20b", "glm-4.7-flash", "minimax-m3.1-flash",
+    # Budget class.
+    "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-26b",
+    "command-r7b", "tiny-aya",
+]
+_STRENGTH_KEYS = sorted(MODEL_STRENGTH, key=len, reverse=True)
+_STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
+
+
+def strength_rank(model_id):
+    m = model_id.lower()
+    for k in _STRENGTH_KEYS:
+        if k in m:
+            return (0, _STRENGTH_RANK[k])
+    s = size_b(m)
+    return (1, -(s or 0.0), m)
+
+
+def light_key(cand):
+    s = size_b(cand[1])
+    return (0, s) if s is not None else (1, 0)
+
+
+# Capability division (owner 55260905): models are also routed by WHAT they
+# can do, not only by weight. Vision is the one capability free providers
+# actually vary on; search is tool-side (web/x_search toolsets), image/video
+# generation is tool-side (FAL/xAI keys), audio is edge-tts/faster-whisper -
+# none of those are LLM-route properties. Heuristic from the model id; every
+# Gemini chat model is multimodal.
+VISION_HINTS = ["vision", "pixtral", "omni", "gemini", "gpt-4o", "llama-4",
+                "-vl", "vl-", "internvl", "llava", "minicpm-v", "moondream",
+                "paligemma", "gemma-4", "gemma3", "qwen2-vl", "qwen2.5-vl"]
+
+
+def is_vision(model_id):
+    m = model_id.lower()
+    return any(x in m for x in VISION_HINTS)
+
+
+def fetch_json(url, headers=None, payload=None, timeout=8):
+    data = json.dumps(payload).encode() if payload else None
+    # Groq (and other Cloudflare-fronted APIs) answer the default Python-urllib
+    # agent with 403 (error 1010); that silently dropped Groq from every verify.
+    req_headers = {"Content-Type": "application/json", "User-Agent": "hermes-router/1.0"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, data=data, headers=req_headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
+            return res.status, json.loads(res.read().decode())
+    except Exception:
+        return 0, None
+
+
+# Verified OpenAI-compatible base URLs for providers sealed into GH Actions
+# secrets 2026-12-03 (all returned HTTP 200 on /v1/models at seal time).
+# Wire these into CHAT_URLS/LITELLM_PREFIX when their keys are routed.
+#   routeway  -> https://api.routeway.ai/v1        (ROUTEWAY_API_KEY)
+#   runcrate  -> https://api.runcrate.ai/v1        (RUNCRATE_API_KEY)
+#   hanzo     -> https://api.hanzo.ai/v1           (HANZO_API_KEY)
+#   plugsky   -> https://api.plugsky.com/v1        (PLUGSKY_API_KEY)
+#   cheapllm  -> https://cheapllm.shop/v1          (CHEAPLLM_API_KEY)
+#     WARNING: api.cheapllm.ai exists but 401s these keys; cheapllm.shop is
+#     the working base (per free-llm providers data + live test 2026-12-03).
+#   meganova  -> https://api.meganova.ai/v1        (MEGANOVA_API_KEY)
+#   gonka     -> https://proxy.gonkabroker.com/v1  (GONKA_API_KEY)
+#   llmkiwi   -> https://api.llm.kiwi/v1           (LLMKIWI_API_KEY)
+CHAT_URLS = {
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+    "cerebras": "https://api.cerebras.ai/v1/chat/completions",
+    "mistral": "https://api.mistral.ai/v1/chat/completions",
+    "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+    "sambanova": "https://api.sambanova.ai/v1/chat/completions",
+}
+
+# LiteLLM model prefixes per provider. cloudflare-ai uses the OpenAI-compatible
+# endpoint with an explicit api_base; cohere uses its native litellm provider.
+LITELLM_PREFIX = {
+    "gemini": "gemini/", "groq": "groq/", "openrouter": "openrouter/",
+    "cerebras": "cerebras/", "cohere": "cohere_chat/", "mistral": "mistral/",
+    "nvidia": "nvidia_nim/", "sambanova": "sambanova/", "cloudflare-ai": "openai/",
+}
+
+
+def ping_status(candidate):
+    """HTTP status of one tiny real completion (0 = no answer)."""
+    provider, model, env_key, api_key = candidate
+    if provider == "gemini":
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        status, _ = fetch_json(url, payload={
+            "contents": [{"parts": [{"text": "hi"}]}],
+            "generationConfig": {"maxOutputTokens": 4}}, timeout=6)
+        return status
+    if provider == "cohere":
+        status, _ = fetch_json(
+            "https://api.cohere.com/v2/chat",
+            headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
+            timeout=6)
+        return status
+    if provider == "cloudflare-ai":
+        status, _ = fetch_json(
+            f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
+            timeout=6)
+        return status
+    if provider in CHAT_URLS:
+        status, _ = fetch_json(
+            CHAT_URLS[provider],
+            headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4},
+            timeout=6)
+        return status
+    return 0
+
+
+TOOL_OK = {}  # (provider, model) -> True/False, measured by a real tool-call request
+
+
+def tool_ping(candidate):
+    """True when the model answers a tiny request with a real tool call.
+    Measured per (provider, model) on a working key; used to rank the heavy chain
+    (owner via main 2026-12-04: tool-calling-capable models first for heavy)."""
+    provider, model, env_key, api_key = candidate
+    prompt = "Call the get_time tool now. Do not answer in text."
+    tool = {"type": "function", "function": {"name": "get_time", "description": "Return the time",
+            "parameters": {"type": "object", "properties": {}, "required": []}}}
+    try:
+        if provider == "gemini":
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            st, d = fetch_json(url, payload={"contents": [{"parts": [{"text": prompt}]}],
+                "tools": [{"functionDeclarations": [{"name": "get_time", "description": "Return the time",
+                                                     "parameters": {"type": "object", "properties": {"x": {"type": "string"}}}}]}],
+                "generationConfig": {"maxOutputTokens": 64}}, timeout=10)
+            parts = (((d or {}).get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+            return st == 200 and any("functionCall" in x for x in parts)
+        if provider == "cohere":
+            st, d = fetch_json("https://api.cohere.com/v2/chat", headers={"Authorization": f"Bearer {api_key}"},
+                payload={"model": model, "messages": [{"role": "user", "content": prompt}], "tools": [tool], "max_tokens": 64}, timeout=10)
+            return st == 200 and bool(((d or {}).get("message") or {}).get("tool_calls"))
+        if provider == "cloudflare-ai":
+            url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1/chat/completions"
+        elif provider in CHAT_URLS:
+            url = CHAT_URLS[provider]
+        else:
+            return False
+        st, d = fetch_json(url, headers={"Authorization": f"Bearer {api_key}"},
+            payload={"model": model, "messages": [{"role": "user", "content": prompt}], "tools": [tool], "max_tokens": 64}, timeout=10)
+        ch = ((d or {}).get("choices") or [{}])[0]
+        return st == 200 and bool((ch.get("message") or {}).get("tool_calls"))
+    except Exception:
+        return False
+
+
+def ping_model(candidate):
+    return candidate if ping_status(candidate) == 200 else None
+
+
+def ping_key_group(group):
+    """One key's candidates are pinged ONE AT A TIME. Parallel pings on a
+    single key trip its own rate limit (trial keys allow ~20 req/min) and
+    the 429s were being counted as dead models (probe 2026-12-04: a key that
+    answers 11/11 one at a time lost most of its models in the parallel
+    verify). A 429/503 gets one retry after a short pause."""
+    # Candidates arrive strongest-first. Stop pinging a tier once a key has N working
+    # models in it: Gemini lists ~90 models per key and an uncapped ladder had 1371
+    # rungs (a 700-step fallback chain at 45s a step is not a ladder). Capping
+    # BEFORE the ping (first N by seed order) was worse: it dropped Gemini from
+    # 164 to 57 rungs because the first N were not all served on every key.
+    # The cap is per (key, tier): a flat per-key cap filled with fast-tier
+    # models would leave the light tier with no Gemini flash-lite rungs.
+    cap = int(os.environ.get("HERMES_MAX_MODELS_PER_TIER_PER_KEY", "6"))
+    ok = []
+    per_tier = {}
+    for cand in group:
+        t = tier(cand[1])
+        if per_tier.get(t, 0) >= cap:
+            continue
+        st = ping_status(cand)
+        if st in (429, 503):
+            time.sleep(3)
+            st = ping_status(cand)
+        if st == 200:
+            ok.append(cand)
+            per_tier[t] = per_tier.get(t, 0) + 1
+            if t == "heavy" and (cand[0], cand[1]) not in TOOL_OK:
+                TOOL_OK[(cand[0], cand[1])] = tool_ping(cand)
+            elif t == "heavy" and not TOOL_OK[(cand[0], cand[1])]:
+                TOOL_OK[(cand[0], cand[1])] = tool_ping(cand)  # retry on another key
+    return ok
+
+
+def verify_candidates(candidates):
+    groups = {}
+    for c in candidates:
+        groups.setdefault(c[2], []).append(c)
+    with ThreadPoolExecutor(max_workers=15) as ex:
+        results = list(ex.map(ping_key_group, groups.values()))
+    order = {id(c): i for i, c in enumerate(candidates)}
+    flat = [c for grp in results for c in grp]
+    flat.sort(key=lambda c: order.get(id(c), 0))
+    return flat
+
+
+def load_seed():
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "verified_models.json")) as f:
+            return json.load(f).get("verified", {})
+    except Exception:
+        return {}
+
+
+def discover_all():
+    seed = load_seed()
+    candidates = []
+    ignore_keys = ("TELEGRAM", "GITHUB", "AGENTMAIL", "VERCEL", "SUPABASE", "WORKER",
+                   "NOTEBOOKLM", "FREE_LLM", "GH_TOKEN", "MY_CHAT_ID", "CLOUDFLARE_ACCOUNT")
+
+    def seeded(provider, listed):
+        order = seed.get(provider, [])
+        return [m for m in order if m in listed] + [m for m in listed if m not in order]
+
+    for env_key, val in os.environ.items():
+        if not val or any(x in env_key for x in ignore_keys):
+            continue
+        if "KEY" not in env_key and "TOKEN" not in env_key:
+            continue
+
+        if "GEMINI" in env_key or "GOOGLE" in env_key:
+            _, data = fetch_json(f"https://generativelanguage.googleapis.com/v1beta/models?key={val}")
+            if data and "models" in data:
+                listed = [m["name"].replace("models/", "") for m in data["models"]
+                          if "generateContent" in m.get("supportedGenerationMethods", [])]
+                listed = [m for m in listed if not any(b in m for b in ["tts", "image", "audio", "embedding", "aqa", "banana"])]
+                for m in seeded("gemini", listed):
+                    candidates.append(("gemini", m, env_key, val))
+
+        elif "GROQ" in env_key:
+            _, data = fetch_json("https://api.groq.com/openai/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                listed = [m["id"] for m in data["data"]
+                          if not any(x in m["id"] for x in ["whisper", "guard", "tts", "vision"])]
+                for m in seeded("groq", listed):
+                    candidates.append(("groq", m, env_key, val))
+
+        elif "OPENROUTER" in env_key:
+            _, data = fetch_json("https://openrouter.ai/api/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                listed = [m["id"] for m in data["data"] if m["id"].endswith(":free")]
+                for m in seeded("openrouter", listed):
+                    candidates.append(("openrouter", m, env_key, val))
+
+        elif "CEREBRAS" in env_key:
+            _, data = fetch_json("https://api.cerebras.ai/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                for m in seeded("cerebras", [m["id"] for m in data["data"]]):
+                    candidates.append(("cerebras", m, env_key, val))
+
+        elif "COHERE" in env_key:
+            _, data = fetch_json("https://api.cohere.com/v2/models", {"Authorization": f"Bearer {val}"})
+            if data and "models" in data:
+                listed = [m["name"] for m in data["models"] if "chat" in (m.get("endpoints") or [])]
+                for m in seeded("cohere", listed):
+                    candidates.append(("cohere", m, env_key, val))
+
+        elif "MISTRAL" in env_key:
+            _, data = fetch_json("https://api.mistral.ai/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                for m in seeded("mistral", [m["id"] for m in data["data"]]):
+                    candidates.append(("mistral", m, env_key, val))
+
+        elif "NVIDIA" in env_key or "NVAPI" in env_key:
+            _, data = fetch_json("https://integrate.api.nvidia.com/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                listed = [m["id"] for m in data["data"]
+                          if not any(x in m["id"] for x in ["guard", "embed", "safety", "video", "gliner", "starcoder", "ising", "calibration"])]
+                for m in seeded("nvidia", listed):
+                    candidates.append(("nvidia", m, env_key, val))
+
+        elif "SAMBANOVA" in env_key:
+            _, data = fetch_json("https://api.sambanova.ai/v1/models", {"Authorization": f"Bearer {val}"})
+            if data and "data" in data:
+                for m in seeded("sambanova", [m["id"] for m in data["data"]]):
+                    candidates.append(("sambanova", m, env_key, val))
+
+        elif "CLOUDFLARE" in env_key:
+            # Per-key account pairing: CLOUDFLARE_AI_KEY_N uses
+            # CLOUDFLARE_ACCOUNT_ID_N when present, else the default account.
+            _suffix = env_key.rsplit("_", 1)[-1]
+            cf_acct = (os.environ.get(f"CLOUDFLARE_ACCOUNT_ID_{_suffix}")
+                       if _suffix.isdigit() else "") or CF_ACCOUNT
+            if not cf_acct:
+                continue
+            CF_ACCT_BY_KEY[env_key] = cf_acct
+            _, data = fetch_json(
+                f"https://api.cloudflare.com/client/v4/accounts/{cf_acct}/ai/models/search",
+                {"Authorization": f"Bearer {val}"})
+            if data and "result" in data:
+                listed = [m["name"] for m in data["result"]
+                          if m.get("task", {}).get("name") == "Text Generation"]
+                for m in seeded("cloudflare-ai", listed):
+                    candidates.append(("cloudflare-ai", m, env_key, val))
+
+    # Boot speed: reuse the last live-verified list when it is fresh
+    # (<20h). Pinging every candidate costs ~2 minutes on every boot; a
+    # cached list boots instantly and LiteLLM fallbacks + 45s timeouts
+    # route around the few entries that died since. The daily scheduled
+    # run (GITHUB_EVENT_NAME=schedule) always does a full re-verify, and
+    # FORCE_MODEL_VERIFY=1 forces one manually. Key VALUES are never
+    # cached - only (provider, model, env var name); values are resolved
+    # from the environment at boot.
+    cache_path = os.path.join("knowledge", "model_cache.json")
+    force_verify = (os.environ.get("FORCE_MODEL_VERIFY") == "1"
+                    or os.environ.get("GITHUB_EVENT_NAME") == "schedule")
+    cached = None
+    if not force_verify and os.path.exists(cache_path):
+        try:
+            with open(cache_path) as cf:
+                cached = json.load(cf)
+        except Exception:
+            cached = None
+    valid = []
+    if cached and time.time() - cached.get("ts", 0) < 20 * 3600:
+        for pm in cached.get("tool_ok", []):
+            TOOL_OK[(pm[0], pm[1])] = True
+        for provider, model, env_key in cached.get("valid", []):
+            val = os.environ.get(env_key)
+            if val:
+                valid.append((provider, model, env_key, val))
+        age_min = int((time.time() - cached.get("ts", 0)) / 60)
+        print(f"model cache hit: reusing {len(valid)} verified models "
+              f"({age_min} min old), skipping live pings")
+    # verifier 2026-12-03: this was `if not cached or not valid` with `valid`
+    # defined only inside the cache branch - a STALE cache raised NameError,
+    # swallowed by `|| true` in hermes.yml, and the router never rebuilt.
+    if not valid:
+        valid = verify_candidates(candidates)
+        os.makedirs("knowledge", exist_ok=True)
+        with open(cache_path, "w") as cf:
+            json.dump({"ts": time.time(),
+                       "valid": [[p, m, k] for p, m, k, _ in valid],
+                       "tool_ok": [[p, m] for (p, m), ok in TOOL_OK.items() if ok]}, cf)
+        # Probe truth (owner override 2026-12-03 22:28): on every FULL verify
+        # the seed file itself is rebuilt from what actually answered - per
+        # key, the exact model list that returned a tiny real completion on
+        # that key's quota. Official docs are secondary hints only; the probe
+        # decides. Key NAMES only, never values.
+        per_key = {}
+        for provider, model, env_key, _ in valid:
+            entry = per_key.setdefault(env_key, {"provider": provider,
+                                                 "models": []})
+            entry["models"].append(model)
+        union = {}
+        for provider, model, env_key, _ in valid:
+            union.setdefault(provider, []).append((strength_rank(model), model))
+        here = os.path.dirname(os.path.abspath(__file__))
+        # Per-key refresh report: what each key discovered (listed), what answered
+        # (working), what vanished or appeared since the previous full verify.
+        old_pk = {}
+        try:
+            with open(os.path.join(here, "verified_models.json")) as of:
+                old_pk = json.load(of).get("per_key", {})
+        except Exception:
+            pass
+        listed_n, work_n, tool_n, added_n, gone_n = {}, {}, {}, {}, {}
+        for c in candidates:
+            listed_n[c[0]] = listed_n.get(c[0], 0) + 1
+        for ek, ent in per_key.items():
+            pv = ent["provider"]
+            work_n[pv] = work_n.get(pv, 0) + len(ent["models"])
+            old = set((old_pk.get(ek) or {}).get("models", []))
+            new = set(ent["models"])
+            added_n[pv] = added_n.get(pv, 0) + len(new - old)
+            gone_n[pv] = gone_n.get(pv, 0) + len(old - new)
+            ent["tool_calling"] = [m for m in ent["models"] if TOOL_OK.get((pv, m))]
+            tool_n[pv] = tool_n.get(pv, 0) + len(ent["tool_calling"])
+        for ek in old_pk:
+            if ek not in per_key:
+                pv = old_pk[ek].get("provider", "?")
+                gone_n[pv] = gone_n.get(pv, 0) + len(old_pk[ek].get("models", []))
+        refresh = {pv: {"listed": listed_n.get(pv, 0), "working": work_n.get(pv, 0),
+                        "tool_calling": tool_n.get(pv, 0), "added": added_n.get(pv, 0),
+                        "vanished": gone_n.get(pv, 0)}
+                   for pv in sorted(set(listed_n) | set(work_n))}
+        for pv, r in refresh.items():
+            print(f"model refresh {pv}: listed {r['listed']} working {r['working']} "
+                  f"tool-calling(heavy) {r['tool_calling']} +{r['added']} -{r['vanished']}")
+        seed_doc = {
+            "note": ("PROBE TRUTH - regenerated on every full verify "
+                     "(FORCE_MODEL_VERIFY=1 or the daily scheduled run). "
+                     "per_key: the exact models that answered a tiny "
+                     "completion on that key. verified: per-provider union "
+                     "ordered by the sourced strength ranks (hint layer). "
+                     "Official docs are secondary hints (owner 22:28)."),
+            "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "per_key": per_key,
+            "refresh": refresh,
+            "verified": {p: [m for _, m in sorted(v)]
+                         for p, v in union.items()},
+        }
+        with open(os.path.join(here, "verified_models.json"), "w") as vf:
+            json.dump(seed_doc, vf, ensure_ascii=False, indent=1)
+        print(f"probe truth: {len(per_key)} keys, {len(valid)} working "
+              "(provider, model, key) rungs -> verified_models.json")
+
+    # De-duplicate + owner ordering rule (2026-12-03 22:26, his words):
+    # WITHIN A TIER, ORDER BY MODEL STRENGTH ACROSS KEYS - the strongest
+    # model is used through ALL of its keys one after another (each key has
+    # its own quota), then the next-strongest through all its keys, down to
+    # the weakest. Same model on N keys = N adjacent chain steps.
+    # Strength ranks: the sourced classification (knowledge/model_evals.md,
+    # published evidence first). Unlisted models rank by size (desc).
+    by_pair = {}
+    for c in valid:
+        by_pair.setdefault((c[0], c[1]), []).append(c)
+    tier_groups = {"light": [], "fast": [], "heavy": []}
+    for (provider, model), group in by_pair.items():
+        tier_groups[tier(model)].append(group)
+    chains = {}
+    for t, groups in tier_groups.items():
+        if t == "heavy":
+            # tool-calling-capable first (measured), then by strength
+            groups.sort(key=lambda g: (0 if TOOL_OK.get((g[0][0], g[0][1])) else 1, strength_rank(g[0][1])))
+        else:
+            groups.sort(key=lambda g: strength_rank(g[0][1]))
+        chains[t] = [c for g in groups for c in g]
+    ordered = [c for g in by_pair.values() for c in g]
+
+    lines = ["model_list:"]
+    # Canonical ordering (owner 55270380): every division links into ONE
+    # authoritative escalation ladder. Task classes enter at their rung;
+    # every rung walks upward through the tiers to the Free-LLM net.
+    report = [f"# Live-verified working models ({len(valid)})",
+              "",
+              "## Canonical escalation ladder (owner 55270380)",
+              "One authoritative order; task classes enter at their rung and every",
+              "rung walks upward, across keys then providers, to the Free-LLM net.",
+              "",
+              "Entry points by task class:",
+              "- user Q&A / everyday chat -> `fast-model` (fast chain first)",
+              "- cheap side tasks (classify/approve/title/monitor) -> `light-model`",
+              "- vision tasks -> `vision-model` (vision-capable rungs only)",
+              "- coding / complex reasoning -> `heavy-model` (heavy RESERVED)",
+              "",
+              "Ladder: light chain -> fast chain -> heavy chain -> Free-LLM net.",
+              "Each alias walks its own tier first, then links into the rest of",
+              "the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).",
+              ""]
+    steps = {}
+    step_of = {}
+    for t in ["light", "fast", "heavy"]:
+        names = []
+        for idx, (provider, model, env_key, _) in enumerate(chains[t], 1):
+            sname = f"{t}-{idx}"
+            step_of[(provider, model, env_key)] = sname
+            names.append(sname)
+            entry = [
+                f"  - model_name: {sname}",
+                f"    litellm_params:",
+                f"      model: {LITELLM_PREFIX[provider]}{model}",
+                f"      api_key: os.environ/{env_key}",
+            ]
+            if provider == "cloudflare-ai":
+                entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+            lines.extend(entry)
+            vis = " [vision]" if is_vision(model) else ""
+            report.append(f"- **{sname}**: `{provider}/{model}` ({env_key}){vis}")
+        # last-resort: Free-LLM router answers with any free model currently up
+        fb = f"{t}-fallback"
+        lines.extend([
+            f"  - model_name: {fb}",
+            f"    litellm_params:",
+            f"      model: openai/auto",
+            f"      api_base: http://127.0.0.1:{FREE_LLM_PORT}/v1",
+            f"      api_key: os.environ/FREE_LLM_API_KEY",
+        ])
+        names.append(fb)
+        steps[t] = names
+
+    # Aliases = the three tier divisions (owner 55234012), each BACKED by
+    # its own chain's first model, then chained across tiers:
+    #   light-model = light chain first  -> cheap side tasks (auxiliary.*)
+    #   fast-model  = fast chain first   -> everyday chat (strongest
+    #                 conversational free first; owner feedback Dec 2026:
+    #                 lightest-first answers felt generic), then light, heavy
+    #   heavy-model = heavy chain first  -> heavy tasks, then fast, light
+    # NOTE: fast-model was mistakenly backed by the LIGHT chain's first
+    # model (a ~4B) until Dec 3 - the "light tier feels weak" finding was
+    # partly this, not just the models.
+    # Chat-alias composition (owner via main 2026-12-04): the leak the owner
+    # saw (CJK, Cyrillic, Norwegian fragments inside Arabic replies) comes from
+    # specific families in the fast tier, so the CHAT alias - and only the chat
+    # alias - drops the families the A/B measured as leaking, and puts the
+    # Arabic-built Aya models first. build-model and the light tier are
+    # untouched: long structured English output is their job.
+    # Gated on measurement: HERMES_CHAT_EXCLUDE is filled from the A/B result,
+    # never from a model's country of origin.
+    def _chat_excluded(model_id):
+        return any(f and f in model_id.lower() for f in CHAT_EXCLUDE)
+
+    def _chat_priority(cand):
+        model_id = cand[1].lower()
+        if "aya" in model_id:            # Cohere Aya: built for Arabic
+            return 0
+        return 1
+
+    chat_fast = [c for c in chains["fast"] if not _chat_excluded(c[1])]
+    chat_fast.sort(key=_chat_priority)
+    chat_fast_names = [step_of[c[:3]] for c in chat_fast if c[:3] in step_of]
+    if not chat_fast_names:              # never leave chat without a route
+        chat_fast_names = list(steps["fast"])
+
+    light_model_chain = steps["light"] + steps["fast"] + steps["heavy"]
+    fast_model_chain = chat_fast_names + steps["light"] + steps["heavy"]
+    heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
+
+    # Capability alias (owner 55260905): vision-model = vision-capable models
+    # only, fast chain first (vision tasks deserve capable models), then
+    # light, then heavy. If nothing vision-capable verified today, back it
+    # with the fast chain so the route still answers (and aux falls back to
+    # the main agent on failure).
+    vision_valid = [c for c in valid if is_vision(c[1])]
+    vision_chains = {"light": [], "fast": [], "heavy": []}
+    for c in vision_valid:
+        vision_chains[tier(c[1])].append(c)
+    vision_names = []
+    for t in ["fast", "light", "heavy"]:
+        for idx, (provider, model, env_key, _) in enumerate(vision_chains[t], 1):
+            vname = f"vision-{t}-{idx}"
+            vision_names.append(vname)
+            entry = [
+                f"  - model_name: {vname}",
+                f"    litellm_params:",
+                f"      model: {LITELLM_PREFIX[provider]}{model}",
+                f"      api_key: os.environ/{env_key}",
+            ]
+            if provider == "cloudflare-ai":
+                entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+            lines.extend(entry)
+    if vision_names:
+        vision_names.append("fast-fallback")
+    else:
+        vision_names = list(fast_model_chain)
+
+    # The gateway asks the router for the alias names "fast-model" and
+    # "heavy-model" (see config/config.yaml). LiteLLM's fallback map only
+    # engages for deployments that exist in model_list, so publish each
+    # alias as a real deployment (the first verified model of its chain);
+    # the fallback map then walks the numbered chain on failure.
+    # Build/content alias (owner via main 2026-12-03 22:15): Gemini BY NAME.
+    # Under pure size rules no Gemini tiers heavy (every free Gemini chat
+    # model is flash-class), but the owner's direction is that building and
+    # content run on Gemini quality - so the build chain is headed by the
+    # first live-verified Gemini (seed priority order), walks the rest of
+    # today's verified Geminis, then the heavy chain, then the ladder.
+    gemini_valid = [c for c in ordered if c[0] == "gemini"]
+    gemini_step_names = [step_of[c[:3]] for c in gemini_valid if c[:3] in step_of]
+    build_chain = gemini_step_names + steps["heavy"] + steps["fast"] + steps["light"]
+    # Fallback-chain bound (owner via main 2026-12-06): the first API steps (Gemini keys
+    # first, then other free keys), then the Free-LLM router, then the local last-resort
+    # (google.com/ai once, else a plain-Arabic line). The primary stays build-model.
+    build_chain = build_chain[:10] + ["fast-fallback", "last-resort"]
+    alias_src = {
+        "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
+        "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
+        "heavy-model": (chains["heavy"] or chains["fast"] or chains["light"]),
+        "build-model": (gemini_valid or chains["heavy"] or chains["fast"]
+                        or chains["light"]),
+        "vision-model": (vision_chains["fast"] or vision_chains["light"]
+                         or vision_chains["heavy"] or chains["fast"]
+                         or chains["light"] or chains["heavy"]),
+    }
+    for alias, src in alias_src.items():
+        if not src:
+            continue
+        provider, model, env_key, _ = src[0]
+        entry = [
+            f"  - model_name: {alias}",
+            f"    litellm_params:",
+            f"      model: {LITELLM_PREFIX[provider]}{model}",
+            f"      api_key: os.environ/{env_key}",
+        ]
+        if provider == "cloudflare-ai":
+            entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+        lines.extend(entry)
+
+    # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
+    # The callback line is added only if its file really was copied next to the yaml, so a
+    # missing file can never stop the router from booting.
+    _cb = []
+    try:
+        import shutil as _sh, subprocess as _sp, sys as _sys
+        _here = os.path.dirname(os.path.abspath(__file__))
+        _m = {sn: {"provider": k[0], "model": k[1], "env_key": k[2]} for k, sn in step_of.items()}
+        for _a, _src in alias_src.items():
+            if _src:
+                _m[_a] = {"provider": _src[0][0], "model": _src[0][1], "env_key": _src[0][2]}
+        _m["last-resort"] = {"provider": "web-google-ai", "model": "google.com/ai", "env_key": "none"}
+        json.dump(_m, open("/tmp/router_steps.json", "w"))
+        _sh.copy(os.path.join(_here, "router_hooks.py"), "/tmp/router_hooks.py")
+        _cb = [1]
+    except Exception as _e:
+        print(f"router hooks: not installed ({_e!r})")
+    lines.extend([
+        "  - model_name: last-resort",
+        "    litellm_params:",
+        "      model: openai/auto",
+        "      api_base: http://127.0.0.1:4002/v1",
+        "      api_key: x",
+    ])
+    try:
+        _sp.Popen(["bash", "-c", "pip install -q patchright >/tmp/lr-pip.log 2>&1; exec python3 " + os.path.join(_here, "last_resort.py")],
+                  stdout=open("/tmp/last-resort.log", "w"), stderr=_sp.STDOUT, start_new_session=True)
+    except Exception as _e:
+        print(f"last-resort server not started ({_e!r})")
+    lines.extend([
+        "",
+        "router_settings:",
+        "  fallbacks:",
+        f"    - {{\"light-model\": {json.dumps(light_model_chain)}}}",
+        f"    - {{\"fast-model\": {json.dumps(fast_model_chain)}}}",
+        f"    - {{\"heavy-model\": {json.dumps(heavy_model_chain)}}}",
+        f"    - {{\"build-model\": {json.dumps(build_chain)}}}",
+        f"    - {{\"vision-model\": {json.dumps(vision_names)}}}",
+        "  num_retries: 1",
+        "  allowed_fails: 1",
+        "  cooldown_time: 60",
+        "  max_fallbacks: 12",
+        "  allowed_fails_policy:",
+        "    RateLimitErrorAllowedFails: 0",
+        # Free providers often hang instead of failing; cap each attempt so
+        # the fallback chain reaches a healthy model in seconds instead of
+        # stalling on LiteLLM's 600s default (the cause of silent replies).
+        "  timeout: 45",
+        "",
+        "litellm_settings:",
+        "  request_timeout: 45",
+        *([ "  callbacks: router_hooks.proxy_handler_instance" ] if _cb else []),
+    ])
+
+    with open("/tmp/dynamic_router.yaml", "w") as f:
+        f.write("\n".join(lines))
+    os.makedirs("knowledge", exist_ok=True)
+    report += ["", "Task map lives in config.yaml (auxiliary + router_model). Owner rules:",
+               "heavy tier RESERVED for programming/complex work (55268409); everyday",
+               "Q&A never consumes it (55266362); vision tasks only to vision-capable",
+               "rungs (55260905). All divisions link into this one ladder (55270380)."]
+    with open("knowledge/available_models.md", "w") as f:
+        f.write("\n".join(report))
+    print(f"live-verified {len(valid)} working models "
+          f"(light {len(chains['light'])}, fast {len(chains['fast'])}, heavy {len(chains['heavy'])})")
+
+
+if __name__ == "__main__":
+    discover_all()
