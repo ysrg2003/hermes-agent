@@ -21,7 +21,6 @@ jobs:
           curl -fsSL https://www.rfc-editor.org/rfc/rfc9110.pdf -o /tmp/docs/rfc9110.pdf
           curl -fsSL https://www.rfc-editor.org/rfc/rfc9110.txt -o /tmp/docs/rfc9110.txt
           ls -l /tmp/docs
-          pdfinfo /tmp/docs/rfc9110.pdf | grep -E '^Pages'
       - name: Run hook in the base image
         run: |
           echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin || true
