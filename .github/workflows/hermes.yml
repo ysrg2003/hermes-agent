@@ -212,17 +212,8 @@ jobs:
             # routing, rules) would silently never reach the gateway. Re-apply
             # the repo versions AFTER the restore (bug found Dec 3: the cp at
             # boot was being overwritten by this rsync).
-            # Gateway config is CODE, not state (2026-12-06): .hermes-memory/config.yaml had
-            # vanished, so the gateway booted on Hermes's default (openrouter z-ai/glm-5.3,
-            # zero credits) and every prompt died on HTTP 402. Restore the newest known-good
-            # config, then put the route and first fallback on build-model (Gemini first).
-            GWCFG=$(ls -1t /tmp/hermes-vault-restore/.hermes-memory/backups/config/config.yaml.good.* 2>/dev/null | head -1)
-            if [ -s "$GWCFG" ]; then
-              cp "$GWCFG" .hermes-memory/config.yaml
-              sed -i -E 's/^  default: fast-model/  default: build-model/' .hermes-memory/config.yaml
-              sed -i '/^fallback_providers:/a\  - provider: free-router\n    model: build-model' .hermes-memory/config.yaml
-              echo "gateway config: restored from $(basename "$GWCFG")"; sed -n '/^model:/,/^providers:/p' .hermes-memory/config.yaml
-            else echo "gateway config: no known-good backup"; fi
+            # Gateway config is CODE, not state: re-apply it after the restore (2026-12-06).
+            bash config/gateway_config.sh
           else
             echo "vault restore: no prior state (first boot)"
           fi
