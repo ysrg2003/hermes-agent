@@ -38,7 +38,8 @@ while true; do
       find .hermes-memory -type f -newer "$MARKER" \
         ! -path "$HEARTBEAT" ! -path "$MARKER" ! -path '*browser-profile*' ! -name '*.log' \
         ! -path '.hermes-memory/cron/ticker_*' ! -path '.hermes-memory/state/*' \
-        ! -path '.hermes-memory/cache/*' ! -path '.hermes-memory/logs/*' \
+        ! -path '.hermes-memory/cache/*' ! -path '.hermes-memory/.cache/*' \
+        ! -path '.hermes-memory/logs/*' \
         ! -path '.hermes-memory/session-logs/*' ! -name 'gateway_state.json' \
         ! -name 'channel_directory.json' ! -name 'spawn-ledger.json' \
         ! -name '*.heartbeat' ! -name '*.lock' ! -path '.hermes-memory/.npm/*' \
