@@ -201,7 +201,7 @@ jobs:
             else
               echo "PAUSED flag set (deliberate /stop), wake reason '$WAKE_REASON' is not a user message - staying dark"
               tg_send "⏸️ Hermes متوقف بطلبك (/stop). أرسل أي رسالة للبوت لإيقاظه فورًا."
-              curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
+              curl -s --max-time 30 "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
               exit 0
             fi
           fi
@@ -226,7 +226,7 @@ jobs:
             local text="$1"
             local IFS=','; local cid
             for cid in $CHAT_ID; do
-              curl -s -X POST "${TG_API}/sendMessage" -d "chat_id=${cid}" -d "text=${text}" >/dev/null
+              curl -s --max-time 15 -X POST "${TG_API}/sendMessage" -d "chat_id=${cid}" -d "text=${text}" >/dev/null
             done
           }
           # Owner 54835925: every failure path logs error + location + timestamp
@@ -431,13 +431,13 @@ jobs:
 
           # 4. Periodic safe-save loop every 2 minutes (moved to
           # config/save_loop.sh to keep this run block under GitHub's 21k limit)
-          bash config/save_loop.sh &
+          SAVELOG=.hermes-memory/session-logs/save_loop.log bash config/save_loop.sh &
           BACKUP_PID=$!
 
           # 5. Outbox delivery + shutdown monitor
           python3 config/outbox_monitor.py
 
-          docker stop hermes-live >/dev/null 2>&1 || true
+          timeout 60 docker stop hermes-live >/dev/null 2>&1 || true
           kill $BACKUP_PID $LITELLM_PID $FREE_ROUTER_PID $DOCKER_WRAPPER_PID >/dev/null 2>&1 || true
 
           # 6. Final archive, sanitize and save
@@ -456,27 +456,32 @@ jobs:
             NEED_RELAY=1
           fi
 
-          flock /tmp/git_sync.lock -c '
+          # Bounded save (owner via main 2026-12-06): a save that hangs must never hold the
+          # job open. On 2026-12-06 the shutdown flush wedged for 20+ minutes, the concurrency
+          # group stayed held and the bot had no session at all. Every network or subprocess
+          # step below has a hard timeout, the lock is taken with a short wait, and a skipped
+          # save is logged instead of waited on.
+          flock -w 60 /tmp/git_sync.lock -c '
             rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
-            python3 config/archive_db.py || true
-            python3 config/sanitize.py || true
-            rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+            timeout 120 python3 config/archive_db.py || echo "FLUSH: archive_db failed or timed out"
+            timeout 120 python3 config/sanitize.py || echo "FLUSH: sanitize failed or timed out"
+            timeout 60 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
             git config user.name "Hermes Agent"
             git config user.email "hermes-bot@users.noreply.github.com"
-            python3 config/sanitize.py || true
-            git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox"
+            timeout 120 python3 config/sanitize.py || echo "FLUSH: sanitize failed or timed out"
+            timeout 120 git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox" || echo "FLUSH: git add failed or timed out"
             if ! git diff --staged --quiet; then
-              git commit -m "brain(hermes): save and archive memory and skills"
-              git pull --rebase --autostash -X ours
-              git push
+              timeout 60 git commit -m "brain(hermes): save and archive memory and skills" || echo "FLUSH: commit failed or timed out"
+              timeout 180 git pull --rebase --autostash -X ours || echo "FLUSH: pull failed or timed out"
+              timeout 180 git push || echo "FLUSH: push failed or timed out"
             fi
-            bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
-          '
+            timeout 240 bash config/sync_vault.sh 2>&1 || echo "FLUSH: vault sync failed or timed out"
+          ' || echo "FLUSH: save block failed or git_sync lock busy after 60s (rc=$?)"
 
           if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
             tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
             sleep 10
-            rc=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
+            rc=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
               -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
               -H "Accept: application/vnd.github+json" \
               -d '{"event_type":"wake_hermes"}')
@@ -488,38 +493,40 @@ jobs:
           # the cold-start path for user messages while no run is live (the
           # chained run's boot deletes it again above).
           if [ -n "${{ secrets.WORKER_URL }}" ]; then
-            curl -s "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
+            curl -s --max-time 30 "${TG_API}/setWebhook?url=${{ secrets.WORKER_URL }}" >/dev/null || true
           fi
 
       - name: Shutdown flush - guaranteed final save (owner 54333004)
         if: always()
+        timeout-minutes: 15
         run: |
           # Runs on success, failure AND cancellation: the last line of defense
           # for the persistence rule. Per-item pushes by the agent stay primary
           # (a hard kill of the runner itself is the only uncovered case).
-          docker stop hermes-live >/dev/null 2>&1 || true
+          timeout 60 docker stop hermes-live >/dev/null 2>&1 || true
           # Owner 54835925: flush failures must be visible too.
           set -a && source .hermes-memory/.env 2>/dev/null && set +a || true
-          flock /tmp/git_sync.lock -c '
+          flock -w 60 /tmp/git_sync.lock -c '
             rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
-            python3 config/archive_db.py || true
-            python3 config/sanitize.py || true
-            rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+            timeout 120 python3 config/archive_db.py || echo "SHUTDOWN FLUSH: archive_db failed or timed out"
+            timeout 120 python3 config/sanitize.py || echo "SHUTDOWN FLUSH: sanitize failed or timed out"
+            timeout 60 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
             git config user.name "Hermes Agent"
             git config user.email "hermes-bot@users.noreply.github.com"
-            git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox"
+            timeout 120 git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox" || echo "SHUTDOWN FLUSH: git add failed or timed out"
             if ! git diff --staged --quiet; then
-              git commit -m "brain(hermes): shutdown flush - final save"
-              { git fetch --update-shallow origin main || git fetch --unshallow origin main; } && git rebase --autostash -X ours origin/main
-              git push origin HEAD:main || { rc=$?; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | shutdown-flush | push failed rc=$rc" >> .hermes-memory/session-logs/errors.log; }
+              timeout 60 git commit -m "brain(hermes): shutdown flush - final save" || echo "SHUTDOWN FLUSH: commit failed or timed out"
+              { timeout 120 git fetch --update-shallow origin main || timeout 180 git fetch --unshallow origin main; } || echo "SHUTDOWN FLUSH: fetch failed or timed out"
+              timeout 120 git rebase --autostash -X ours origin/main || echo "SHUTDOWN FLUSH: rebase failed or timed out"
+              timeout 180 git push origin HEAD:main || { rc=$?; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | shutdown-flush | push failed rc=$rc" >> .hermes-memory/session-logs/errors.log; }
               echo "SHUTDOWN FLUSH: pushed"
             else
               echo "SHUTDOWN FLUSH: nothing to save"
             fi
-            bash config/sync_vault.sh 2>&1 || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | vault-sync | flush sync failed rc=$?" >> .hermes-memory/session-logs/errors.log
-          '
+            timeout 240 bash config/sync_vault.sh 2>&1 || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | vault-sync | flush sync failed or timed out" >> .hermes-memory/session-logs/errors.log
+          ' || echo "SHUTDOWN FLUSH: save block failed or git_sync lock busy after 60s (rc=$?)"
           if [ -s .hermes-memory/session-logs/errors.log ] && [ -n "${TELEGRAM_TOKEN:-}" ]; then
             tail -n 3 .hermes-memory/session-logs/errors.log | while read -r line; do
-              for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=$line" >/dev/null; done
+              for cid in ${CHAT_ID//,/ }; do curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=$line" >/dev/null; done
             done
           fi
