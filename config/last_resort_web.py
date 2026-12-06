@@ -49,11 +49,15 @@ with sync_playwright() as pw:
         except Exception:
             continue
     if box is None:
-        print("no input box found: url=%s" % page.url[:120], file=sys.stderr)
-        sys.exit(2)
-    box.click()
-    box.fill(prompt)
-    page.keyboard.press("Enter")
+        # AI Mode without a login can come up with no input box: ask through the URL instead.
+        snippet = re.sub(r"\s+", " ", page.inner_text("body"))[:160]
+        print("no input box (url=%s body=%s); retrying with the query in the URL" % (page.url[:100], snippet), file=sys.stderr)
+        from urllib.parse import quote
+        page.goto("https://www.google.com/search?udm=50&q=" + quote(prompt[:800]), wait_until="domcontentloaded")
+    else:
+        box.click()
+        box.fill(prompt)
+        page.keyboard.press("Enter")
     last, stable = "", 0
     while time.time() - t0 < 50:
         time.sleep(2)
