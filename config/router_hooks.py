@@ -66,4 +66,18 @@ class FallbackLog(CustomLogger):
             print("router-fallback: hook error %r" % (e,), flush=True)
 
 
+    # DEBUG (temporary, 429 gap): show which hooks LiteLLM calls for a rate-limit failure.
+    def log_failure_event(self, kwargs, response_obj, start_time, end_time):
+        print("router-hook-debug: sync log_failure_event group=%s exc=%s" % (
+            _group(kwargs), type(kwargs.get("exception")).__name__), flush=True)
+
+    async def async_post_call_failure_hook(self, request_data, original_exception, user_api_key_dict, traceback_str=None):
+        print("router-hook-debug: post_call_failure model=%s exc=%s status=%s" % (
+            (request_data or {}).get("model"), type(original_exception).__name__,
+            getattr(original_exception, "status_code", None)), flush=True)
+
+    async def async_log_pre_api_call(self, model, messages, kwargs):
+        print("router-hook-debug: pre_api_call model=%s" % (model,), flush=True)
+
+
 proxy_handler_instance = FallbackLog()
