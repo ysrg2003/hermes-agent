@@ -60,6 +60,10 @@ class FallbackLog(CustomLogger):
         try:
             rid = _req_id(kwargs)
             n = _fails.pop(rid, 0)
+            _md = (kwargs.get("litellm_params") or {}).get("metadata") or {}
+            _pm = _md.get("previous_models") or []
+            print("router-hook-debug: SERVED previous_models n=%d sample=%s md_keys=%s" % (
+                len(_pm), str(_pm)[:700], sorted(_md.keys())[:30]), flush=True)
             if n:
                 _line("SERVED", _group(kwargs), "(after %d failed attempts)" % n)
         except Exception as e:
