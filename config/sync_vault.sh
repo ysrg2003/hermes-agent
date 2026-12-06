@@ -27,6 +27,27 @@ fi
 git -C "$VAULT_DIR" config user.name "Hermes Agent"
 git -C "$VAULT_DIR" config user.email "hermes-bot@users.noreply.github.com"
 git -C "$VAULT_DIR" checkout -q -B main 2>/dev/null || true
+
+# A stray copy of the vault clone can appear inside the mirrored tree as
+# .hermes-memory/hermes-vault, and it nests itself one level deeper on every
+# sync. It is pure bloat (owner via main 2026-12-06: exclude the top-level
+# hermes-vault directory). It is deleted here, before rsync, rather than added
+# to the rsync exclude list: an exclude also protects the path from --delete,
+# so the already-nested copy in the vault would never be removed. With the
+# source copy gone, --delete prunes it from the vault. The exact path is
+# matched, never a wildcard on "vault"; if the live vault clone itself sat
+# there, the delete is skipped.
+NEST_SRC="$SRC/.hermes-memory/hermes-vault"
+FILES_BEFORE=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null | wc -l)
+if [ -e "$NEST_SRC" ]; then
+  if [ "$(cd "$NEST_SRC" 2>/dev/null && pwd -P)" = "$(cd "$VAULT_DIR" 2>/dev/null && pwd -P)" ]; then
+    echo "vault sync: WARNING .hermes-memory/hermes-vault IS the vault clone, not deleting"
+  else
+    NEST_LEVELS=$(find "$NEST_SRC" -type d -name hermes-vault 2>/dev/null | awk -F/hermes-vault '{print NF-1}' | sort -n | tail -1)
+    echo "vault sync: dropping nested vault copy at .hermes-memory/hermes-vault (nest levels ${NEST_LEVELS:-1})"
+    rm -rf "$NEST_SRC"
+  fi
+fi
 # Belt-and-braces: even in the private repo, never store session/env secrets.
 printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' > "$VAULT_DIR/.gitignore"
 rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
@@ -48,3 +69,8 @@ if ! git diff --staged --quiet; then
 else
   echo "vault sync: no changes"
 fi
+FILES_AFTER=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null | wc -l)
+MEM_FILES=$(find "$VAULT_DIR/.hermes-memory/memories" -type f 2>/dev/null | wc -l)
+LOG_FILES=$(find "$VAULT_DIR/.hermes-memory/session-logs" -type f 2>/dev/null | wc -l)
+STATEDB=$([ -f "$VAULT_DIR/.hermes-memory/state.db" ] && echo present || echo MISSING)
+echo "vault sync: files before=${FILES_BEFORE:-?} after=$FILES_AFTER memories=$MEM_FILES session-logs=$LOG_FILES state.db=$STATEDB"
