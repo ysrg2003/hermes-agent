@@ -588,6 +588,38 @@ ANSWER_CHARS="$(grep -a -A100000 '^☤ Hermes' "/tmp/project-${SLUG}.log" 2>/dev
   | tr -d '[:space:]' | wc -c | tr -d ' ')"
 say "agent answer chars: ${ANSWER_CHARS:-0}"
 
+# ---------------------------------------------------------------- noindex by default
+# Every page this runner publishes is a QA artifact until someone promotes it after quality review.
+# A rerun must not silently re-index one, so the runner puts <meta name="robots" content="noindex, follow">
+# into the project's index.html before EVERY deploy (publish, canonical fix, GEO files, each gate round).
+# GitHub Pages cannot set an X-Robots-Tag response header, so this meta tag is the only lever we have.
+# The page stays fully readable in a browser. Promotion to indexable is a separate, deliberate step:
+# edit the tag by hand after review; the runner will not do it. The seo_check gate reads
+# HERMES_QA_NOINDEX=1 and accepts the tag, so it never asks the agent to remove it.
+export HERMES_QA_NOINDEX=1
+ensure_noindex() {
+  local f="$1/index.html"
+  [ -f "$f" ] || return 0
+  python3 - "$f" <<'PYNI'
+import re, sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8", newline="").read()
+tag = '<meta name="robots" content="noindex, follow">'
+pat = re.compile(r'<meta[^>]*name=["\']robots["\'][^>]*>', re.I)
+if pat.search(s):
+    n = pat.sub(tag, s, count=1)
+else:
+    m = re.search(r'<head[^>]*>', s, re.I)
+    if not m:
+        sys.exit(0)
+    n = s[:m.end()] + "\n" + tag + s[m.end():]
+if n != s:
+    open(p, "w", encoding="utf-8", newline="").write(n)
+PYNI
+  say "noindex ensured: $f"
+}
+deploy_page() { ensure_noindex "$1"; bash config/deploy.sh "$@"; }
+
 # ---------------------------------------------------------------- publish safety net
 # A page with no live URL is not delivered. The container cannot always push (run
 # 47407816665 built a page and ended with "push permission incomplete"). The runner
@@ -609,7 +641,7 @@ if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 
     PDIR="$(dirname "$IDX")"; PNAME="$(basename "$PDIR")"
     case "$PNAME" in status|queue) continue;; esac
     git config user.name "Hermes Agent"; git config user.email "hermes-bot@users.noreply.github.com"
-    PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
+    PUB_URL="$(deploy_page "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-$PNAME.log" | tail -6
     say "published: ${PNAME} -> ${PUB_URL:-NO URL}"
     # fenjan-v15 shipped canonical/og:url/sitemap/robots pointing at finjan-coffee.pages.dev, a
@@ -618,7 +650,7 @@ if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 
     if [ -n "$PUB_URL" ]; then
       python3 config/fix_canonical.py "$PDIR" "$PUB_URL"; FC=$?
       if [ "$FC" -eq 0 ]; then
-        PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
+        PUB_URL="$(deploy_page "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
         say "republished with the serving host in canonical/og:url: ${PNAME} -> ${PUB_URL:-NO URL}"
       fi
       # fenjan-v20 was published with index.html + FACTS.md and no robots.txt, sitemap.xml or
@@ -628,7 +660,7 @@ if [ "$WS" = "$(pwd)" ] && { [ -n "$CHANGED" ] || [ "${ANSWER_CHARS:-0}" -gt 15 
         python3 config/gen_geo.py "$PDIR" "$PUB_URL" >/tmp/gen-geo-$PNAME.log 2>&1; GC=$?
         sed 's/^/  geo | /' "/tmp/gen-geo-$PNAME.log" | tail -2
         if [ "$GC" -eq 0 ]; then
-          PUB_URL="$(bash config/deploy.sh "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
+          PUB_URL="$(deploy_page "$PDIR" "$PNAME" 2>&1 | tee /tmp/deploy-$PNAME.log | grep -aE '^https://' | tail -1)"
           say "republished with robots.txt/sitemap.xml/llms.txt: ${PNAME} -> ${PUB_URL:-NO URL}"
         fi
       fi
@@ -717,7 +749,7 @@ $(printf '%s\n' "$FIXOUT" | head -80)${ASKNOTE})"
 (ردّك السابق كان كلام بدون تنفيذ. الخطوة الأولى دلوقتي بأداة مش بكلام: افتح ملف الصفحة الرئيسي في ${GATE_DIR} بأداة الملفات وعدّل أول بند فاشل، وكمّل بنفس الطريقة لحد آخر بند. ما تكتبش أي جملة قبل أول استدعاء أداة.)" 1500
       say "gate repair nudge pass ${GATE_ROUND} done"
     fi
-    PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
+    PUB_URL="$(deploy_page "$GATE_DIR" "$GATE_NAME" 2>&1 | tee "/tmp/deploy-${GATE_NAME}.log" | grep -aE '^https://' | tail -1)"
     sed 's/^/  deploy | /' "/tmp/deploy-${GATE_NAME}.log" | tail -4
     say "gate republish: ${GATE_NAME} -> ${PUB_URL:-NO URL}"
     [ -z "$PUB_URL" ] && break
@@ -755,7 +787,7 @@ if [ -f "$TODO_JSON" ] && [ -n "$GATE_DIR" ]; then
 
 (فحص المهام لسه فيه بنود مفتوحة أو فاشلة. نفّذ البنود دي بالظبط وخلّي كل بند يسيب أثر على القرص: سكرين شوت أو ملف projects/${SLUG}/evidence/item-<رقم-البند>.md فيه سطر دليل. ما تنهيش الرد قبل ما كل بند يبقى له أثر:
 $(printf '%s\n' "$OPENLIST"))" 1500
-    PUB_URL="$(bash config/deploy.sh "$GATE_DIR" "$GATE_NAME" 2>&1 | grep -aE '^https://' | tail -1)"
+    PUB_URL="$(deploy_page "$GATE_DIR" "$GATE_NAME" 2>&1 | grep -aE '^https://' | tail -1)"
     [ -n "$PUB_URL" ] && GATE_URL="$PUB_URL"
     T_OUT="$(track)"; T_RC=$?
     say "todo track round 2: $(printf '%s\n' "$T_OUT" | grep -a '^TRACK:' | tail -1)"
