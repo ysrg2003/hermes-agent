@@ -22,7 +22,7 @@ touch "$MARKER"
 # Detector rule (owner via main 2026-12-06): a tick saves only when something outside the
 # volatile runtime files changed. Volatile (ignored): cron/ticker_*, state/*, cache/*, logs/*,
 # session-logs/*, gateway_state.json, channel_directory.json, spawn-ledger.json, *.heartbeat,
-# *.log, browser-profile. Everything else under .hermes-memory (memories, skills, state.db,
+# *.log, *.lock, .npm/*, kanban.db-wal/-shm (idle-board WAL churn, never in a vault commit), browser-profile. Everything else under .hermes-memory (memories, skills, state.db,
 # config, plugins) counts, so an unknown new file fails SAFE (it is saved). The first paths
 # detected are logged so the rule can be audited. Every 6th tick (hourly) the logs are synced
 # even with no change so session-logs reach the vault; that is labelled in the log.
@@ -41,7 +41,8 @@ while true; do
         ! -path '.hermes-memory/cache/*' ! -path '.hermes-memory/logs/*' \
         ! -path '.hermes-memory/session-logs/*' ! -name 'gateway_state.json' \
         ! -name 'channel_directory.json' ! -name 'spawn-ledger.json' \
-        ! -name '*.heartbeat' 2>/dev/null | head -5)"
+        ! -name '*.heartbeat' ! -name '*.lock' ! -path '.hermes-memory/.npm/*' \\
+        ! -name 'kanban.db-wal' ! -name 'kanban.db-shm' 2>/dev/null | head -5)"
     if [ -z "$CHANGED" ]; then
       if [ $((TICKN % 6)) -eq 0 ]; then
         echo "tick: no change, hourly log-only vault sync"
