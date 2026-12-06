@@ -30,3 +30,21 @@ sed -i '/^fallback_providers:/a\  - provider: free-router\n    model: build-mode
 echo "gateway config: restored from $(basename "$GWCFG") ($(wc -c < "$TARGET") bytes)"
 echo "gateway config route:"; sed -n '/^model:/,/^providers:/p' "$TARGET"
 echo "gateway config fallbacks:"; sed -n '/^fallback_providers:/,/^$/p' "$TARGET"
+
+# docmd plugin (owner via main 2026-12-06): inbound documents and huge pastes become one
+# .md file plus an outline, so the model reads sections instead of a pasted wall of text.
+# Copied from the repo at every boot (code, not state) and enabled with one config line.
+# Proof is the "docmd: plugin loaded" line the gateway prints when it registers the hook.
+PLUG_SRC=config/plugins/docmd
+if [ -f "$PLUG_SRC/__init__.py" ]; then
+ mkdir -p .hermes-memory/plugins/docmd
+ cp "$PLUG_SRC/plugin.yaml" "$PLUG_SRC/__init__.py" .hermes-memory/plugins/docmd/
+ if grep -q '^plugins:' "$TARGET"; then
+  echo "docmd plugin: config already has a plugins: block, NOT enabled (needs a manual line)"
+ else
+  printf '\nplugins:\n  enabled:\n  - docmd\n' >> "$TARGET"
+  echo "docmd plugin: installed to .hermes-memory/plugins/docmd and enabled in config.yaml"
+ fi
+else
+ echo "docmd plugin: source missing in repo, not installed"
+fi
