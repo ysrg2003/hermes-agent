@@ -684,6 +684,10 @@ def discover_all():
     gemini_valid = [c for c in ordered if c[0] == "gemini"]
     gemini_step_names = [step_of[c[:3]] for c in gemini_valid if c[:3] in step_of]
     build_chain = gemini_step_names + steps["heavy"] + steps["fast"] + steps["light"]
+    # Fallback-chain bound (owner via main 2026-12-06): the first API steps (Gemini keys
+    # first, then other free keys), then the Free-LLM router, then the local last-resort
+    # (google.com/ai once, else a plain-Arabic line). The primary stays build-model.
+    build_chain = build_chain[:10] + ["fast-fallback", "last-resort"]
     alias_src = {
         "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
         "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
@@ -708,6 +712,35 @@ def discover_all():
             entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
         lines.extend(entry)
 
+    # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
+    # The callback line is added only if its file really was copied next to the yaml, so a
+    # missing file can never stop the router from booting.
+    _cb = []
+    try:
+        import shutil as _sh, subprocess as _sp, sys as _sys
+        _here = os.path.dirname(os.path.abspath(__file__))
+        _m = {sn: {"provider": k[0], "model": k[1], "env_key": k[2]} for k, sn in step_of.items()}
+        for _a, _src in alias_src.items():
+            if _src:
+                _m[_a] = {"provider": _src[0][0], "model": _src[0][1], "env_key": _src[0][2]}
+        _m["last-resort"] = {"provider": "web-google-ai", "model": "google.com/ai", "env_key": "none"}
+        json.dump(_m, open("/tmp/router_steps.json", "w"))
+        _sh.copy(os.path.join(_here, "router_hooks.py"), "/tmp/router_hooks.py")
+        _cb = [1]
+    except Exception as _e:
+        print(f"router hooks: not installed ({_e!r})")
+    lines.extend([
+        "  - model_name: last-resort",
+        "    litellm_params:",
+        "      model: openai/auto",
+        "      api_base: http://127.0.0.1:4002/v1",
+        "      api_key: x",
+    ])
+    try:
+        _sp.Popen(["bash", "-c", "pip install -q patchright >/tmp/lr-pip.log 2>&1; exec python3 " + os.path.join(_here, "last_resort.py")],
+                  stdout=open("/tmp/last-resort.log", "w"), stderr=_sp.STDOUT, start_new_session=True)
+    except Exception as _e:
+        print(f"last-resort server not started ({_e!r})")
     lines.extend([
         "",
         "router_settings:",
@@ -720,6 +753,9 @@ def discover_all():
         "  num_retries: 1",
         "  allowed_fails: 1",
         "  cooldown_time: 60",
+        "  max_fallbacks: 12",
+        "  allowed_fails_policy:",
+        "    RateLimitErrorAllowedFails: 0",
         # Free providers often hang instead of failing; cap each attempt so
         # the fallback chain reaches a healthy model in seconds instead of
         # stalling on LiteLLM's 600s default (the cause of silent replies).
@@ -727,6 +763,7 @@ def discover_all():
         "",
         "litellm_settings:",
         "  request_timeout: 45",
+        *([ "  callbacks: router_hooks.proxy_handler_instance" ] if _cb else []),
     ])
 
     with open("/tmp/dynamic_router.yaml", "w") as f:
