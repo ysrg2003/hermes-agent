@@ -17,6 +17,17 @@ from litellm.integrations.custom_logger import CustomLogger
 
 STEPS_FILE = os.environ.get("ROUTER_STEPS_JSON", "/tmp/router_steps.json")
 _fails = {}
+_logged = {}   # request id -> groups already printed as FAIL by the failure event
+
+# LiteLLM does not call the failure hook for retried errors (429, 5xx, timeouts), but it records
+# every failed attempt in metadata["previous_models"] (model_group, exception_type). When the
+# request finally succeeds we print the missing FAIL lines from there. Status comes from the
+# exception class name only; the exception text is never printed (it could echo key material).
+_STATUS_BY_EXC = {
+    "RateLimitError": 429, "InternalServerError": 500, "ServiceUnavailableError": 503,
+    "AuthenticationError": 401, "PermissionDeniedError": 403, "NotFoundError": 404,
+    "BadRequestError": 400, "Timeout": 408, "APIConnectionError": "conn", "BadGatewayError": 502,
+}
 
 
 def _steps():
@@ -49,6 +60,7 @@ class FallbackLog(CustomLogger):
             status = getattr(exc, "status_code", None) or getattr(exc, "code", None) or "none"
             rid = _req_id(kwargs)
             _fails[rid] = _fails.get(rid, 0) + 1
+            _logged.setdefault(rid, set()).add(_group(kwargs))
             if len(_fails) > 500:
                 _fails.clear()
             _line("FAIL", _group(kwargs), "status=%s err=%s secs=%.1f" % (
@@ -60,28 +72,22 @@ class FallbackLog(CustomLogger):
         try:
             rid = _req_id(kwargs)
             n = _fails.pop(rid, 0)
-            _md = (kwargs.get("litellm_params") or {}).get("metadata") or {}
-            _pm = _md.get("previous_models") or []
-            print("router-hook-debug: SERVED previous_models n=%d sample=%s md_keys=%s" % (
-                len(_pm), str(_pm)[:700], sorted(_md.keys())[:30]), flush=True)
+            seen = _logged.pop(rid, set())
+            md = (kwargs.get("litellm_params") or {}).get("metadata") or {}
+            for pm in (md.get("previous_models") or []):
+                g = pm.get("model_group") or "?"
+                if g in seen:
+                    continue
+                seen.add(g)
+                et = str(pm.get("exception_type") or "?")
+                n += 1
+                _line("FAIL", g, "status=%s err=%s (from previous_models)" % (_STATUS_BY_EXC.get(et, "none"), et))
+            if len(_logged) > 500:
+                _logged.clear()
             if n:
                 _line("SERVED", _group(kwargs), "(after %d failed attempts)" % n)
         except Exception as e:
             print("router-fallback: hook error %r" % (e,), flush=True)
-
-
-    # DEBUG (temporary, 429 gap): show which hooks LiteLLM calls for a rate-limit failure.
-    def log_failure_event(self, kwargs, response_obj, start_time, end_time):
-        print("router-hook-debug: sync log_failure_event group=%s exc=%s" % (
-            _group(kwargs), type(kwargs.get("exception")).__name__), flush=True)
-
-    async def async_post_call_failure_hook(self, request_data, original_exception, user_api_key_dict, traceback_str=None):
-        print("router-hook-debug: post_call_failure model=%s exc=%s status=%s" % (
-            (request_data or {}).get("model"), type(original_exception).__name__,
-            getattr(original_exception, "status_code", None)), flush=True)
-
-    async def async_log_pre_api_call(self, model, messages, kwargs):
-        print("router-hook-debug: pre_api_call model=%s" % (model,), flush=True)
 
 
 proxy_handler_instance = FallbackLog()
