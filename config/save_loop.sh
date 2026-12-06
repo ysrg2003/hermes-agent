@@ -41,7 +41,7 @@ while true; do
         ! -path '.hermes-memory/cache/*' ! -path '.hermes-memory/logs/*' \
         ! -path '.hermes-memory/session-logs/*' ! -name 'gateway_state.json' \
         ! -name 'channel_directory.json' ! -name 'spawn-ledger.json' \
-        ! -name '*.heartbeat' ! -name '*.lock' ! -path '.hermes-memory/.npm/*' \\
+        ! -name '*.heartbeat' ! -name '*.lock' ! -path '.hermes-memory/.npm/*' \
         ! -name 'kanban.db-wal' ! -name 'kanban.db-shm' 2>/dev/null | head -5)"
     if [ -z "$CHANGED" ]; then
       if [ $((TICKN % 6)) -eq 0 ]; then
