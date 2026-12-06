@@ -9,7 +9,7 @@ jobs:
         run: |
           python3 --version
           mkdir -p ~/.config/pip
-          printf 'litellm==1.112.2\n' > /tmp/pip-constraints.txt
+          printf 'litellm==1.80.0\n' > /tmp/pip-constraints.txt
           printf '[global]\nconstraint = /tmp/pip-constraints.txt\n' > ~/.config/pip/pip.conf
           cat ~/.config/pip/pip.conf
           python3 -m pip install -q "litellm[proxy]" 2>&1 | tail -5
