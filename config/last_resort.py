@@ -7,6 +7,11 @@ fails, is blocked or times out, the answer is one short plain-Arabic line saying
 models are down and the bot will retry. It never hangs: the browser runs in a child
 process that is killed at the cap.
 
+NOT COUNTED ON (owner via main 2026-12-06): from a datacenter IP Google answers its
+/sorry robot check (3 of 3 scratch runs), so the web step does not produce answers. It stays
+in the code, fails cleanly inside the cap, and what actually goes out is the Arabic line.
+The real last link of the chain should be another free API provider.
+
 Each request prints one line starting "last-resort:".
 """
 import json
