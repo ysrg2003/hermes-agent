@@ -19,20 +19,39 @@ MARKER=.hermes-memory/session-logs/.last-save-tick
 HEARTBEAT=.hermes-memory/session-logs/heartbeat.txt
 mkdir -p .hermes-memory/session-logs
 touch "$MARKER"
+# Detector rule (owner via main 2026-12-06): a tick saves only when something outside the
+# volatile runtime files changed. Volatile (ignored): cron/ticker_*, state/*, cache/*, logs/*,
+# session-logs/*, gateway_state.json, channel_directory.json, spawn-ledger.json, *.heartbeat,
+# *.log, browser-profile. Everything else under .hermes-memory (memories, skills, state.db,
+# config, plugins) counts, so an unknown new file fails SAFE (it is saved). The first paths
+# detected are logged so the rule can be audited. Every 6th tick (hourly) the logs are synced
+# even with no change so session-logs reach the vault; that is labelled in the log.
+TICKN=0
 while true; do
   sleep 600
+  TICKN=$((TICKN+1))
   {
     echo "=== save-loop tick $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
     # Local liveness marker, never a reason to commit.
     date -u +%Y-%m-%dT%H:%M:%SZ > "$HEARTBEAT"
     CHANGED="$(git status --porcelain -- . ':(exclude).hermes-memory' ':(exclude)outbox' 2>/dev/null
       find .hermes-memory -type f -newer "$MARKER" \
-        ! -path "$HEARTBEAT" ! -path "$MARKER" ! -path '*browser-profile*' ! -name '*.log' 2>/dev/null | head -5)"
+        ! -path "$HEARTBEAT" ! -path "$MARKER" ! -path '*browser-profile*' ! -name '*.log' \
+        ! -path '.hermes-memory/cron/ticker_*' ! -path '.hermes-memory/state/*' \
+        ! -path '.hermes-memory/cache/*' ! -path '.hermes-memory/logs/*' \
+        ! -path '.hermes-memory/session-logs/*' ! -name 'gateway_state.json' \
+        ! -name 'channel_directory.json' ! -name 'spawn-ledger.json' \
+        ! -name '*.heartbeat' 2>/dev/null | head -5)"
     if [ -z "$CHANGED" ]; then
-      echo "tick: no change, nothing committed or synced"
+      if [ $((TICKN % 6)) -eq 0 ]; then
+        echo "tick: no change, hourly log-only vault sync"
+        flock -n /tmp/git_sync.lock -c 'timeout 240 bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"' 2>&1 || echo "tick: lock busy"
+      else
+        echo "tick: no change, nothing committed or synced"
+      fi
       touch "$MARKER"
     else
-      echo "tick: change detected, saving"
+      echo "tick: change detected, saving: $(printf '%s' "$CHANGED" | head -3 | tr '\n' ' ' | cut -c1-200)"
       flock -n /tmp/git_sync.lock -c '
         timeout 120 python3 config/sanitize.py || true
         timeout 60 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
@@ -53,7 +72,7 @@ while true; do
           { timeout 120 git fetch --update-shallow origin main 2>&1 || timeout 180 git fetch --unshallow origin main 2>&1; } && timeout 120 git rebase --autostash -X ours origin/main 2>&1 && timeout 180 git push origin HEAD:main 2>&1 || { rc=$?; echo "PUSH FAILED rc=$rc"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | push failed rc=$rc" >> .hermes-memory/session-logs/errors.log; }
           echo "tick: committed and pushed"
         else
-          echo "tick: nothing staged after add"
+          echo "tick: no repo-root changes to commit (.hermes-memory goes to the vault sync below)"
         fi
         # Private vault repo (hermes-agent-vault): full state mirror -
         # state.db, memories, session logs, credentials registry.
