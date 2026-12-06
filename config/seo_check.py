@@ -6,7 +6,7 @@ Prints one line per check: PASS / FAIL / WARN with the measured value, then a
 total. Exit code 0 only when nothing FAILs. This is the measurement behind
 section 10 of knowledge/design_standard.md: say "pass" only when this says so.
 """
-import json, re, sys, urllib.request, urllib.parse
+import json, os, re, sys, urllib.request, urllib.parse
 from html.parser import HTMLParser
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; seo-check/1.0)"}
@@ -108,7 +108,9 @@ def main():
         norm = lambda u: u.rstrip("/")
         ck("canonical equals the live URL", norm(canon[0]) == norm(url.split("?")[0]), canon[0], warn=True)
     ck("meta viewport", "viewport" in p.meta)
-    ck("robots meta allows indexing", "noindex" not in p.meta.get("robots", "").lower(), p.meta.get("robots", "(none, default allow)"))
+    # QA pages are published noindex by the runner (HERMES_QA_NOINDEX=1): the tag is expected there,
+    # so the gate must not send the agent to remove it. Promotion to indexable is a separate step.
+    ck("robots meta allows indexing", ("noindex" not in p.meta.get("robots", "").lower()) or os.environ.get("HERMES_QA_NOINDEX") == "1", p.meta.get("robots", "(none, default allow)"))
     for k in ("og:title", "og:description", "og:image", "og:url", "og:type", "twitter:card"):
         ck(f"{k} present", bool(p.meta.get(k)), p.meta.get(k, "")[:60])
     h1 = [t for tag, t in p.h if tag == "h1"]
