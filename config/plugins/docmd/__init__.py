@@ -221,6 +221,62 @@ def on_dispatch(event=None, gateway=None, session_store=None, **kwargs):
     return None
 
 
+def _synthetic_pdf(pages=4):
+    """A tiny valid multi-page PDF with invented text only (no user data)."""
+    objs = []
+    kids = " ".join("%d 0 R" % (4 + 2 * i) for i in range(pages))
+    objs.append("<< /Type /Catalog /Pages 2 0 R >>")
+    objs.append("<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, pages))
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    for i in range(pages):
+        body = "BT /F1 12 Tf 72 720 Td (Synthetic canary page %d. Invented text, no user data.) Tj ET" % (i + 1)
+        objs.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+                    "/Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * i))
+        objs.append("<< /Length %d >>\nstream\n%s\nendstream" % (len(body), body))
+    out = "%PDF-1.4\n"
+    offs = []
+    for n, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += "%d 0 obj\n%s\nendobj\n" % (n, o)
+    xref = len(out)
+    out += "xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += "%010d 00000 n \n" % o
+    out += "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out.encode("latin-1")
+
+
+def _boot_canary():
+    """Privacy canary (owner via main 2026-12-06): documents must never be copied to the vault.
+    Writes invented files where Hermes caches attachments (cache/documents) and where this plugin
+    writes its .md (cache/docs_md), converts a synthetic 4-page PDF, and logs filenames, sizes and
+    timings only. The vault sync excludes /cache/, so these names must be absent from every vault
+    commit; the check is by filename."""
+    try:
+        tag = time.strftime("%H%M%S", time.gmtime())
+        docs = os.path.join(HOME, "cache", "documents")
+        os.makedirs(docs, exist_ok=True)
+        pdf = os.path.join(docs, "docmd-canary-%s.pdf" % tag)
+        with open(pdf, "wb") as fh:
+            fh.write(_synthetic_pdf(4))
+        t0 = time.time()
+        md, engine = convert(pdf)
+        if not md:
+            _note("boot canary: conversion produced nothing for docmd-canary-%s.pdf (%s)" % (tag, engine))
+            return
+        mdpath = _write_md(md, "docmd-canary-%s" % tag)
+        _note("boot canary: file=%s pages=%s chars=%d engine=%s secs=%.1f md=%s" % (
+            os.path.basename(pdf), _pages(pdf, md), len(md), engine, time.time() - t0,
+            os.path.basename(mdpath)))
+    except Exception as exc:
+        _note("boot canary error: %r" % (exc,))
+
+
 def register(ctx):
     ctx.register_hook("pre_gateway_dispatch", on_dispatch)
+    try:
+        import threading
+        threading.Thread(target=_boot_canary, daemon=True).start()
+    except Exception:
+        pass
     _note("plugin loaded: pre_gateway_dispatch registered, python=%s, huge_chars=%d" % (sys.executable, HUGE_CHARS))
