@@ -715,6 +715,15 @@ def discover_all():
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
     # The callback line is added only if its file really was copied next to the yaml, so a
     # missing file can never stop the router from booting.
+    # Pin the router version (owner via main 2026-12-06): this runs before hermes.yml does
+    # `pip install litellm[proxy]`, so a constraint file keeps a boot from upgrading it.
+    # 1.112.2 is the version the scratch tests ran on.
+    try:
+        os.makedirs(os.path.expanduser("~/.config/pip"), exist_ok=True)
+        open("/tmp/pip-constraints.txt", "w").write("litellm==1.112.2\n")
+        open(os.path.expanduser("~/.config/pip/pip.conf"), "w").write("[global]\nconstraint = /tmp/pip-constraints.txt\n")
+    except Exception as _e:
+        print(f"litellm pin not written ({_e!r})")
     _cb = []
     try:
         import shutil as _sh, subprocess as _sp, sys as _sys
