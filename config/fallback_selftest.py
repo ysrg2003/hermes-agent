@@ -63,16 +63,25 @@ def dep(name, port, env):
             "      api_base: http://127.0.0.1:%d/v1" % port, "      api_key: os.environ/%s" % env]
 
 
+# Same numbers build_router.py now writes in production (owner via main 2026-12-08):
+# a short cooldown window and a two-failure budget per deployment, so one cooling
+# provider drops out for its window instead of benching every step for an hour.
+AF = int(os.environ.get("ROUTER_ALLOWED_FAILS", "2"))
+CD = int(os.environ.get("ROUTER_COOLDOWN_SECS", "120"))
+print("SELFTEST settings: allowed_fails=%d cooldown_time=%ds num_retries=1 timeout=45 (production values)" % (AF, CD))
+
 lines = ["model_list:"]
 lines += dep("build-model", 4101, "KEY_0") + dep("step-2", 4102, "KEY_1") + dep("step-3", 4103, "KEY_2")
+lines += dep("cap-a1", 4102, "KEY_1") + dep("cap-a2", 4102, "KEY_1") + dep("cap-b1", 4103, "KEY_2") + dep("cap-b2", 4103, "KEY_2")
 lines += dep("down-1", 4101, "KEY_0") + dep("down-2", 4102, "KEY_1") + dep("down-3", 4104, "KEY_3")
 lines += ["  - model_name: last-resort", "    litellm_params:", "      model: openai/auto",
           "      api_base: http://127.0.0.1:4002/v1", "      api_key: x"]
 lines += ["", "router_settings:", "  fallbacks:",
           '    - {"build-model": ["step-2", "step-3", "last-resort"]}',
           '    - {"down-1": ["down-2", "down-3", "last-resort"]}',
-          "  num_retries: 1", "  allowed_fails: 1", "  cooldown_time: 60", "  timeout: 45", "  max_fallbacks: 12",
-          "  allowed_fails_policy:", "    RateLimitErrorAllowedFails: 0",
+          '    - {"cap-model": ["cap-a1", "cap-a2", "cap-b1", "cap-b2", "last-resort"]}',
+          "  num_retries: 1", "  allowed_fails: %d" % AF, "  cooldown_time: %d" % CD, "  timeout: 45", "  max_fallbacks: 12",
+          "  allowed_fails_policy:", "    RateLimitErrorAllowedFails: %d" % AF,
           "", "litellm_settings:", "  request_timeout: 45", "  callbacks: router_hooks.proxy_handler_instance", ""]
 open("/tmp/fb_router.yaml", "w").write("\n".join(lines))
 shutil.copy(os.path.join(HERE, "router_hooks.py"), "/tmp/router_hooks.py")
@@ -82,6 +91,10 @@ json.dump({"build-model": {"provider": "stub-gemini", "env_key": "KEY_0"},
            "down-1": {"provider": "stub-gemini", "env_key": "KEY_0"},
            "down-2": {"provider": "stub-groq", "env_key": "KEY_1"},
            "down-3": {"provider": "stub-mistral", "env_key": "KEY_3"},
+           "cap-a1": {"provider": "stub-gemini", "env_key": "KEY_1"},
+           "cap-a2": {"provider": "stub-gemini", "env_key": "KEY_1"},
+           "cap-b1": {"provider": "stub-groq", "env_key": "KEY_2"},
+           "cap-b2": {"provider": "stub-groq", "env_key": "KEY_2"},
            "last-resort": {"provider": "web-google-ai", "env_key": "none"}},
           open("/tmp/router_steps.json", "w"))
 
@@ -135,5 +148,23 @@ print("SELFTEST A2 new hits on 4101/4102 = %d/%d (0/0 means cooled-down keys wer
     HITS.get(4101, 0) - mark[4101], HITS.get(4102, 0) - mark[4102]))
 ask("down-1", "B (every API step fails)")
 show("after B")
+
+# Scenario C is the owner's rule from 2026-12-08: one provider cooling down drops
+# out of the chain for its window and the bot still answers on what is left.
+print("SELFTEST C: two steps of one provider return 429, a healthy provider must answer")
+m1 = {p: HITS.get(p, 0) for p in (4102, 4103)}
+ask("cap-model", "C1 (gemini steps 429, groq healthy)")
+print("SELFTEST C1 new hits gemini(4102)=%d groq(4103)=%d" % (
+    HITS.get(4102, 0) - m1[4102], HITS.get(4103, 0) - m1[4103]))
+m2 = {p: HITS.get(p, 0) for p in (4102, 4103)}
+ask("cap-model", "C2 (same request again while gemini cools)")
+print("SELFTEST C2 new hits gemini(4102)=%d (0 = cooling provider skipped) groq(4103)=%d" % (
+    HITS.get(4102, 0) - m2[4102], HITS.get(4103, 0) - m2[4103]))
+print("SELFTEST C3: waiting %ds for the cooldown window to end" % (CD + 5))
+time.sleep(CD + 5)
+m3 = HITS.get(4102, 0)
+ask("cap-model", "C3 (window over)")
+print("SELFTEST C3 new hits gemini(4102)=%d (>0 = window ended, provider back in the chain)" % (
+    HITS.get(4102, 0) - m3))
 lt.terminate()
 lr.terminate()
