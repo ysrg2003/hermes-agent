@@ -1,0 +1,3 @@
+⚠️ جلسة هيرمس مش شغالة بعد ٣٠ دقيقة من ميعاد البدء (02:37 القاهرة).
+مفيش أي تشغيل اتعمل خالص بعد الميعاد
+https://github.com/ysrg2003/hermes-agent/actions/workflows/hermes.yml
