@@ -372,7 +372,8 @@ def discover_all():
                     candidates.append(("groq", m, env_key, val))
 
         elif "OPENROUTER" in env_key:
-            _, data = fetch_json("https://openrouter.ai/api/v1/models", {"Authorization": f"Bearer {val}"})
+            continue  # Disabled due to exhausted credits (402)
+            # _, data = ...
             if data and "data" in data:
                 listed = [m["id"] for m in data["data"] if m["id"].endswith(":free")]
                 for m in seeded("openrouter", listed):
@@ -687,7 +688,72 @@ def discover_all():
     # Fallback-chain bound (owner via main 2026-12-06): the first API steps (Gemini keys
     # first, then other free keys), then the Free-LLM router, then the local last-resort
     # (google.com/ai once, else a plain-Arabic line). The primary stays build-model.
+    # Provider diversity (owner via main 2026-12-06): ten Gemini keys are one provider with ten
+    # chances, not a fallback chain. Keep the first 4 Gemini steps, then the best step of each
+    # other provider that passed the probe, then the rest; the cut below keeps 10. On any error
+    # the old order is used unchanged.
+    _old_chain = list(build_chain)
+    _inv = {}
+    try:
+        _inv = {v: k for k, v in step_of.items()}
+        _div, _seen = [], set()
+        for _n in steps["heavy"] + steps["fast"] + steps["light"]:
+            _p = _inv.get(_n, ("",))[0]
+            if _p and _p != "gemini" and _p not in _seen:
+                _seen.add(_p)
+                _div.append(_n)
+        _merged = []
+        for _n in gemini_step_names[:4] + _div + build_chain:
+            if _n not in _merged:
+                _merged.append(_n)
+        build_chain = _merged
+    except Exception as _e:
+        build_chain = _old_chain
+        print(f"chain diversify skipped ({_e!r})")
+    # Provider cap (owner via main 2026-12-08): eight of the twelve slots sat on
+    # one provider, so that provider cooling down left almost nothing to answer
+    # on. Keep the order but never let one provider own more than CAP slots
+    # until the other providers run out, raising CAP only to keep the chain
+    # full. The four leading Gemini steps the owner asked for stay in place.
+    try:
+        def _prov(n):
+            return _inv[n][0] if n in _inv else n
+        _capped = []
+        for _cap in (2, 3, 4, 6, 99):
+            _cnt = {}
+            for _n in _capped:
+                _cnt[_prov(_n)] = _cnt.get(_prov(_n), 0) + 1
+            for _n in build_chain:
+                if len(_capped) >= 10:
+                    break
+                if _n in _capped:
+                    continue
+                if _cnt.get(_prov(_n), 0) >= _cap:
+                    continue
+                _capped.append(_n)
+                _cnt[_prov(_n)] = _cnt.get(_prov(_n), 0) + 1
+        if len(_capped) < 10:
+            for _n in build_chain:
+                if len(_capped) >= 10:
+                    break
+                if _n not in _capped:
+                    _capped.append(_n)
+        build_chain = _capped
+        _pc = {}
+        for _n in build_chain:
+            _pc[_prov(_n)] = _pc.get(_prov(_n), 0) + 1
+        print("router chain providers: " + " ".join(
+            "%s=%d" % kv for kv in sorted(_pc.items())) +
+            " (max %d on one provider)" % max(_pc.values() or [0]))
+    except Exception as _e:
+        print(f"provider cap skipped ({_e!r})")
     build_chain = build_chain[:10] + ["fast-fallback", "last-resort"]
+    try:
+        print("router chain (build-model): " + " ".join(
+            "%d:%s=%s/%s" % (i, n, _inv[n][0], _inv[n][2]) if n in _inv else "%d:%s" % (i, n)
+            for i, n in enumerate(build_chain, 1)))
+    except Exception as _e:
+        print(f"router chain line skipped ({_e!r})")
     alias_src = {
         "light-model": (chains["light"] or chains["fast"] or chains["heavy"]),
         "fast-model": (chains["fast"] or chains["light"] or chains["heavy"]),
@@ -715,6 +781,15 @@ def discover_all():
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
     # The callback line is added only if its file really was copied next to the yaml, so a
     # missing file can never stop the router from booting.
+    # Pin the router version (owner via main 2026-12-06): this runs before hermes.yml does
+    # `pip install litellm[proxy]`, so a constraint file keeps a boot from upgrading it.
+    # 1.112.2 is the version the scratch tests ran on.
+    try:
+        os.makedirs(os.path.expanduser("~/.config/pip"), exist_ok=True)
+        open("/tmp/pip-constraints.txt", "w").write("litellm==1.112.2\n")
+        open(os.path.expanduser("~/.config/pip/pip.conf"), "w").write("[global]\nconstraint = /tmp/pip-constraints.txt\n")
+    except Exception as _e:
+        print(f"litellm pin not written ({_e!r})")
     _cb = []
     try:
         import shutil as _sh, subprocess as _sp, sys as _sys
@@ -751,11 +826,18 @@ def discover_all():
         f"    - {{\"build-model\": {json.dumps(build_chain)}}}",
         f"    - {{\"vision-model\": {json.dumps(vision_names)}}}",
         "  num_retries: 1",
-        "  allowed_fails: 1",
-        "  cooldown_time: 60",
+        # Owner via main 2026-12-08: a cooling provider must drop out of the chain
+        # for a short window, never bench the bot for an hour. 3600s with
+        # allowed_fails 0 meant one 429 took every step out for the full hour and
+        # the gateway could only answer "No deployments available for selected
+        # model" (run 85, 08:35-08:37Z). Window and failure budget stay
+        # env-overridable so the self-test can prove the expiry; production
+        # defaults are 120s and 2.
+        "  allowed_fails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS", "2"),
+        "  cooldown_time: %s" % os.environ.get("ROUTER_COOLDOWN_SECS", "120"),
         "  max_fallbacks: 12",
         "  allowed_fails_policy:",
-        "    RateLimitErrorAllowedFails: 0",
+        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS", "2"),
         # Free providers often hang instead of failing; cap each attempt so
         # the fallback chain reaches a healthy model in seconds instead of
         # stalling on LiteLLM's 600s default (the cause of silent replies).
