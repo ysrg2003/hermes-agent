@@ -1,6 +1,6 @@
 {
  "note": "PROBE TRUTH - regenerated on every full verify (FORCE_MODEL_VERIFY=1 or the daily scheduled run). per_key: the exact models that answered a tiny completion on that key. verified: per-provider union ordered by the sourced strength ranks (hint layer). Official docs are secondary hints (owner 22:28).",
- "generated": "2026-12-07T19:40:50Z",
+ "generated": "2026-12-08T20:52:35Z",
  "per_key": {
   "GROQ_KEY_1": {
    "provider": "groq",
@@ -39,15 +39,15 @@
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
-    "gemini-2.5-flash-lite",
-    "gemma-4-26b-a4b-it",
-    "gemini-3.5-transcribe",
-    "gemini-robotics-er-2-preview"
+    "gemini-2.5-flash-lite"
    ],
    "tool_calling": []
   },
@@ -59,6 +59,7 @@
     "@cf/openai/gpt-oss-120b",
     "@cf/openai/gpt-oss-120b",
     "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
     "@cf/qwen/qwen3.8-27b",
     "@cf/qwen/qwen3.8-27b",
     "@cf/qwen/qwen3.8-27b",
@@ -70,11 +71,15 @@
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    "@cf/mistralai/mistral-small-3.1-24b-instruct"
    ],
    "tool_calling": [
-    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b"
    ]
   },
   "GROQ_API_KEY": {
@@ -147,7 +152,7 @@
   "GEMINI_KEY_1": {
    "provider": "gemini",
    "models": [
-    "gemini-2.5-flash",
+    "gemini-4-hydrogen",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
@@ -170,13 +175,13 @@
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
+    "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
     "gemini-2.5-flash-lite",
-    "gemini-2.5-flash-lite",
-    "gemini-3.5-transcribe"
+    "gemini-2.5-flash-lite"
    ],
    "tool_calling": []
   },
@@ -201,7 +206,7 @@
   "GEMINI_KEY_5": {
    "provider": "gemini",
    "models": [
-    "gemini-2.5-flash",
+    "gemini-4-hydrogen",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
@@ -219,7 +224,7 @@
   "GEMINI_KEY_4": {
    "provider": "gemini",
    "models": [
-    "gemini-2.5-flash",
+    "gemini-4-hydrogen",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
@@ -371,7 +376,7 @@
   "GEMINI_KEY_11": {
    "provider": "gemini",
    "models": [
-    "gemini-2.5-flash",
+    "gemini-4-hydrogen",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
@@ -428,6 +433,9 @@
     "@cf/openai/gpt-oss-120b",
     "@cf/openai/gpt-oss-120b",
     "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
     "@cf/qwen/qwen3.8-27b",
     "@cf/qwen/qwen3.8-27b",
     "@cf/qwen/qwen3.8-27b",
@@ -439,17 +447,21 @@
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    "@cf/mistralai/mistral-small-3.1-24b-instruct"
    ],
    "tool_calling": [
-    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b"
    ]
   },
   "GEMINI_KEY_14": {
    "provider": "gemini",
    "models": [
-    "gemini-4-hydrogen",
+    "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash",
@@ -486,7 +498,14 @@
     "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "@cf/mistralai/mistral-small-3.1-24b-instruct"
    ],
-   "tool_calling": []
+   "tool_calling": [
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b"
+   ]
   },
   "GEMINI_KEY_15": {
    "provider": "gemini",
@@ -559,10 +578,10 @@
    "vanished": 0
   },
   "cloudflare-ai": {
-   "listed": 225,
-   "working": 52,
-   "tool_calling": 2,
-   "added": 2,
+   "listed": 219,
+   "working": 54,
+   "tool_calling": 18,
+   "added": 0,
    "vanished": 2
   },
   "cohere": {
@@ -573,18 +592,18 @@
    "vanished": 0
   },
   "gemini": {
-   "listed": 4959,
+   "listed": 4902,
    "working": 228,
    "tool_calling": 0,
-   "added": 5,
-   "vanished": 1
+   "added": 4,
+   "vanished": 5
   },
   "groq": {
-   "listed": 60,
+   "listed": 78,
    "working": 36,
    "tool_calling": 12,
    "added": 0,
-   "vanished": 2
+   "vanished": 0
   },
   "mistral": {
    "listed": 51,
@@ -648,6 +667,9 @@
    "allam-2-7b"
   ],
   "gemini": [
+   "gemini-4-hydrogen",
+   "gemini-4-hydrogen",
+   "gemini-4-hydrogen",
    "gemini-4-hydrogen",
    "gemini-2.5-flash",
    "gemini-2.5-flash",
@@ -758,6 +780,7 @@
    "gemini-2.5-flash",
    "gemini-2.5-flash",
    "gemini-2.5-flash",
+   "gemini-2.5-flash",
    "gemini-2.5-flash-lite",
    "gemini-2.5-flash-lite",
    "gemini-2.5-flash-lite",
@@ -871,11 +894,7 @@
    "gemini-2.5-flash-lite",
    "gemini-2.5-flash-lite",
    "gemini-2.5-flash-lite",
-   "gemini-2.5-flash-lite",
-   "gemma-4-26b-a4b-it",
-   "gemini-3.5-transcribe",
-   "gemini-3.5-transcribe",
-   "gemini-robotics-er-2-preview"
+   "gemini-2.5-flash-lite"
   ],
   "cloudflare-ai": [
    "@cf/openai/gpt-oss-120b",
@@ -892,8 +911,10 @@
    "@cf/openai/gpt-oss-120b",
    "@cf/openai/gpt-oss-120b",
    "@cf/openai/gpt-oss-120b",
-   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
    "@cf/qwen/qwen3.8-27b",
    "@cf/qwen/qwen3.8-27b",
    "@cf/qwen/qwen3.8-27b",
