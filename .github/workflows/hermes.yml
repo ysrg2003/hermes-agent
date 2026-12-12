@@ -163,6 +163,14 @@ jobs:
                   emit("GH_TOKEN", secrets["MY_GITHUB_PAT"])
           PYEOF
 
+      # Queues the successor at session start so a cancelled run or a killed
+      # runner still gets replaced (see config/handover_backstop.sh). Kept to a
+      # few lines on purpose: hermes.yml has a hard expression-length limit.
+      - name: Handover backstop
+        env:
+          MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+        run: bash config/handover_backstop.sh
+
       - name: Run model router and live Hermes gateway
         run: |
           set -a && source .hermes-memory/.env && set +a
