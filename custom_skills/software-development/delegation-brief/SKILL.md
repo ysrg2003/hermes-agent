@@ -8,7 +8,7 @@ platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [delegation, subagent, delegate_task, brief, prompting, worktree, review]
-    category: autonomous-ai-agents
+    category: software-development
     related_skills: [hermes-agent, requesting-code-review, pr-review-loop, test-driven-development]
 ---
 
@@ -39,17 +39,20 @@ of unrelated refactors.
 </task>
 
 <verification_loop>
-Run these before finishing and fix what they surface, do not just report it:
-  <the project's real test command>
-  <the project's real lint / format command>
-  <the project's real build / typecheck command>
+Run these before finishing and fix what they surface, do not just report it. This repo has no
+Makefile, no package.json and no test runner to discover: these are the gates that exist here.
+  python3 config/check_workflow.py                 # must print "OK to push."
+  python3 -m py_compile <every .py file you touched>
+  <whatever AGENTS.md names for the area you touched, quoted exactly>
 Confirm the working tree shows only the intended changes afterwards.
 </verification_loop>
 
 <action_safety>
 Stay inside the files named above. No unrelated refactors, renames or cleanup unless correctness
 requires it. Do not commit, do not push, do not touch main: the parent reviews and lands. Work only
-inside <worktree path> on branch <branch>.
+inside the directory you were started in. Do not create a worktree, a branch or a second checkout:
+the parent's runtime owns isolation, and edits made outside the directory you were given are edits
+the parent will not review.
 </action_safety>
 
 <structured_output_contract>
@@ -73,16 +76,35 @@ Add a block only when the task needs it. Do not ship empty ceremony.
 
 ## What the brief must name for this bot
 
-- **The worktree and branch.** Children work isolated (`git worktree add /tmp/wt-<task> -b
-  hermes/<task>`). A child that does not know its worktree will edit the main checkout.
-- **The project map.** The child's reference is the project's own notebook plus `DECISIONS.md`
-  (AGENTS.md isolation rules), and `config/brain_query.py <project dir>` answers "what touches this
-  file" without re-reading everything. Name the path and the notebook; do not let it guess.
-- **The real gates.** Read the repo's own AGENTS.md / Makefile / package.json and copy the actual
-  commands in. "Run the tests" without naming them produces a child that guesses or skips.
+- **The working directory.** Isolation belongs to the parent's runtime
+  (`delegation.worktree_isolation`): when it is on, the child is started inside its own worktree and
+  its branch already exists. Never hardcode a worktree path or a branch name in a brief, and never
+  tell the child to create one: that collides with the runtime's own isolation and puts the edits
+  somewhere the parent will not look. If you must say where the work happens, name the files.
+- **The project map.** The child's reference is `AGENTS.md` (the engineering constitution, in
+  Arabic) and `config/brain_query.py <project dir>`, which answers "what touches this file" without
+  re-reading everything. There is no DECISIONS.md in this repo, so do not cite one. Name the path
+  you checked; do not let the child guess it.
+- **The real gates.** Copy the commands that exist here: `python3 config/check_workflow.py`,
+  `python3 -m py_compile` on the files touched, and whatever AGENTS.md names for that area. There is
+  no Makefile and no package.json in this repo, so a brief that says "run the tests" or quotes a
+  `make test` hands the child a command that does not exist, and it will guess or skip.
 - **The house rules that bind it.** The load-bearing ones go in the brief even though the child can
   read AGENTS.md: no `git add -A`, nothing from `.hermes-memory/` committed, no credentials anywhere
   but the vault registry, no workflow edits pushed to `main`.
+
+## Baseline gates
+
+Run the gates on the base commit before you dispatch and put the result in the brief. A brief that
+says "the gate must pass" while main is already red hands the child an impossible task, and a green
+report is worth nothing to a reviewer who cannot tell a regression from a pre-existing failure.
+
+    python3 config/check_workflow.py ; echo "exit=$?"
+
+Baseline on main, 2026-12-13, after the router extraction: exit 0, largest run block 18,669 chars
+against the 20,000 guard. Before that fix the same command exited 1 with "run block at line 175 is
+20,139 chars, over the 20,000 guard", which was pre-existing and unrelated to any child's change.
+Measure and quote your own numbers, not these, and label which failures were already there.
 
 ## One task per brief
 
@@ -109,7 +131,9 @@ The child's report is a claim. Re-run the gates yourself, read the diff, check `
 untouched-file drift, and only then land it. Two limits on the mandate you gave it: **surface, do not
 absorb** (report the child's design decisions and defensible-but-unasked turns rather than silently
 keeping them) and **stop for scope changes** (if correct completion needs going beyond the brief, the
-child asks and you decide; it does not expand its own scope).
+child stops and reports what it would have to touch and why. A child has no clarify tool, so it
+cannot ask you anything mid-run: write "stop and report", never "ask and I decide", or the run
+either stalls waiting for an answer that cannot come or expands its own scope).
 
 ## Source and licence
 
