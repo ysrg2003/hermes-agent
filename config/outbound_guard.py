@@ -239,6 +239,100 @@ def _clean_tg_payload(url, args, kwargs):
     return changed
 
 
+def _clean_mapping_payload(body):
+    """Clean text/caption inside a dict or list-of-pairs body. True if changed."""
+    changed = False
+    if isinstance(body, dict):
+        for field in TG_TEXT_FIELDS:
+            if field in body:
+                value = body[field]
+                if isinstance(value, str):
+                    cleaned = clean(value) if value else value
+                    if field == "text" and not (cleaned or "").strip():
+                        cleaned = FALLBACK_SENTENCE
+                    if cleaned != value:
+                        body[field] = cleaned
+                        changed = True
+        return changed
+    if isinstance(body, (list, tuple)):
+        for i, pair in enumerate(body):
+            if (isinstance(pair, (list, tuple)) and len(pair) == 2
+                    and pair[0] in TG_TEXT_FIELDS and isinstance(pair[1], str)):
+                value = pair[1]
+                cleaned = clean(value) if value else value
+                if pair[0] == "text" and not (cleaned or "").strip():
+                    cleaned = FALLBACK_SENTENCE
+                if cleaned != value:
+                    body[i] = (pair[0], cleaned)
+                    changed = True
+    return changed
+
+
+def install_async_http_net(log):
+    """The Telegram adapter is python-telegram-bot over httpx.AsyncClient, so the
+    sync requests/httpx net never sees a send. This is the net that covers it:
+    every async POST to api.telegram.org has its text/caption cleaned.
+    2026-12-12: guard-boot.log said GUARD_PLACED=none on every boot - the sync
+    net was inert for this transport, which is how a raw router dump still
+    reached the owner after the guard was written.
+    """
+    patched = []
+    try:
+        import httpx
+    except Exception:
+        return patched
+
+    orig_post = getattr(httpx.AsyncClient, "post", None)
+    if orig_post is not None and not getattr(orig_post, "_outbound_guarded", False):
+        async def post(self, url, *a, **kw):
+            try:
+                if "api.telegram.org" in str(url) and any(ep in str(url) for ep in TG_ENDPOINTS):
+                    for key in ("json", "data"):
+                        body = kw.get(key)
+                        if body is not None and _clean_mapping_payload(body):
+                            log.info("outbound_guard: cleaned %s at httpx.AsyncClient.post", key)
+            except Exception:
+                log.warning("outbound_guard: async net failed, sending as-is")
+            return await orig_post(self, url, *a, **kw)
+        post._outbound_guarded = True
+        httpx.AsyncClient.post = post
+        patched.append("httpx.AsyncClient.post")
+    return patched
+
+
+def install_adapter_patch(log):
+    """Patch the real adapter module method when it exists (precise layer)."""
+    import importlib
+    import inspect
+    mods = [
+        "hermes_plugins.platforms__telegram.adapter",
+        "plugins.platforms.telegram.adapter",
+    ]
+    patched = []
+    for name in mods:
+        try:
+            mod = importlib.import_module(name)
+        except Exception:
+            continue
+        for attr in ("send_message", "send_text", "send_document"):
+            fn = getattr(mod, attr, None)
+            if fn is None or not inspect.iscoroutinefunction(fn) or getattr(fn, "_outbound_guarded", False):
+                continue
+            async def wrapper(*args, _fn=fn, **kwargs):
+                try:
+                    if isinstance(kwargs.get("text"), str):
+                        kwargs["text"] = clean_outbound(kwargs["text"])
+                    else:
+                        args = tuple(clean_outbound(a) if isinstance(a, str) and len(a) > 12 else a for a in args)
+                except Exception:
+                    log.warning("outbound_guard: adapter clean failed, sending as-is")
+                return await _fn(*args, **kwargs)
+            wrapper._outbound_guarded = True
+            setattr(mod, attr, wrapper)
+            patched.append(f"{name}.{attr}")
+    return patched
+
+
 def install_http_net(log):
     """Safety net at the transport, behind the attribute patch.
 
@@ -455,10 +549,14 @@ def install():
 
     if mode in ('both', 'http'):
         report['http'] = install_http_net(log)
+        report['async_http'] = install_async_http_net(log)
+        report['adapter'] = install_adapter_patch(log)
         log.info('outbound_guard: http net on %s', report['http'])
+        log.info('outbound_guard: async net on %s', report['async_http'])
+        log.info('outbound_guard: adapter patch on %s', report['adapter'])
 
     globals()['LAST_REPORT'] = report
-    active = bool(report['attribute'] or report['http'])
+    active = bool(report['attribute'] or report['http'] or report.get('async_http') or report.get('adapter'))
     if not active:
         log.warning('outbound_guard: no patch target and no http net; guard inactive')
     return active
