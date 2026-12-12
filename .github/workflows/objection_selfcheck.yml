@@ -1,0 +1,22 @@
+name: objection window selfcheck
+
+# The bot checking itself: no chat, no user, no phone. All three paths run with
+# the real clock (a four second window instead of five minutes) and the same
+# send/execute calls the live path uses.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selfcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the three paths for real
+        run: |
+          set -o pipefail
+          HERMES_HOME=/tmp/ow_home python3 config/objection_window.py --selfcheck 2>&1 | tee /tmp/sc.log
+          { echo '### selfcheck'; echo '```'; cat /tmp/sc.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
