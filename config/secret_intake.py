@@ -38,8 +38,69 @@ ASK = "تمام. ابعت القيمة في الرسالة الجاية، وهح
 CANCEL_TEXT = "تم الإلغاء. مفيش حاجة اتخزنت."
 CONFIRM = "تم تخزين %s. القيمة محفوظة ومش هتظهر تاني."
 
+EXPIRED_TEXT = ("انتهت مهلة الاستلام. الرسالة دي مش اتخزنت ومش اتبعتت للموديل. "
+                "ابعت /secret NAME تاني لو عايز تخزنها.")
+FAIL_CLOSED_TEXT = ("مش قادر أقرأ حالة الاستلام، فمش هبعت الرسالة دي للموديل. "
+                    "ابعت /cancel وبعدها /secret NAME.")
+
 # (platform, chat_id, user_id) -> {"name": str, "ts": float}
 _ARMED = {}
+
+# The armed window lives on disk as well as in memory: a restart, a session
+# handover or a fresh container must not turn the next message - which may be a
+# key - into ordinary chat that reaches the model and the logs. Nothing secret is
+# written here, only the name and the time.
+ARMED_PATH = os.path.join(HOME, "secret-armed.json")
+_FAIL_CLOSED = False
+
+
+def _key_str(key):
+    return "|".join(str(part) for part in key)
+
+
+def _save_armed():
+    try:
+        os.makedirs(HOME, exist_ok=True)
+        tmp = ARMED_PATH + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump({_key_str(k): v for k, v in _ARMED.items()}, fh)
+        os.replace(tmp, ARMED_PATH)
+        try:
+            os.chmod(ARMED_PATH, 0o600)
+        except OSError:
+            pass
+    except OSError as exc:
+        _note("armed state not saved: %s" % exc)
+
+
+def _load_armed():
+    """Read the armed windows back at import. Unreadable means fail closed."""
+    global _FAIL_CLOSED
+    if not os.path.exists(ARMED_PATH):
+        return
+    try:
+        with open(ARMED_PATH) as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, dict):
+            raise ValueError("armed state is not a mapping")
+        for key_str, val in raw.items():
+            parts = key_str.split("|")
+            if len(parts) != 3 or not isinstance(val, dict):
+                raise ValueError("armed entry is malformed")
+            _ARMED[tuple(parts)] = {"name": str(val["name"]), "ts": float(val["ts"])}
+    except Exception as exc:  # noqa: BLE001 - any failure here must fail closed
+        _ARMED.clear()
+        _FAIL_CLOSED = True
+        _note("armed state unreadable, failing closed: %s" % exc)
+
+
+def _clear_fail_closed():
+    global _FAIL_CLOSED
+    _FAIL_CLOSED = False
+    try:
+        os.remove(ARMED_PATH)
+    except OSError:
+        pass
 
 CMD_RE = re.compile(r"^/(?:secret|key|مفتاح)\s+([A-Za-z0-9][A-Za-z0-9_.\-]{1,63})$", re.I)
 AR_RE = re.compile(r"^(?:خزّن|خزن|سجل|احفظ)\s+(?:مفتاح|توكن|باسورد|كلمة\s*سر)?\s*"
@@ -162,16 +223,26 @@ def handle(event):
     key = _key(event)
     chat = key[1]
 
-    if CANCEL_RE.match(text) and key in _ARMED:
+    # The cancel works always, including when the armed state could not be read,
+    # so there is never a state he cannot get out of from the chat.
+    if CANCEL_RE.match(text):
         _ARMED.pop(key, None)
+        _save_armed()
+        _clear_fail_closed()
         _send(chat, CANCEL_TEXT)
         _note("cancelled chat=%s" % chat)
         return {"action": "skip", "reason": "secret intake cancelled"}
+
+    if _FAIL_CLOSED:
+        _send(chat, FAIL_CLOSED_TEXT)
+        _note("fail-closed: refused a message chat=%s" % chat)
+        return {"action": "skip", "reason": "secret intake state unreadable: failing closed"}
 
     m = CMD_RE.match(text) or AR_RE.match(text)
     if m:
         name = m.group(1).upper()
         _ARMED[key] = {"name": name, "ts": time.time()}
+        _save_armed()
         _send(chat, ASK)
         _note("armed name=%s chat=%s" % (name, chat))
         return {"action": "skip", "reason": "secret intake armed: " + name}
@@ -180,6 +251,7 @@ def handle(event):
     if armed and (time.time() - armed["ts"]) <= WINDOW_SECONDS and not text.startswith("/"):
         name = armed["name"]
         _ARMED.pop(key, None)
+        _save_armed()
         store(name, text)
         _delete(chat, getattr(event, "message_id", None))
         _send(chat, CONFIRM % name)
@@ -187,7 +259,19 @@ def handle(event):
               % (name, chat, len(text), bool(getattr(event, "message_id", None))))
         return {"action": "skip", "reason": "secret captured: " + name}
 
+    if armed and not text.startswith("/"):
+        # The window ran out. Say so and dispatch nothing: the message that
+        # arrives after an expiry is exactly the one that might be the value.
+        _ARMED.pop(key, None)
+        _save_armed()
+        _send(chat, EXPIRED_TEXT)
+        _note("expired name=%s chat=%s, nothing stored, nothing dispatched" % (armed["name"], chat))
+        return {"action": "skip", "reason": "secret intake window expired: not stored, not dispatched"}
+
     return None
+
+
+_load_armed()
 
 
 def register(ctx):
