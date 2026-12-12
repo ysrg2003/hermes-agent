@@ -47,6 +47,7 @@ jobs:
             echo "guard: no session in progress, nothing to do"
             exit 0
           fi
+          {
           printf '%s\n' "$LIVE" | while read -r ID NUM; do
             [ -n "$ID" ] || continue
             STEPS=$(gh api "repos/$REPO/actions/runs/$ID/jobs" \
@@ -77,3 +78,4 @@ jobs:
               echo "stuck_session: successor dispatch FAILED after run=$NUM, the chain cron is the fallback"
             fi
           done
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
