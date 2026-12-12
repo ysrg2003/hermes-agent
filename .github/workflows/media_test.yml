@@ -2,6 +2,8 @@ name: bot media test
 
 # Owner via main 2026-12-12: one real clip the bot makes itself - free neural TTS,
 # subtitles timed to its own audio, burned into the picture - delivered to his chat.
+# Every step mirrors its output into the run summary, so a failure says which step
+# and why instead of only an exit code.
 on:
   workflow_dispatch:
 
@@ -16,25 +18,28 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain (ffmpeg + free neural TTS)
         run: |
-          command -v ffmpeg && ffmpeg -version | head -1
-          pip install -q edge-tts 2>&1 | tail -2
-          python3 -c "import edge_tts; print('edge-tts ready')"
+          set -x
+          { echo '### toolchain'; command -v ffmpeg || echo 'ffmpeg MISSING'; ffmpeg -version 2>&1 | head -1; } | tee /tmp/tc.log
+          pip install -q --break-system-packages edge-tts 2>&1 | tail -3 | tee -a /tmp/tc.log || pip install -q edge-tts 2>&1 | tail -3 | tee -a /tmp/tc.log
+          python3 -c "import edge_tts; print('edge-tts import OK')" 2>&1 | tee -a /tmp/tc.log
+          { echo '```'; cat /tmp/tc.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Write the script
         run: |
-          cat > /tmp/script.txt <<'TXT'
-          This clip was made by your bot on a plain Ubuntu runner. It wrote the script, spoke it with a free neural voice, timed every subtitle to its own audio, and burned the captions into the picture with ffmpeg. No paid key, and nothing typed by hand.
-          TXT
-          wc -w /tmp/script.txt
+          printf '%s\n' 'This clip was made by your bot on a plain Ubuntu runner. It wrote the script, spoke it with a free neural voice, timed every subtitle to its own audio, and burned the captions into the picture with ffmpeg. No paid key, and nothing typed by hand.' > /tmp/script.txt
+          wc -w /tmp/script.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build the clip
         run: |
-          python3 config/media_build.py --script-file /tmp/script.txt --out /tmp/clip.mp4 2>&1 | tee /tmp/media.log
-          ls -l /tmp/clip.mp4 /tmp/clip.mp4.srt
+          set -o pipefail
+          python3 config/media_build.py --script-file /tmp/script.txt --out /tmp/clip.mp4 > /tmp/media.log 2>&1
+          rc=$?
+          cat /tmp/media.log
           { echo '```'; cat /tmp/media.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: Deliver to his chat
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: |
-          python3 - <<'PYEOF' 2>&1 | tee /tmp/deliver.log
+          python3 - <<'PYEOF' > /tmp/deliver.log 2>&1
           import json, os, urllib.request
           token = os.environ['TELEGRAM_TOKEN']
           chat = '9250975826'
@@ -54,6 +59,8 @@ jobs:
           with urllib.request.urlopen(req, timeout=120) as r:
               out = json.loads(r.read().decode())
           print('telegram ok:', out.get('ok'), 'message_id:', (out.get('result') or {}).get('message_id'))
-          print('delivered caption:', caption[:50])
           PYEOF
+          rc=$?
+          cat /tmp/deliver.log
           { echo '```'; cat /tmp/deliver.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
