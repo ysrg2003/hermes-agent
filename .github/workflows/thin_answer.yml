@@ -39,6 +39,9 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY_1 }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_KEY_2 }}
           SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_KEY_2 }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_KEY_2 }}
+          COHERE_API_KEY: ${{ secrets.COHERE_KEY_4 }}
         run: |
           set +e
           T0=$(date +%s)
