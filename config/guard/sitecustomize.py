@@ -53,11 +53,26 @@ def _note(line):
 
 
 def _install():
+    # 2026-12-12: install_guard.sh placed this file in the USER site
+    # (/opt/data/.local/lib/python3.14/site-packages) because the venv site is
+    # read-only for uid 1001. The old two candidates were "here" and its parent,
+    # i.e. site-packages - so the import failed with "No module named
+    # 'outbound_guard'" on every boot and the guard stayed inert. Look for the
+    # module where the repo actually keeps it, and say what was tried.
     here = os.path.dirname(os.path.abspath(__file__))
-    parent = os.path.dirname(here)
-    for cand in (parent, here):
-        if cand not in sys.path:
-            sys.path.insert(0, cand)
+    repo = os.environ.get("REPO_DIR") or "/opt/data/workspace"
+    cands = [os.path.join(repo, "config"), os.path.join(os.getcwd(), "config"),
+             here, os.path.dirname(here)]
+    tried, found = [], None
+    for cand in cands:
+        tried.append(cand)
+        if cand and os.path.isfile(os.path.join(cand, "outbound_guard.py")):
+            found = cand
+            if cand not in sys.path:
+                sys.path.insert(0, cand)
+            break
+    if found is None:
+        _note("guard-boot: outbound_guard.py not found, tried=%s" % (tried,))
     try:
         import outbound_guard
     except Exception as exc:
