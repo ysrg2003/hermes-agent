@@ -164,13 +164,19 @@ def _recent_turns(limit=8):
         cur = con.cursor()
         tables = [r[0] for r in cur.execute(
             "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-        best = None
+        # Prefer a table that is obviously the conversation; fall back to any table
+        # with a text column, and say which one was used (a name, never content).
+        preferred = ("message", "conversation", "chat", "history", "turn", "dialog")
+        scored = []
         for table in tables:
             cols = [r[1] for r in cur.execute('PRAGMA table_info("%s")' % table).fetchall()]
             text_cols = [c for c in cols if any(k in c.lower() for k in ("content", "text", "message", "body"))]
-            if text_cols:
-                best = (table, text_cols[0], cols)
-                break
+            if not text_cols:
+                continue
+            rank = 0 if any(k in table.lower() for k in preferred) else 1
+            scored.append((rank, table, text_cols[0], cols))
+        scored.sort()
+        best = (scored[0][1], scored[0][2], scored[0][3]) if scored else None
         if not best:
             raise ContextUnavailable("state.db has no message table")
         table, text_col, cols = best
@@ -179,6 +185,7 @@ def _recent_turns(limit=8):
             role_col or "'?'", text_col, table, limit)
         rows = cur.execute(sel).fetchall()
         con.close()
+        print("state_table=%s text_col=%s role_col=%s" % (table, text_col, role_col or "none"), flush=True)
     except ContextUnavailable:
         raise
     except Exception as exc:  # noqa: BLE001
