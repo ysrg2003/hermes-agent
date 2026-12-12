@@ -31,12 +31,13 @@ jobs:
           { echo '```'; cat /tmp/tc.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Write the script
         run: |
-          printf '%s\n' 'This clip was made by your bot on a plain Ubuntu runner. It wrote the script, spoke it with a free neural voice, timed every subtitle to its own audio, and burned the captions into the picture with ffmpeg. No paid key, and nothing typed by hand.' > /tmp/script.txt
+          printf '%s
+' 'Your bot now does the work you keep putting off. Give it a task in plain words. It searches, it builds, it checks its own answer, and it sends back the file. No setup, no forms, no waiting on a laptop. Say it once, in Arabic or English, and watch it land.' > /tmp/script.txt
           wc -w /tmp/script.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build the clip
         run: |
           set -o pipefail
-          python3 config/media_build.py --script-file /tmp/script.txt --out /tmp/clip.mp4 > /tmp/media.log 2>&1
+          python3 config/media_build.py --script-file /tmp/script.txt --tone promo --title 'HERMES  /  BUILT ON A FREE RUNNER' --out /tmp/clip.mp4 > /tmp/media.log 2>&1
           rc=$?
           cat /tmp/media.log
           { echo '```'; cat /tmp/media.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -49,8 +50,9 @@ jobs:
           import json, os, urllib.request
           token = os.environ['TELEGRAM_TOKEN']
           chat = '9250975826'
-          caption = ('اختبار من البوت نفسه: فيديو قصير عمله البوت على السيرفر - صوت نورالي مجاني، '
-                     'والترجمة متوقّتة على الصوت نفسه ومحرّقة في الصورة. ده اختبار لقدرة الميديا، مش شغل حقيقي.')
+          caption = ('اختبار من البوت نفسه: نسخة مصقولة من الفيديو - صوت رجالي (Guy) اتختار لانه برومو، '
+                     'سرعة اعلى شوية، والترجمة متوقتة على الصوت ومحرقة بخط واضح وهوامش آمنة، '
+                     'مع انتقال بين مشهدين، وصوت متظبط على -16 LUFS، وجودة 1080p. ده اختبار، مش شغل حقيقي.')
           boundary = '----hermesmedia'
           parts = []
           parts.append(('--%s\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n%s\r\n' % (boundary, chat)).encode())
