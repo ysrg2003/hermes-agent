@@ -9,6 +9,7 @@
 
 | Platform | gmail | addy | agentmail | ملاحظات |
 | --- | --- | --- | --- | --- |
+| AI/ML API (aimlapi) | walled:credit | walled:credit | walled:credit | التسجيل + كود إيميل 6 أرقام + مفتاح يعمل على /v1/models (1,528 موديل)، لكن كل completion يرجّع 403 نفاد رصيد — لا طبقة مجانية (2026-12-12) |
 | Hugging Face Inference API (huggingface) | walled:credit | walled:credit | walled:credit | خارج كتالوج الـ 84، أضافه المالك هدفاً؛ المسح: الـ Inference API يشترط كريديت مدفوع (2026-12-03) |
 
 | Agnes AI (agnes-ai) | untested | untested | untested |  |
@@ -66,7 +67,7 @@
 | NVIDIA NIM (nvidia-nim) | works | fail:"Not accepting emails from that domain" | untested |  |
 | Ollama (ollama) | n/a | n/a | n/a | أداة محلية — خارج المسح السحابي |
 | OpenRouter (openrouter) | works | untested | untested | شاشة bot قد ترفض |
-| OpenTyphoon (Typhoon API) (opentyphoon) | untested | untested | untested |  |
+| OpenTyphoon (Typhoon API) (opentyphoon) | walled:consent | walled:consent | walled:consent | تسجيل بالإيميل و200 RPM بدون سقف يومي، لكن الـAPI المجاني يجمع بيانات الاستخدام لتحسين النماذج — رفضها المالك 2026-12-12 |
 | OrcaRouter (orcarouter) | untested | untested | untested |  |
 | OVH AI Endpoints (ovh-ai) | untested | untested | untested |  |
 | Plugsky (plugsky) | untested | untested | untested |  |
@@ -86,6 +87,7 @@
 | SimpleLLM (simplellm) | untested | untested | untested |  |
 | Tencent Cloud TokenHub (tencent-tokenhub) | untested | untested | untested |  |
 | Text Generation WebUI (text-generation-webui) | n/a | n/a | n/a | أداة محلية — خارج المسح السحابي |
+| Token Harbor (tokenharbor) | walled:consent | walled:consent | walled:consent | تسجيل + رابط إيميل + مفتاح يعمل على /v1/models، لكن مسارات المجاني مقفولة افتراضيًا وتفعيلها موافقة إلزامية على قراءة المحادثات وتدريب المزوّدين عليها — رفضها المالك 2026-12-12 |
 | Token Harbor (token-harbor) | untested | untested | untested |  |
 | Upstage (upstage) | untested | untested | untested |  |
 | Vercel AI Gateway (vercel-ai-gateway) | untested | untested | untested |  |
