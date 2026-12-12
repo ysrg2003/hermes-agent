@@ -1,9 +1,9 @@
 name: bot media test
 
-# Owner via main 2026-12-12: one real clip the bot makes itself - free neural TTS,
-# subtitles timed to its own audio, burned into the picture - delivered to his chat.
-# Every step mirrors its output into the run summary, so a failure says which step
-# and why instead of only an exit code.
+# Owner via main 2026-12-12: an Arabic clip the bot makes itself - Arabic
+# narration, Arabic captions burned in with correct shaping and right-to-left
+# order, delivered to his chat and labelled as a test from the bot itself.
+# Every step mirrors its output into the run summary.
 on:
   workflow_dispatch:
 
@@ -13,60 +13,66 @@ permissions:
 jobs:
   clip:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain (ffmpeg + free neural TTS)
+      - name: Toolchain (ffmpeg + fonts)
         run: |
           set -x
           { echo '### toolchain'; command -v ffmpeg || echo 'ffmpeg MISSING'; } | tee /tmp/tc.log
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            echo 'installing ffmpeg + fonts from the distro repo' | tee -a /tmp/tc.log
-            sudo apt-get update -qq 2>&1 | tail -2 | tee -a /tmp/tc.log
-            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core 2>&1 | tail -5 | tee -a /tmp/tc.log
-          fi
-          { command -v ffmpeg; ffmpeg -version 2>&1 | head -1; ls -l /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf; } | tee -a /tmp/tc.log
-          pip install -q --break-system-packages edge-tts 2>&1 | tail -3 | tee -a /tmp/tc.log || pip install -q edge-tts 2>&1 | tail -3 | tee -a /tmp/tc.log
+          sudo apt-get update -qq 2>&1 | tail -2 | tee -a /tmp/tc.log
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-noto-core 2>&1 | tail -4 | tee -a /tmp/tc.log
+          { command -v ffmpeg; ffmpeg -version 2>&1 | head -1;
+            ls -l /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf;
+            ls -l /usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf || echo 'NASKH MISSING'; } | tee -a /tmp/tc.log
+          pip install -q --break-system-packages edge-tts 2>&1 | tail -2 | tee -a /tmp/tc.log
           python3 -c "import edge_tts; print('edge-tts import OK')" 2>&1 | tee -a /tmp/tc.log
           { echo '```'; cat /tmp/tc.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Write the script
+      - name: Write the Arabic script and caption
         run: |
-          printf '%s\n' 'Your bot now does the work you keep putting off. Give it a task in plain words. It searches, it builds, it checks its own answer, and it sends back the file. No setup, no forms, no waiting on a laptop. Say it once, in Arabic or English, and watch it land.' > /tmp/script.txt
-          wc -w /tmp/script.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          script = "\u0628\u0648\u062a\u0643\u0020\u0628\u0642\u0649\u0020\u0628\u064a\u062e\u0644\u0651\u0635\u0020\u0627\u0644\u0634\u063a\u0644\u0020\u0627\u0644\u0644\u064a\u0020\u0628\u062a\u0623\u062c\u0644\u0647\u002e\u0020\u0627\u0643\u062a\u0628\u0020\u0627\u0644\u0645\u0647\u0645\u0629\u0020\u0628\u0643\u0644\u0627\u0645\u0643\u0020\u0627\u0644\u0639\u0627\u062f\u064a\u060c\u0020\u0648\u0647\u0648\u0020\u064a\u0628\u062d\u062b\u0020\u0648\u064a\u0628\u0646\u064a\u0020\u0648\u064a\u062a\u0623\u0643\u062f\u0020\u0645\u0646\u0020\u0625\u062c\u0627\u0628\u062a\u0647\u060c\u0020\u0648\u064a\u0631\u062c\u0639\u0644\u0643\u0020\u0627\u0644\u0645\u0644\u0641\u002e\u0020\u0645\u0646\u0020\u063a\u064a\u0631\u0020\u0625\u0639\u062f\u0627\u062f\u0627\u062a\u0020\u0648\u0644\u0627\u0020\u0646\u0645\u0627\u0630\u062c\u0020\u0648\u0644\u0627\u0020\u0627\u0646\u062a\u0638\u0627\u0631\u002e\u0020\u0642\u0648\u0644\u0647\u0627\u0020\u0645\u0631\u0629\u0020\u0648\u0627\u062d\u062f\u0629\u060c\u0020\u0648\u0647\u062a\u0634\u0648\u0641\u0647\u0627\u0020\u0628\u062a\u0648\u0635\u0644\u002e"
+          title = "\u0647\u064a\u0631\u0645\u064a\u0633\u0020\u0020\u002f\u0020\u0020\u0639\u0644\u0649\u0020\u0633\u064a\u0631\u0641\u0631\u0020\u0645\u062c\u0627\u0646\u064a"
+          caption = "\u0627\u062e\u062a\u0628\u0627\u0631\u0020\u0645\u0646\u0020\u0627\u0644\u0628\u0648\u062a\u0020\u0646\u0641\u0633\u0647\u003a\u0020\u0635\u0648\u062a\u0020\u0631\u062c\u0627\u0644\u064a\u0020\u0645\u0635\u0631\u064a\u060c\u0020\u0648\u0627\u0644\u062a\u0631\u062c\u0645\u0629\u0020\u0645\u062d\u0631\u0642\u0629\u0020\u0628\u0627\u0644\u0639\u0631\u0628\u064a\u0020\u0648\u0627\u062a\u062c\u0627\u0647\u0647\u0627\u0020\u0645\u0646\u0020\u0627\u0644\u064a\u0645\u064a\u0646\u0020\u0644\u0644\u0634\u0645\u0627\u0644\u002e\u0020\u062f\u0647\u0020\u0627\u062e\u062a\u0628\u0627\u0631\u060c\u0020\u0645\u0634\u0020\u0634\u063a\u0644\u0020\u062d\u0642\u064a\u0642\u064a\u002e"
+          open('/tmp/script.txt', 'w', encoding='utf-8').write(script + "\n")
+          open('/tmp/title.txt', 'w', encoding='utf-8').write(title + "\n")
+          open('/tmp/caption.txt', 'w', encoding='utf-8').write(caption + "\n")
+          print('script chars:', len(script), 'title chars:', len(title))
+          PY
+          cat /tmp/script.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build the clip
         run: |
           set -o pipefail
-          python3 config/media_build.py --script-file /tmp/script.txt --tone promo --title 'HERMES  /  BUILT ON A FREE RUNNER' --out /tmp/clip.mp4 > /tmp/media.log 2>&1
+          python3 config/media_build.py --script-file /tmp/script.txt --tone promo \
+            --title "$(cat /tmp/title.txt)" --out /tmp/clip.mp4 > /tmp/media.log 2>&1
           rc=$?
-          cat /tmp/media.log
+          grep -E "^(lang|voice|tts|cues|video|  stream|audio|FONT)" /tmp/media.log || cat /tmp/media.log
           { echo '```'; cat /tmp/media.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Deliver to his chat
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: |
-          python3 - <<'PYEOF' > /tmp/deliver.log 2>&1
+          python3 - <<'PY' > /tmp/deliver.log 2>&1
           import json, os, urllib.request
           token = os.environ['TELEGRAM_TOKEN']
           chat = '9250975826'
-          caption = ('اختبار من البوت نفسه: نسخة مصقولة من الفيديو - صوت رجالي (Guy) اتختار لانه برومو، '
-                     'سرعة اعلى شوية، والترجمة متوقتة على الصوت ومحرقة بخط واضح وهوامش آمنة، '
-                     'مع انتقال بين مشهدين، وصوت متظبط على -16 LUFS، وجودة 1080p. ده اختبار، مش شغل حقيقي.')
-          boundary = '----hermesmedia'
+          caption = open('/tmp/caption.txt', encoding='utf-8').read().strip()
+          boundary = '----hermesarabic'
           parts = []
           parts.append(('--%s\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n%s\r\n' % (boundary, chat)).encode())
           parts.append(('--%s\r\nContent-Disposition: form-data; name="caption"\r\n\r\n%s\r\n' % (boundary, caption)).encode())
           parts.append(('--%s\r\nContent-Disposition: form-data; name="supports_streaming"\r\n\r\ntrue\r\n' % boundary).encode())
-          parts.append(('--%s\r\nContent-Disposition: form-data; name="video"; filename="hermes-test-clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n' % boundary).encode())
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="video"; filename="hermes-ar-test.mp4"\r\nContent-Type: video/mp4\r\n\r\n' % boundary).encode())
           parts.append(open('/tmp/clip.mp4', 'rb').read())
           parts.append(('\r\n--%s--\r\n' % boundary).encode())
           body = b''.join(parts)
           req = urllib.request.Request('https://api.telegram.org/bot%s/sendVideo' % token, data=body,
                                        headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
-          with urllib.request.urlopen(req, timeout=120) as r:
+          with urllib.request.urlopen(req, timeout=180) as r:
               out = json.loads(r.read().decode())
           print('telegram ok:', out.get('ok'), 'message_id:', (out.get('result') or {}).get('message_id'))
-          PYEOF
+          PY
           rc=$?
           cat /tmp/deliver.log
           { echo '```'; cat /tmp/deliver.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
