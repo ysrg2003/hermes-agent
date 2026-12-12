@@ -239,7 +239,11 @@ export default {
       const healthy = await thinPathIsHealthy(ghRepoApi, ghHeaders);
       const runsRes0 = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=5", { headers: ghHeaders });
       const runsData0 = runsRes0.ok ? await runsRes0.json() : {};
-      const liveSession = (runsData0.workflow_runs || []).find(r => r.status !== "completed");
+      // Only a run that is actually executing owns the Telegram poller. A run that
+      // is queued or waiting on the concurrency group has not started, and the
+      // backstop deliberately keeps one of those behind every session, so counting
+      // it here would make the thin path unreachable for good.
+      const liveSession = (runsData0.workflow_runs || []).find(r => r.status === "in_progress");
       if (healthy && !liveSession) {
         const recorded = await writePending(ghHeaders, message.chat.id, message.message_id, message.text);
         const sent = recorded && await dispatchThin(ghRepoApi, ghHeaders, message.text, message.chat.id, message.message_id);
