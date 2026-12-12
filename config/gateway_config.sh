@@ -35,6 +35,28 @@ echo "gateway config fallbacks:"; sed -n '/^fallback_providers:/,/^$/p' "$TARGET
 # .md file plus an outline, so the model reads sections instead of a pasted wall of text.
 # Copied from the repo at every boot (code, not state) and enabled with one config line.
 # Proof is the "docmd: plugin loaded" line the gateway prints when it registers the hook.
+# Message batching (owner via main 2026-12-12): when he sends several messages in
+# a row they become ONE turn, the way the main agent handles them. Hermes's own
+# switch is display.busy_input_mode: queue (buffer follow-ups and merge the text);
+# the window is ours: 10s of quiet, 20s hard cap, so a burst of three or four
+# messages is answered together instead of piecemeal. The gateway logs
+# "debouncing follow-up (busy_text_mode=queue, window=..s)" when it merges, which
+# is the proof to look for in agent.log.
+if grep -q '^display:' "$TARGET"; then
+  if grep -q -E '^[[:space:]]+busy_input_mode:' "$TARGET"; then
+    sed -i -E 's/^[[:space:]]+busy_input_mode:.*/  busy_input_mode: queue/' "$TARGET"
+  else
+    sed -i '/^display:/a\  busy_input_mode: queue' "$TARGET"
+  fi
+else
+  printf '\ndisplay:\n  busy_input_mode: queue\n' >> "$TARGET"
+fi
+ENVF=.hermes-memory/.env
+touch "$ENVF"
+grep -q '^HERMES_GATEWAY_BUSY_TEXT_DEBOUNCE_SECONDS=' "$ENVF" || echo 'HERMES_GATEWAY_BUSY_TEXT_DEBOUNCE_SECONDS=10' >> "$ENVF"
+grep -q '^HERMES_GATEWAY_BUSY_TEXT_HARD_CAP_SECONDS=' "$ENVF" || echo 'HERMES_GATEWAY_BUSY_TEXT_HARD_CAP_SECONDS=20' >> "$ENVF"
+echo "batching: $(grep -E 'busy_input_mode' "$TARGET" | head -1 | tr -d ' ') $(grep -E 'BUSY_TEXT_(DEBOUNCE|HARD_CAP)' "$ENVF" | tr '\n' ' ')"
+
 PLUG_SRC=config/plugins/docmd
 if [ -f "$PLUG_SRC/__init__.py" ]; then
  mkdir -p .hermes-memory/plugins/docmd
