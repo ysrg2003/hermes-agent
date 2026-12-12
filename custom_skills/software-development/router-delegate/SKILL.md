@@ -29,6 +29,21 @@ failed commands, quote the test they meant to run, and describe diffs they did n
 parent therefore reads the actual diff and re-runs the actual gate. This is not distrust of a
 particular child, it is the same rule as reviewing a stranger's PR: verify before you believe.
 
+## 0. Load delegation-brief with this skill
+
+This skill is half of a pair. `delegation-brief` owns the brief itself: the four blocks, the
+leave-untouched list, the gates, the report contract, the rework delta and the baseline rule. This
+skill owns the loop around it: freeze, dispatch, review the diff, re-run the gate, two repairs, the
+parent lands. Both repeat the same four blocks, so a run that loads one and skips the other ends up
+with half the discipline and no sign that half is missing. Where they overlap,
+`delegation-brief` is the authority.
+
+Read `custom_skills/software-development/delegation-brief/SKILL.md` before writing the first brief
+of a run (inside the live session the same file is
+`.hermes-memory/skills/software-development/delegation-brief/SKILL.md`). If neither path can be
+read, say so and do not dispatch: a brief written without it is the failure this pair exists to
+prevent.
+
 ## 1. The four-block brief
 
 Every dispatch carries exactly four blocks. A brief missing one of them is not ready to send, and
