@@ -20,7 +20,7 @@ jobs:
         run: |
           set -o pipefail
           python3 - <<'PYEOF' 2>&1 | tee /tmp/pool.log
-          import importlib.util, json, os, sys
+          import importlib.util, json, os, sys, time
           os.environ.pop("HERMES_KEY_POOL", None)
           for k in list(os.environ):
               if k.startswith("HERMES_KEY_") or k.endswith("_API_KEY") or k.endswith("_API_KEYS"):
@@ -99,7 +99,7 @@ jobs:
                   os.environ.pop(k)
           os.environ["HERMES_KEY_POOL"] = json.dumps({"groq": ["g1"]})
           kp._state.clear()
-          kp._last_keyless = 0.0
+          kp._last_keyless = None
           seen = []
           def fake_keyless(url, payload, headers, timeout):
               seen.append("pollinations" if "pollinations" in url else "keyed")
@@ -116,6 +116,10 @@ jobs:
               check("keyless rung is throttled", False)
           except kp.PoolExhausted:
               check("keyless rung is throttled", True)
+          kp._last_keyless = None
+          check("keyless rung is ready on a fresh process", kp._keyless_ready("pollinations", kp.KEYLESS["pollinations"]))
+          kp._last_keyless = time.monotonic() - 1000
+          check("keyless rung is ready after the interval", kp._keyless_ready("pollinations", kp.KEYLESS["pollinations"]))
           check("status marks the keyless rung", kp.status().get("pollinations", {}).get("keyless") is True)
           print("ALL PASS" if ok else "SOME FAILED")
           sys.exit(0 if ok else 1)
