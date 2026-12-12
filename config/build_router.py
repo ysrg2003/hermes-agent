@@ -920,6 +920,39 @@ def discover_all():
 
     with open("/tmp/dynamic_router.yaml", "w") as f:
         f.write("\n".join(lines))
+
+    # Self-check before the gateway ever reads this file, so the live boot is never
+    # the first parse. If the yaml does not parse, or any deployment is left without
+    # a fallback, rewrite it in the alias-only shape that shipped before the
+    # per-rung entries, and say so loudly: a malformed router config takes the whole
+    # bot down, and a silent one would be worse.
+    try:
+        import yaml as _yaml
+        _doc = _yaml.safe_load("\n".join(lines))
+        _names = [m["model_name"] for m in _doc["model_list"]]
+        _fb = _doc["router_settings"]["fallbacks"]
+        _keys = [k for e in _fb for k in e.keys()]
+        _bad = [e for e in _fb if not isinstance(e, dict) or len(e) != 1
+                or not isinstance(list(e.values())[0], list)]
+        _missing = [n for n in _names if n not in _keys]
+        if _bad or _missing:
+            raise ValueError("fallbacks malformed or incomplete: bad=%r missing=%r"
+                             % (_bad[:3], _missing[:5]))
+        print("router yaml self-check: parsed, %d deployments, %d fallback entries, "
+              "every deployment covered" % (len(_names), len(_fb)))
+    except ImportError:
+        print("router yaml self-check skipped: pyyaml not importable here")
+    except Exception as _e:
+        print("router yaml self-check FAILED (%r); rewriting without the per-rung entries" % _e)
+        _safe = [ln for ln in lines if ln not in extra_fb]
+        with open("/tmp/dynamic_router.yaml", "w") as f:
+            f.write("\n".join(_safe))
+        try:
+            import yaml as _yaml2
+            _yaml2.safe_load(open("/tmp/dynamic_router.yaml").read())
+            print("router yaml rewritten in the alias-only shape and parses")
+        except Exception as _e2:
+            print("router yaml STILL unparsable (%r): the gateway will fail to start" % _e2)
     os.makedirs("knowledge", exist_ok=True)
     report += ["", "Task map lives in config.yaml (auxiliary + router_model). Owner rules:",
                "heavy tier RESERVED for programming/complex work (55268409); everyday",
