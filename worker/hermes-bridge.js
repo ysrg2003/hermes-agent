@@ -40,12 +40,99 @@ async function writeOutage(ghHeaders, state, sha) {
   } catch (e) { /* state is best effort, never a reason to skip the dispatch */ }
 }
 
-async function dispatchSession(ghRepoApi, ghHeaders) {
+// --- pending-message ledger -------------------------------------------------
+// A message delivered to this webhook is consumed: if the thin run never starts,
+// or starts and dies before it answers, nothing would ever retry it. So every
+// thin dispatch leaves a record in the private vault, and the five-minute cron
+// hands anything unclaimed (or claimed but never answered) to the full session.
+// One answer only: the thin job claims the entry as its first act, and marks it
+// answered immediately before it sends, so a fallback never speaks over a reply
+// that already went out.
+const PENDING_DIR = ".hermes-memory/pending/";
+
+function toB64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function fromB64(b64) {
+  const bin = atob((b64 || "").replace(/\n/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function pendingPath(chatId, messageId) {
+  return PENDING_DIR + chatId + "_" + messageId + ".json";
+}
+
+async function writePending(ghHeaders, chatId, messageId, text) {
+  const entry = { chat_id: chatId, message_id: messageId, text: text, state: "pending", at: new Date().toISOString() };
+  try {
+    const r = await fetch(VAULT_API + pendingPath(chatId, messageId), {
+      method: "PUT", headers: ghHeaders,
+      body: JSON.stringify({ message: "pending message " + messageId, content: toB64(JSON.stringify(entry)) })
+    });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function readPending(ghHeaders, path) {
+  try {
+    const r = await fetch(VAULT_API + path, { headers: ghHeaders });
+    if (!r.ok) return { entry: null, sha: null };
+    const j = await r.json();
+    return { entry: JSON.parse(fromB64(j.content) || "{}"), sha: j.sha };
+  } catch (e) {
+    return { entry: null, sha: null };
+  }
+}
+
+async function deletePending(ghHeaders, path, sha) {
+  try {
+    await fetch(VAULT_API + path, {
+      method: "DELETE", headers: ghHeaders,
+      body: JSON.stringify({ message: "ledger: clear " + path, sha: sha })
+    });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function ledgerSweep(ghRepoApi, ghHeaders, timeoutMin) {
+  let items = [];
+  try {
+    const r = await fetch(VAULT_API + PENDING_DIR, { headers: ghHeaders });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (Array.isArray(j)) items = j.filter(x => x.type === "file" && x.name.endsWith(".json"));
+  } catch (e) {
+    return;
+  }
+  for (const item of items) {
+    const path = PENDING_DIR + item.name;
+    const { entry, sha } = await readPending(ghHeaders, path);
+    if (!entry || !entry.at) { await deletePending(ghHeaders, path, sha); continue; }
+    const ageMin = (Date.now() - Date.parse(entry.at)) / 60000;
+    if (entry.state === "answered") { await deletePending(ghHeaders, path, sha); continue; }
+    if (ageMin < timeoutMin) continue;
+    const ok = await dispatchSession(ghRepoApi, ghHeaders, entry.text || "", "ledger_fallback");
+    await deletePending(ghHeaders, path, sha);
+    console.log("ledger_fallback message=" + entry.message_id + " state=" + entry.state + " age_min=" + ageMin.toFixed(1) + " dispatched=" + ok);
+  }
+}
+
+async function dispatchSession(ghRepoApi, ghHeaders, text, reason) {
   try {
     const r = await fetch(ghRepoApi + "/dispatches", {
       method: "POST",
       headers: ghHeaders,
-      body: JSON.stringify({ event_type: "wake_hermes", client_payload: { initial_prompt: "", reason: "watchdog_no_session" } })
+      body: JSON.stringify({ event_type: "wake_hermes", client_payload: { initial_prompt: text || "", reason: reason || "watchdog_no_session" } })
     });
     return r.status === 204;
   } catch (e) {
@@ -90,12 +177,15 @@ async function thinPathIsHealthy(ghRepoApi, ghHeaders) {
   }
 }
 
-async function dispatchThin(ghRepoApi, ghHeaders, text, chatId) {
+async function dispatchThin(ghRepoApi, ghHeaders, text, chatId, messageId) {
   try {
     const r = await fetch(ghRepoApi + "/actions/workflows/thin_answer.yml/dispatches", {
       method: "POST",
       headers: ghHeaders,
-      body: JSON.stringify({ ref: "main", inputs: { message_text: text, chat_id: String(chatId), dry_run: "0" } })
+      body: JSON.stringify({ ref: "main", inputs: {
+        message_text: text, chat_id: String(chatId),
+        message_id: String(messageId), dry_run: "0"
+      } })
     });
     return r.status === 204;
   } catch (e) {
@@ -151,9 +241,14 @@ export default {
       const runsData0 = runsRes0.ok ? await runsRes0.json() : {};
       const liveSession = (runsData0.workflow_runs || []).find(r => r.status !== "completed");
       if (healthy && !liveSession) {
-        const sent = await dispatchThin(ghRepoApi, ghHeaders, message.text, message.chat.id);
-        console.log("route=" + (sent ? "thin" : "full") + " reason=" + (sent ? "plain_text" : "thin_dispatch_failed") + " chat=" + message.chat.id + " len=" + message.text.length);
-        if (sent) return new Response("OK");
+        const recorded = await writePending(ghHeaders, message.chat.id, message.message_id, message.text);
+        const sent = recorded && await dispatchThin(ghRepoApi, ghHeaders, message.text, message.chat.id, message.message_id);
+        if (sent) {
+          console.log("route=thin reason=plain_text chat=" + message.chat.id + " len=" + message.text.length + " msg=" + message.message_id);
+          return new Response("OK");
+        }
+        if (recorded) await deletePending(ghHeaders, pendingPath(message.chat.id, message.message_id), null);
+        console.log("route=full reason=thin_dispatch_failed chat=" + message.chat.id + " len=" + message.text.length);
       } else {
         console.log("route=full reason=" + (liveSession ? "session_live" : "thin_unhealthy") + " chat=" + message.chat.id + " len=" + message.text.length);
       }
@@ -261,6 +356,10 @@ export default {
       console.log("watchdog: PAUSED set by /stop, not dispatching");
       return;
     }
+
+    // Ledger sweep: any message that a thin run claimed or never claimed, and
+    // that nobody answered inside the window, goes to the full session.
+    await ledgerSweep(ghRepoApi, ghHeaders, Number(env.PENDING_TIMEOUT_MINUTES || "8"));
 
     const dispatched = await dispatchSession(ghRepoApi, ghHeaders);
     console.log("watchdog: no active run, dispatch " + (dispatched ? "sent" : "FAILED"));
