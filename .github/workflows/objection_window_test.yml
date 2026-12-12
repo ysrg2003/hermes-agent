@@ -91,6 +91,25 @@ jobs:
           check("status lists only open windows", all(s["kind"] for s in ow.status()))
           log = open(os.path.join(home, "session-logs", "objection-windows.log")).read()
           check("log records open, replies and runs", log.count("opened") >= 4 and "ran id=" in log)
+          # ---- tool wiring: the call site
+          os.environ["CHAT_ID"] = "77"
+          ow._send_notice = lambda chat, text: True
+          t1 = 2000000.0
+          r1 = ow.guard_tool_call("send_email", {"to": "sara@example.com"}, now=t1)
+          check("irreversible tool is blocked", r1 and r1.get("action") == "block")
+          check("block opens a window with the real target", any("sara@example.com" in w["description"] for w in ow.status()))
+          r2 = ow.guard_tool_call("send_email", {"to": "sara@example.com"}, now=t1 + 30)
+          check("still blocked inside the window", r2 and r2.get("action") == "block" and "مدة" in r2["message"])
+          r3 = ow.guard_tool_call("send_email", {"to": "sara@example.com"}, now=t1 + 400)
+          check("allowed after the window", r3 is None)
+          r4 = ow.guard_tool_call("read_file", {"path": "x"}, now=t1)
+          check("reversible tool is never blocked", r4 is None)
+          ow.guard_tool_call("delete_file", {"path": "proj"}, now=t1)
+          r5 = ow.guard_tool_call("delete_file", {"path": "proj"}, now=t1 + 400)
+          check("permanent delete stays blocked at cap 0", r5 and r5.get("action") == "block")
+          ow._send_notice = lambda chat, text: False
+          r6 = ow.guard_tool_call("send_sms", {"to": "+2010"}, now=t1)
+          check("failed notice fails closed", r6 and r6.get("action") == "block" and "مش قادر" in r6["message"])
           print("ALL PASS" if ok else "SOME FAILED")
           sys.exit(0 if ok else 1)
           PYEOF
