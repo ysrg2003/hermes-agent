@@ -1,17 +1,28 @@
 name: thin chat path timing
 
-# Experiment, measurement only. The bot's cold start is ~5m46s and about 5m20s of
-# that is pulling the image. This job never pulls it: python, the agent package
-# and config/ only, with a thin OpenAI-compatible proxy backed by the key pool.
-# It uses a dummy Telegram token on purpose - a second real poller would fight
-# the live session for updates and could swallow his messages - so what it times
-# is everything except the Telegram handshake, which the full path does in about
-# a second.
+# Two modes. "measure" is the safe one: python, the agent package and config/
+# only, no image pull, dummy Telegram token so a second poller can never fight
+# the live session. "live" uses the real token for one bounded window and is
+# only safe while no session is in progress - session_chain.yml stands down
+# while any run of this workflow is in flight, so the poller stays single.
+#
+# Why the thin path exists: about 5m20s of the current 5m46s cold start is
+# pulling the 1.1 GB image. This job never pulls it.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'measure (dummy token, no poller) or live (real token, bounded window)'
+        required: true
+        default: 'measure'
+      window_seconds:
+        description: 'how long the live gateway keeps answering before it exits'
+        required: false
+        default: '240'
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   thin:
@@ -24,33 +35,67 @@ jobs:
           python-version: '3.12'
       - name: Time the thin path
         env:
-          TELEGRAM_BOT_TOKEN: '000000:dummy-token-for-timing-only'
+          MODE: ${{ inputs.mode }}
+          WINDOW: ${{ inputs.window_seconds }}
+          REAL_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          ALLOWED: ${{ secrets.MY_CHAT_ID }}
           HERMES_HOME: /tmp/thin-home
         run: |
           set +e
           T0=$(date +%s)
-          echo "t0=$T0 phase=job-start" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "mode=$MODE t0=$T0 phase=job-start" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -m pip install -q --upgrade pip > /tmp/pip.log 2>&1
           T1=$(date +%s); echo "pip_upgrade_seconds=$((T1-T0))" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -m pip install -q hermes-agent >> /tmp/pip.log 2>&1
           RC=$?; T2=$(date +%s)
           echo "agent_install_exit=$RC agent_install_seconds=$((T2-T0))" | tee -a "$GITHUB_STEP_SUMMARY"
-          tail -5 /tmp/pip.log >> "$GITHUB_STEP_SUMMARY"
           python3 config/thin_proxy.py --port 4000 > /tmp/proxy.log 2>&1 &
           sleep 2
           curl -sf http://127.0.0.1:4000/health && echo " proxy_ok" | tee -a "$GITHUB_STEP_SUMMARY"
           T3=$(date +%s); echo "proxy_ready_seconds=$((T3-T0))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$MODE" = "live" ]; then
+            if [ -z "${REAL_TOKEN:-}" ]; then
+              echo "live mode without a token: refusing" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            # Poller probe. A getUpdates call without an offset does not confirm
+            # anything, so a message waiting there stays queued for whoever polls
+            # next. 409 means another process owns the update stream right now.
+            PROBE=$(curl -s --max-time 25 "https://api.telegram.org/bot${REAL_TOKEN}/getUpdates?timeout=0&limit=5")
+            OK=$(printf '%s' "$PROBE" | jq -r '.ok' 2>/dev/null)
+            DESC=$(printf '%s' "$PROBE" | jq -r '.description // ""' 2>/dev/null)
+            PENDING=$(printf '%s' "$PROBE" | jq -r '.result | length' 2>/dev/null)
+            echo "poller_probe_ok=$OK pending_updates=${PENDING:-?} desc=$DESC" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$OK" != "true" ]; then
+              echo "another poller owns the stream, or the token is bad: exiting without connecting" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            export TELEGRAM_BOT_TOKEN="$REAL_TOKEN"
+            [ -n "${ALLOWED:-}" ] && export TELEGRAM_ALLOWED_USERS="$ALLOWED"
+          else
+            export TELEGRAM_BOT_TOKEN='000000:dummy-token-for-timing-only'
+          fi
+
           ( hermes gateway run > /tmp/gw.log 2>&1 & echo $! > /tmp/gw.pid )
+          CONNECTED=0
           for i in $(seq 1 60); do
-            if grep -qiE "gateway (started|listening)|Connected to Telegram|polling mode" /tmp/gw.log 2>/dev/null; then break; fi
+            if grep -q "Connected to Telegram" /tmp/gw.log 2>/dev/null; then CONNECTED=1; break; fi
+            if grep -qE "Gateway started with no connected platforms|failed to connect" /tmp/gw.log 2>/dev/null; then break; fi
             sleep 2
           done
           T4=$(date +%s)
-          echo "gateway_first_ready_seconds=$((T4-T0))" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "--- first 25 gateway lines ---" >> "$GITHUB_STEP_SUMMARY"
-          head -25 /tmp/gw.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
-          echo "--- proxy ---" >> "$GITHUB_STEP_SUMMARY"
-          head -5 /tmp/proxy.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+          echo "connected_to_telegram=$CONNECTED seconds_to_connect=$((T4-T0))" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = "live" ] && [ "$CONNECTED" = "1" ]; then
+            echo "answering for ${WINDOW}s; anything he sends now is served by this job" | tee -a "$GITHUB_STEP_SUMMARY"
+            END=$(( $(date +%s) + WINDOW ))
+            while [ "$(date +%s)" -lt "$END" ]; do
+              if ! kill -0 "$(cat /tmp/gw.pid)" 2>/dev/null; then echo "gateway exited during the window" | tee -a "$GITHUB_STEP_SUMMARY"; break; fi
+              sleep 10
+            done
+            echo "handled_turns=$(grep -ciE 'message|reply' /tmp/gw.log 2>/dev/null)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "--- gateway log tail ---" >> "$GITHUB_STEP_SUMMARY"
+          tail -30 /tmp/gw.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
           kill "$(cat /tmp/gw.pid)" 2>/dev/null
           pkill -f thin_proxy.py 2>/dev/null
           exit 0
