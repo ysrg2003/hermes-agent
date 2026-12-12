@@ -35,6 +35,36 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
+          # A wedged tail is not a live session. Run #117 on 2026-12-12 sat in its
+          # shutdown flush for hours, holding the concurrency group, so this chain
+          # could not replace it and the bot stayed dark; #122 ran six hours past
+          # its job timeout in the same shape. Before deciding anything, look at the
+          # in-progress run's own steps: if the gateway step has ALREADY completed
+          # and the run has sat past five minutes since, the gateway is not answering
+          # and only the tail is left, so cancel it and let the logic below dispatch
+          # the successor. A run whose gateway step is still in progress is never
+          # touched, because that is a working bot.
+          NOW=$(date -u +%s)
+          for ID in $(gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=5" \
+              --jq '.workflow_runs[] | select(.status=="in_progress") | .id' 2>/dev/null); do
+            GW=$(gh api "repos/$REPO/actions/runs/$ID/jobs" \
+              --jq '[.jobs[0].steps[] | select(.name | test("Run model router and live Hermes gateway"))][0] | "\(.status // "missing") \(.completed_at // "")"' 2>/dev/null)
+            GW_STATUS=${GW%% *}
+            GW_DONE=${GW#* }
+            if [ "$GW_STATUS" != "completed" ] || [ -z "$GW_DONE" ]; then
+              echo "wedged check: run=$ID gateway_step=${GW_STATUS:-unreadable}, leaving it alone"
+              continue
+            fi
+            DONE_TS=$(date -u -d "$GW_DONE" +%s 2>/dev/null || echo 0)
+            SAT=$((NOW - DONE_TS))
+            echo "wedged check: run=$ID gateway_finished_${SAT}s_ago"
+            if [ "$SAT" -ge 300 ]; then
+              echo "wedged_session: cancelling run=$ID, sat ${SAT}s past its gateway step"
+              gh api -X POST "repos/$REPO/actions/runs/$ID/cancel" >/dev/null 2>&1 \
+                || echo "wedged_session: cancel failed for $ID"
+              sleep 8
+            fi
+          done
           # While a thin-path timing run is in flight it owns the Telegram poller, so
           # this chain must not start a session that would compete for it. The marker
           # is that run itself, so it clears when the run ends and nothing has to be
