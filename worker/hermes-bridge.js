@@ -63,6 +63,46 @@ async function alarm(tgBase, env, text) {
   }
 }
 
+function needsFullSession(message) {
+  // Conservative on purpose: anything that is not plain text of ordinary length
+  // goes to the full session, and so does anything this worker cannot classify.
+  // A slow correct answer beats a fast wrong one.
+  if (!message || typeof message.text !== "string") return true;   // photo, voice, document, sticker
+  const text = message.text.trim();
+  if (!text) return true;
+  if (text.startsWith("/")) return true;                           // commands are the gateway's
+  if (text.length > 600) return true;                              // long requests usually mean work
+  return false;
+}
+
+async function thinPathIsHealthy(ghRepoApi, ghHeaders) {
+  // Two failures in a row on real messages means the fast path is broken; route to
+  // the full session until it proves itself again.
+  try {
+    const r = await fetch(ghRepoApi + "/actions/workflows/thin_answer.yml/runs?per_page=2", { headers: ghHeaders });
+    if (!r.ok) return true;                                        // cannot read: do not block the fast path
+    const data = await r.json();
+    const runs = data.workflow_runs || [];
+    if (runs.length < 2) return true;
+    return !runs.every(x => x.conclusion === "failure");
+  } catch (e) {
+    return true;
+  }
+}
+
+async function dispatchThin(ghRepoApi, ghHeaders, text, chatId) {
+  try {
+    const r = await fetch(ghRepoApi + "/actions/workflows/thin_answer.yml/dispatches", {
+      method: "POST",
+      headers: ghHeaders,
+      body: JSON.stringify({ ref: "main", inputs: { message_text: text, chat_id: String(chatId), dry_run: "0" } })
+    });
+    return r.status === 204;
+  } catch (e) {
+    return false;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -100,6 +140,26 @@ export default {
       "Accept": "application/vnd.github+json",
       "User-Agent": "Hermes-Smart-Bridge"
     };
+
+    // Thin first for an ordinary message: a plain-text turn is answered by a job
+    // that boots in about ten seconds instead of one that pulls a 1.1 GB image.
+    // The webhook stays here, so the next message routes the same way and no
+    // second poller ever exists.
+    if (!needsFullSession(message)) {
+      const healthy = await thinPathIsHealthy(ghRepoApi, ghHeaders);
+      const runsRes0 = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=5", { headers: ghHeaders });
+      const runsData0 = runsRes0.ok ? await runsRes0.json() : {};
+      const liveSession = (runsData0.workflow_runs || []).find(r => r.status !== "completed");
+      if (healthy && !liveSession) {
+        const sent = await dispatchThin(ghRepoApi, ghHeaders, message.text, message.chat.id);
+        console.log("route=" + (sent ? "thin" : "full") + " reason=" + (sent ? "plain_text" : "thin_dispatch_failed") + " chat=" + message.chat.id + " len=" + message.text.length);
+        if (sent) return new Response("OK");
+      } else {
+        console.log("route=full reason=" + (liveSession ? "session_live" : "thin_unhealthy") + " chat=" + message.chat.id + " len=" + message.text.length);
+      }
+    } else {
+      console.log("route=full reason=needs_session chat=" + message.chat.id);
+    }
 
     // Same scoped query as the watchdog: only the session workflow, and any status other
     // than "completed" counts as active (a run held by the concurrency group sits at
