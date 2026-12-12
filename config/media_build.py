@@ -60,6 +60,40 @@ FEMALE = {
     "ke": {"calm": "en-KE-AsiliaNeural", "promo": "en-KE-AsiliaNeural"},
 }
 
+# Arabic: one male and one female voice per dialect region. Egyptian is the
+# default because that is the dialect he speaks. edge-tts carries these free.
+AR_MALE = {"eg": "ar-EG-ShakirNeural", "sa": "ar-SA-HamedNeural", "ae": "ar-AE-HamdanNeural",
+           "jo": "ar-JO-TaimNeural", "lb": "ar-LB-RamiNeural", "ma": "ar-MA-JamalNeural",
+           "iq": "ar-IQ-BasselNeural", "kw": "ar-KW-FahedNeural", "om": "ar-OM-AbdullahNeural",
+           "qa": "ar-QA-MoazNeural", "sy": "ar-SY-LaithNeural", "tn": "ar-TN-HediNeural",
+           "ye": "ar-YE-SalehNeural", "dz": "ar-DZ-IsmaelNeural", "bh": "ar-BH-AliNeural",
+           "ly": "ar-LY-OmarNeural"}
+AR_FEMALE = {"eg": "ar-EG-SalmaNeural", "sa": "ar-SA-ZariyahNeural", "ae": "ar-AE-FatimaNeural",
+             "jo": "ar-JO-SanaNeural", "lb": "ar-LB-LaylaNeural", "ma": "ar-MA-MounaNeural",
+             "iq": "ar-IQ-RanaNeural", "kw": "ar-KW-NouraNeural", "om": "ar-OM-AyshaNeural",
+             "qa": "ar-QA-AmalNeural", "sy": "ar-SY-AmanyNeural", "tn": "ar-TN-ReemNeural",
+             "ye": "ar-YE-MaryamNeural", "dz": "ar-DZ-AminaNeural", "bh": "ar-BH-LailaNeural",
+             "ly": "ar-LY-ImanNeural"}
+
+# Fonts: DejaVu has no Arabic glyphs, so Arabic text needs its own family. Both
+# live in the distro's noto package; the build says plainly if one is missing.
+FONTS = {
+    "en": {"family": "DejaVu Sans", "dir": "/usr/share/fonts/truetype/dejavu",
+           "probe": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "size": 56, "wrap": 36},
+    "ar": {"family": "Noto Naskh Arabic", "dir": "/usr/share/fonts/truetype/noto",
+           "probe": "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf", "size": 62, "wrap": 30},
+}
+
+
+def lang_of(text):
+    """Arabic if a fifth of the letters are Arabic, else English."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return "en"
+    arabic = sum(1 for c in letters if '\u0600' <= c <= '\u06ff')
+    return "ar" if arabic / len(letters) >= 0.2 else "en"
+
+
 # pace: how the tone moves the speaking rate, and the pitch nudge in Hz
 TONE = {
     "calm":   {"rate": -4, "pitch": -2, "accent_style": "calm"},
@@ -81,10 +115,14 @@ def sh(cmd):
     subprocess.run(cmd, check=True)
 
 
-def pick_voice(gender, accent, tone, explicit=None):
-    """Explicit voice wins; otherwise gender + accent + tone decide."""
+def pick_voice(gender, accent, tone, explicit=None, lang="en"):
+    """Explicit voice wins; otherwise language + gender + accent + tone decide."""
     if explicit:
         return explicit, "explicit"
+    if lang == "ar":
+        table = AR_MALE if gender == "male" else AR_FEMALE
+        voice = table.get(accent) or table["eg"]
+        return voice, "ar/%s/%s" % (gender, accent if accent in table else "eg")
     table = MALE if gender == "male" else FEMALE
     row = table.get(accent) or table["us"]
     key = TONE.get(tone, TONE["calm"])["accent_style"]
@@ -193,7 +231,14 @@ def ts(t):
     return "%d:%02d:%05.2f" % (h, m, s)
 
 
-def write_ass(path, cues, title, total):
+def write_ass(path, cues, title, total, font=None, rtl=False):
+    font = font or FONTS["en"]
+    family = font["family"]
+    size = font["size"]
+    # Letter spacing > 0 breaks Arabic shaping and bidi in libass: the line
+    # comes out with its words in visual left-to-right order. Measured on
+    # 2026-12-12; Arabic runs at spacing 0 and renders correctly.
+    spacing = "0" if rtl else "0.4"
     head = """[Script Info]
 ScriptType: v4.00+
 PlayResX: %d
@@ -203,19 +248,19 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,DejaVu Sans,56,&H00FFFFFF,&H00FFFFFF,&H00141414,&HA0000000,0,0,0,0,100,100,0.4,0,1,3,1.5,2,190,190,96,1
-Style: Title,DejaVu Sans,52,&H00EAF2FF,&H00EAF2FF,&H00101010,&H00000000,-1,0,0,0,100,100,1.2,0,1,2.5,1,8,140,140,88,1
+Style: Caption,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00141414,&HA0000000,0,0,0,0,100,100,%s,0,1,3,1.5,2,190,190,96,1
+Style: Title,%s,%d,&H00EAF2FF,&H00EAF2FF,&H00101010,&H00000000,-1,0,0,0,100,100,%s,0,1,2.5,1,8,140,140,88,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-""" % (W, H)
+""" % (W, H, family, size, spacing, family, max(40, size - 4), spacing)
     lines = [head]
     if title:
         lines.append("Dialogue: 1,%s,%s,Title,,0,0,0,,{\\fad(700,600)}%s\n"
                      % (ts(0.4), ts(min(4.2, total - 0.2)), title))
     for c in cues:
         lines.append("Dialogue: 0,%s,%s,Caption,,0,0,0,,{\\fad(60,60)}%s\n"
-                     % (ts(c["start"]), ts(c["end"]), two_lines(c["text"])))
+                     % (ts(c["start"]), ts(c["end"]), two_lines(c["text"], font["wrap"])))
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("".join(lines))
 
@@ -250,7 +295,8 @@ def main():
     ap.add_argument("--gender", default="male", choices=["male", "female"])
     ap.add_argument("--tone", default="auto",
                     choices=["auto"] + sorted(TONE))
-    ap.add_argument("--accent", default="us", choices=sorted(MALE))
+    ap.add_argument("--accent", default=None,
+                    help="us/gb/au/... for English, eg/sa/ae/... for Arabic")
     ap.add_argument("--pace", default="normal", choices=["slow", "normal", "fast"])
     ap.add_argument("--voice", default=None, help="explicit edge-tts voice name")
     ap.add_argument("--list-voices", action="store_true")
@@ -270,8 +316,15 @@ def main():
         return 2
     text = " ".join(text.split())
 
+    lang = lang_of(text)
+    font = FONTS[lang]
+    if not os.path.exists(font["probe"]):
+        print("FONT MISSING: %s (%s) - refusing to draw %s text with a font that has no glyphs for it"
+              % (font["probe"], font["family"], lang))
+        return 3
+    accent = args.accent or ("eg" if lang == "ar" else "us")
     tone = detect_tone(text) if args.tone == "auto" else args.tone
-    voice, why = pick_voice(args.gender, args.accent, tone, args.voice)
+    voice, why = pick_voice(args.gender, accent, tone, args.voice, lang)
     rate = TONE.get(tone, TONE["calm"])["rate"] + {"slow": -12, "normal": 0, "fast": 10}[args.pace]
     pitch = TONE.get(tone, TONE["calm"])["pitch"]
 
@@ -280,9 +333,11 @@ def main():
     words, nbytes = asyncio.run(synth(text, voice, rate, pitch, mp3))
     total = duration_of(mp3) + 0.35
     cues = cues_from_words(words, text)
-    write_ass(ass, cues, args.title, total)
+    write_ass(ass, cues, args.title, total, font=font, rtl=(lang == "ar"))
     write_srt(srt, cues)
 
+    print("lang: %s  font: %s (%s)  wrap: %d chars"
+          % (lang, font["family"], font["probe"].split("/")[-1], font["wrap"]))
     print("voice: %s (%s) tone=%s rate=%+d%% pitch=%+dHz pace=%s"
           % (voice, why, tone, rate, pitch, args.pace))
     print("tts: %d word marks, %d bytes, %.2fs" % (len(words), nbytes, total))
@@ -290,7 +345,7 @@ def main():
           % (len(cues), cues[0]["start"], cues[0]["end"], cues[-1]["end"]))
 
     half = (total + 0.8) / 2.0
-    fonts = "/usr/share/fonts/truetype/dejavu"
+    fonts = font["dir"]
     fc = (
         "[0:v]format=yuv420p,trim=duration=%.3f,setpts=PTS-STARTPTS[a];"
         "[1:v]format=yuv420p,trim=duration=%.3f,setpts=PTS-STARTPTS[b];"
