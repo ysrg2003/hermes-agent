@@ -67,6 +67,9 @@ jobs:
           check("walked past two rate-limited providers", {"groq", "cerebras"}.issubset(set(calls)))
           st = kp.status()
           check("429 marks the key cooling", st["groq"]["ready"] < st["groq"]["keys"] or st["zedd"]["ready"] == 0)
+          exp = kp.export_style()
+          check("export uses provider-native names", exp.get("GROQ_API_KEY") == "g1" and exp.get("GROQ_API_KEY_2") == "g2")
+          check("export covers every provider", {"CEREBRAS_API_KEY", "ZEDD_API_KEY"}.issubset(set(exp)))
           check("status carries no key material", "g1" not in json.dumps(st) and "c1" not in json.dumps(st))
 
           def fake_all_429(url, payload, headers, timeout):
