@@ -28,6 +28,10 @@ import image_styles  # noqa: E402
 
 BASE = "https://image.pollinations.ai/prompt/%s"
 REFERRER = "hermes-agent"
+# The free route answers 402 when it wants a pause, not when the request is wrong.
+# Measured 2026-12-12: one image per request only when spaced out; 15s/25s/40s/60s
+# of backoff got an image through on its third attempt.
+BACKOFF = [15, 25, 40, 60]
 ROUTE = {"model": "flux", "referrer": REFERRER}
 
 
@@ -41,7 +45,7 @@ def _url(prompt, width, height, seed=None, extra=None):
     return (BASE % urllib.parse.quote(prompt)) + "?" + urllib.parse.urlencode(q)
 
 
-def fetch(prompt, out_path, width=1024, height=1024, seed=None, attempts=3):
+def fetch(prompt, out_path, width=1024, height=1024, seed=None, attempts=5):
     """One image, with retries. Returns (bytes, seconds, url, attempt_used)."""
     last = None
     for i in range(attempts):
@@ -61,7 +65,7 @@ def fetch(prompt, out_path, width=1024, height=1024, seed=None, attempts=3):
         except Exception as exc:  # network, timeout, small body
             last = "%s: %s" % (type(exc).__name__, str(exc)[:80])
         if i < attempts - 1:
-            time.sleep(5 * (i + 1))
+            time.sleep(BACKOFF[min(i, len(BACKOFF) - 1)])
     raise RuntimeError(last or "unknown error")
 
 
@@ -93,8 +97,10 @@ def main():
     ap.add_argument("--width", type=int, default=1024)
     ap.add_argument("--height", type=int, default=1024)
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--attempts", type=int, default=5)
     ap.add_argument("--probe", action="store_true")
     ap.add_argument("--manifest", default=None, help="write JSON of what was made")
+    ap.add_argument("--delay", type=int, default=6, help="seconds between styles")
     args = ap.parse_args()
 
     if args.probe:
@@ -112,12 +118,14 @@ def main():
         return 2
 
     made, failed = [], []
-    for style in wanted:
+    for idx, style in enumerate(wanted):
+        if idx and args.delay:
+            time.sleep(args.delay)
         key = image_styles.resolve(style)
         prompt = image_styles.build_prompt(args.subject, key)
         out = os.path.join(args.outdir, "%s.jpg" % key)
         try:
-            size, secs, url, attempt = fetch(prompt, out, args.width, args.height, args.seed)
+            size, secs, url, attempt = fetch(prompt, out, args.width, args.height, args.seed, args.attempts)
             print("image: style=%s bytes=%d %.1fs attempt=%d -> %s" % (key, size, secs, attempt, out))
             print("  prompt: %s" % prompt)
             made.append({"style": key, "prompt": prompt, "path": out, "bytes": size})
