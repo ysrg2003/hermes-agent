@@ -27,7 +27,7 @@ jobs:
           python3 config/image_build.py \
             --subject "a lighthouse on a rocky coast at dawn" \
             --styles photo,anime,watercolor,3d \
-            --outdir /tmp/img --manifest /tmp/img/manifest.json > /tmp/img.log 2>&1
+            --outdir /tmp/img --manifest /tmp/img/manifest.json --delay 12 > /tmp/img.log 2>&1
           rc=$?
           cat /tmp/img.log
           { echo '### images'; echo '```'; cat /tmp/img.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
