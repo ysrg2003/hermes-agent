@@ -28,6 +28,7 @@ jobs:
           os.environ["HERMES_KEY_POOL"] = json.dumps({"groq": ["g1", "g2"], "cerebras": ["c1"]})
           os.environ["HERMES_KEY_ZEDD__1"] = "z1"
           os.environ["HERMES_KEY_ZEDD_BASE_URL"] = "https://zedd.example/v1"
+          os.environ["HERMES_KEY_ZEDD_MODEL"] = "zedd-model-1"
           spec = importlib.util.spec_from_file_location("kp", "config/key_pool.py")
           kp = importlib.util.module_from_spec(spec); spec.loader.exec_module(kp)
 
@@ -40,6 +41,7 @@ jobs:
           check("discovers json pool", set(kp._providers()) == {"groq", "cerebras", "zedd"})
           check("discovers per-key vars", kp._providers()["groq"] == ["g1", "g2"])
           check("unknown provider needs base url", kp._base_url("zedd") == "https://zedd.example/v1")
+          check("unknown provider takes its model from the env", kp._model("zedd") == "zedd-model-1")
 
           cands = kp.candidates()
           check("first two picks are different providers", len(cands) >= 2 and cands[0][0] != cands[1][0])
@@ -47,15 +49,22 @@ jobs:
 
           calls = []
           def fake_429_then_ok(url, payload, headers, timeout):
+              # Deterministic: everything is rate limited except zedd, so the pool has to
+              # walk past two providers before it can answer. (The first version of this
+              # test passed locally by luck of the shuffle and failed in CI.)
               prov = "groq" if "groq" in url else ("cerebras" if "cerebras" in url else "zedd")
               calls.append(prov)
-              if prov in ("groq", "zedd"):
+              if prov != "zedd":
                   return 429, '{"error": "rate_limit_exceeded for organization org-abc"}'
-              return 200, json.dumps({"choices": [{"message": {"content": "hello from cerebras"}}]})
+              return 200, json.dumps({"choices": [{"message": {"content": "hello from zedd"}}]})
           kp._post = fake_429_then_ok
+          # Fixed order so the walk is provable instead of depending on the shuffle.
+          _real = kp.candidates
+          kp.candidates = lambda provider=None: [("groq", "g1"), ("cerebras", "c1"), ("zedd", "z1")]
           out = kp.complete([{"role": "user", "content": "hi"}])
-          check("falls through 429 to a working provider", out == "hello from cerebras")
-          check("tried more than one provider", len(set(calls)) >= 2)
+          check("falls through 429 to a working provider", out == "hello from zedd")
+          kp.candidates = _real
+          check("walked past two rate-limited providers", {"groq", "cerebras"}.issubset(set(calls)))
           st = kp.status()
           check("429 marks the key cooling", st["groq"]["ready"] < st["groq"]["keys"] or st["zedd"]["ready"] == 0)
           check("status carries no key material", "g1" not in json.dumps(st) and "c1" not in json.dumps(st))
