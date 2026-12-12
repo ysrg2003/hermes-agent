@@ -1,0 +1,59 @@
+name: bot media test
+
+# Owner via main 2026-12-12: one real clip the bot makes itself - free neural TTS,
+# subtitles timed to its own audio, burned into the picture - delivered to his chat.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (ffmpeg + free neural TTS)
+        run: |
+          command -v ffmpeg && ffmpeg -version | head -1
+          pip install -q edge-tts 2>&1 | tail -2
+          python3 -c "import edge_tts; print('edge-tts ready')"
+      - name: Write the script
+        run: |
+          cat > /tmp/script.txt <<'TXT'
+          This clip was made by your bot on a plain Ubuntu runner. It wrote the script, spoke it with a free neural voice, timed every subtitle to its own audio, and burned the captions into the picture with ffmpeg. No paid key, and nothing typed by hand.
+          TXT
+          wc -w /tmp/script.txt
+      - name: Build the clip
+        run: |
+          python3 config/media_build.py --script-file /tmp/script.txt --out /tmp/clip.mp4 2>&1 | tee /tmp/media.log
+          ls -l /tmp/clip.mp4 /tmp/clip.mp4.srt
+          { echo '```'; cat /tmp/media.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Deliver to his chat
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          python3 - <<'PYEOF' 2>&1 | tee /tmp/deliver.log
+          import json, os, urllib.request
+          token = os.environ['TELEGRAM_TOKEN']
+          chat = '9250975826'
+          caption = ('اختبار من البوت نفسه: فيديو قصير عمله البوت على السيرفر - صوت نورالي مجاني، '
+                     'والترجمة متوقّتة على الصوت نفسه ومحرّقة في الصورة. ده اختبار لقدرة الميديا، مش شغل حقيقي.')
+          boundary = '----hermesmedia'
+          parts = []
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n%s\r\n' % (boundary, chat)).encode())
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="caption"\r\n\r\n%s\r\n' % (boundary, caption)).encode())
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="supports_streaming"\r\n\r\ntrue\r\n' % boundary).encode())
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="video"; filename="hermes-test-clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n' % boundary).encode())
+          parts.append(open('/tmp/clip.mp4', 'rb').read())
+          parts.append(('\r\n--%s--\r\n' % boundary).encode())
+          body = b''.join(parts)
+          req = urllib.request.Request('https://api.telegram.org/bot%s/sendVideo' % token, data=body,
+                                       headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
+          with urllib.request.urlopen(req, timeout=120) as r:
+              out = json.loads(r.read().decode())
+          print('telegram ok:', out.get('ok'), 'message_id:', (out.get('result') or {}).get('message_id'))
+          print('delivered caption:', caption[:50])
+          PYEOF
+          { echo '```'; cat /tmp/deliver.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
