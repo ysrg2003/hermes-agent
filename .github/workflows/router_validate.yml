@@ -1,0 +1,75 @@
+name: router validate
+
+# Parses the router config the gateway will actually load, with the same loader
+# (LiteLLM) and real keys, so the live boot is never the first parse. Read-only:
+# no Telegram, no session, nothing touches the bot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate the router config with real keys
+        env:
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
+          GEMINI_KEY_1: ${{ secrets.GEMINI_KEY_1 }}
+          GEMINI_KEY_2: ${{ secrets.GEMINI_KEY_2 }}
+          NVIDIA_KEY_2: ${{ secrets.NVIDIA_KEY_2 }}
+          COHERE_KEY_4: ${{ secrets.COHERE_KEY_4 }}
+          CEREBRAS_KEY_1: ${{ secrets.CEREBRAS_KEY_1 }}
+        run: |
+          set +e
+          python3 -m pip install -q pyyaml 'litellm[proxy]' 2>&1 | tail -2
+          cd "$GITHUB_WORKSPACE"
+          python3 config/build_router.py 2>&1 | tail -12 | tee /tmp/gen.log
+          echo "--- generated ---" >> /tmp/gen.log
+          wc -l /tmp/dynamic_router.yaml >> /tmp/gen.log 2>&1
+          { echo '```'; cat /tmp/gen.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Parse and load it the way the gateway does
+        run: |
+          set +e
+          python3 - <<'PYEOF' 2>&1 | tee /tmp/val.log
+          import json, os, sys, yaml
+          path = "/tmp/dynamic_router.yaml"
+          raw = open(path).read()
+          doc = yaml.safe_load(raw)
+          names = [m["model_name"] for m in doc["model_list"]]
+          fb = doc["router_settings"]["fallbacks"]
+          keys = [k for e in fb for k in e.keys()]
+          missing = [n for n in names if n not in keys]
+          bad = [e for e in fb if not isinstance(e, dict) or len(e) != 1
+                 or not isinstance(list(e.values())[0], list)]
+          print("PARSE ok: deployments=%d fallback_entries=%d" % (len(names), len(fb)))
+          print("deployments without a fallback: %s" % (missing or "none"))
+          print("malformed fallback entries: %s" % (bad[:3] or "none"))
+          print("sample rungs: %s" % [k for k in keys if k.startswith(("light-", "fast-", "heavy-", "vision-"))][:8])
+          ok = not missing and not bad
+          # LiteLLM's own loader: the same object the proxy builds at boot.
+          try:
+              from litellm import Router
+              Router(model_list=doc["model_list"],
+                     fallbacks=fb,
+                     num_retries=1,
+                     allowed_fails=2,
+                     cooldown_time=120,
+                     timeout=45)
+              print("LITELLM Router accepted the config")
+          except Exception as e:
+              print("LITELLM Router rejected it: %r" % e)
+              ok = False
+          print("VERDICT: %s" % ("VALID" if ok else "INVALID"))
+          sys.exit(0 if ok else 1)
+          PYEOF
+          rc=$?
+          echo "validate_exit=$rc"
+          { echo '```'; cat /tmp/val.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
