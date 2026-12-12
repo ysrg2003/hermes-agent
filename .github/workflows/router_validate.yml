@@ -45,7 +45,8 @@ jobs:
           names = [m["model_name"] for m in doc["model_list"]]
           fb = doc["router_settings"]["fallbacks"]
           keys = [k for e in fb for k in e.keys()]
-          missing = [n for n in names if n not in keys]
+          # last-resort is the end of every ladder and has nothing to fall back to.
+          missing = [n for n in names if n not in keys and n != "last-resort"]
           bad = [e for e in fb if not isinstance(e, dict) or len(e) != 1
                  or not isinstance(list(e.values())[0], list)]
           print("PARSE ok: deployments=%d fallback_entries=%d" % (len(names), len(fb)))
