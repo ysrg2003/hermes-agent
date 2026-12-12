@@ -84,7 +84,17 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=4000)
+    ap.add_argument("--allow-empty", action="store_true",
+                    help="start with no keyed provider; only for a timing run that sends no messages")
     args = ap.parse_args()
+    provs = key_pool.status()
+    keyed = [n for n, v in provs.items() if not v.get("keyless")]
+    keyless_on = [n for n, v in provs.items() if v.get("keyless") and v.get("enabled")]
+    if not keyed and not keyless_on and not args.allow_empty:
+        print("thin_proxy: refusing to serve: no keyed provider in the environment and the "
+              "keyless rungs are disabled (HERMES_ALLOW_KEYLESS not set). Nothing here may "
+              "answer a real message through a keyless provider.", flush=True)
+        return 2
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print("thin_proxy: listening on 127.0.0.1:%d providers=%s"
           % (args.port, ",".join(sorted(key_pool.status())) or "none"), flush=True)
