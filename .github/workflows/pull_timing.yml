@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Pull and measure
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set +e -u -o pipefail   # measurement must never abort on a failed command
           if [ -z "${GH_TOKEN:-}" ]; then echo "GH_TOKEN secret is empty"; fi
