@@ -934,7 +934,11 @@ def discover_all():
         _keys = [k for e in _fb for k in e.keys()]
         _bad = [e for e in _fb if not isinstance(e, dict) or len(e) != 1
                 or not isinstance(list(e.values())[0], list)]
-        _missing = [n for n in _names if n not in _keys]
+        # last-resort is the end of every ladder: it has nothing to fall back to,
+        # and demanding one made this check reject a good file and silently degrade
+        # to the alias-only shape (caught by router_validate run 49013030349).
+        _terminal = {"last-resort"}
+        _missing = [n for n in _names if n not in _keys and n not in _terminal]
         if _bad or _missing:
             raise ValueError("fallbacks malformed or incomplete: bad=%r missing=%r"
                              % (_bad[:3], _missing[:5]))
