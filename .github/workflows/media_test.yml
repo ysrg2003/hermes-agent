@@ -19,7 +19,13 @@ jobs:
       - name: Toolchain (ffmpeg + free neural TTS)
         run: |
           set -x
-          { echo '### toolchain'; command -v ffmpeg || echo 'ffmpeg MISSING'; ffmpeg -version 2>&1 | head -1; } | tee /tmp/tc.log
+          { echo '### toolchain'; command -v ffmpeg || echo 'ffmpeg MISSING'; } | tee /tmp/tc.log
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            echo 'installing ffmpeg + fonts from the distro repo' | tee -a /tmp/tc.log
+            sudo apt-get update -qq 2>&1 | tail -2 | tee -a /tmp/tc.log
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core 2>&1 | tail -5 | tee -a /tmp/tc.log
+          fi
+          { command -v ffmpeg; ffmpeg -version 2>&1 | head -1; ls -l /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf; } | tee -a /tmp/tc.log
           pip install -q --break-system-packages edge-tts 2>&1 | tail -3 | tee -a /tmp/tc.log || pip install -q edge-tts 2>&1 | tail -3 | tee -a /tmp/tc.log
           python3 -c "import edge_tts; print('edge-tts import OK')" 2>&1 | tee -a /tmp/tc.log
           { echo '```'; cat /tmp/tc.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
