@@ -252,9 +252,62 @@ def sweep(run_for, report=None, now=None):
     return out
 
 
+def selfcheck(window_seconds=4):
+    """Exercise all three paths with real time and a local sink.
+
+    This is the bot checking itself: no chat, no user, no phone. It runs the
+    clock for real (a few seconds instead of five minutes) so the timing code is
+    exercised rather than mocked, and it uses the same send/execute calls the
+    live path uses.
+    """
+    import sys
+    ok = True
+    sink, ran = [], []
+
+    def send(chat, text):
+        sink.append((chat, text))
+        return True
+
+    def run(action):
+        ran.append(action)
+        return "evidence: local write"
+
+    def check(label, cond):
+        nonlocal ok
+        print(("PASS " if cond else "FAIL ") + label)
+        ok = ok and bool(cond)
+
+    w = propose("selfcheck", "send", "اختبار: هكتب سطر في ملف مؤقت", {"path": "selfcheck.txt"},
+                send, window_seconds=window_seconds)
+    check("notice sent", bool(sink))
+    check("not due before the window", not due(chat_id="selfcheck"))
+    time.sleep(window_seconds + 0.4)
+    check("due after the window", bool(due(chat_id="selfcheck")))
+    check("silence executes", execute(w, run) == "done" and ran)
+    check("log has the run", "ran id=%s" % w["id"] in open(LOG_PATH, encoding="utf-8").read())
+
+    w2 = propose("selfcheck", "send", "اختبار: هبعت رسالة", {}, send, window_seconds=window_seconds)
+    out, _ = handle_reply("selfcheck", "الغاء")
+    check("cancel stops it", out == "cancelled" and execute(w2, run) == "not-open")
+
+    w3 = propose("selfcheck", "send", "اختبار: هبعت لأحمد", {}, send, window_seconds=window_seconds)
+    out3, win3 = handle_reply("selfcheck", "غير، ابعت لسارة")
+    check("steering restarts it", out3 == "restarted" and win3["deadline"] > w3["deadline"])
+
+    print("SELFCHECK " + ("PASS" if ok else "FAILED"))
+    return 0 if ok else 1
+
+
 def status():
     """Open windows only, with no action payload."""
     return [{"id": w["id"], "chat_id": w["chat_id"], "kind": w["kind"],
              "deadline": w["deadline"], "auto_allowed": w["auto_allowed"],
              "description": w["description"][:120]}
             for w in _load().values() if w["state"] == "open"]
+
+
+if __name__ == "__main__":
+    import sys
+    if "--selfcheck" in sys.argv:
+        sys.exit(selfcheck())
+    print("usage: objection_window.py --selfcheck")
