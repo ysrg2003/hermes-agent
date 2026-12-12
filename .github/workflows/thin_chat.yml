@@ -40,6 +40,7 @@ jobs:
           REAL_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           ALLOWED: ${{ secrets.MY_CHAT_ID }}
           VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+          GH_API_TOKEN: ${{ secrets.MY_GITHUB_PAT }}
           HERMES_HOME: /tmp/thin-home
         run: |
           set +e
@@ -73,11 +74,28 @@ jobs:
             fi
             export TELEGRAM_BOT_TOKEN="$REAL_TOKEN"
             [ -n "${ALLOWED:-}" ] && export TELEGRAM_ALLOWED_USERS="$ALLOWED"
-            # The full path clears any webhook before the gateway starts, because a
-            # set webhook makes getUpdates refuse. Do the same here, and restore the
-            # same config.yaml the full path uses, so the connect is compared like
-            # for like instead of defaults against config.
+            # A sleeping session leaves the webhook armed to the Cloudflare worker,
+            # and the worker deletes it only when a message wakes it. So the order
+            # here matters: wait for the previous run to finish its teardown (it
+            # re-arms the webhook on its way out), then clear the webhook, then
+            # connect. Doing this the other way round is what produced
+            # "Conflict: terminated by setWebhook request" in run 48995112565.
+            GH="${GH_API_TOKEN:-${{ github.token }}}"
+            WAITED=0
+            OTHERS=0
+            while [ "$WAITED" -lt 300 ]; do
+              OTHERS=$(curl -s --max-time 20 -H "Authorization: Bearer ${GH}" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${{ github.repository }}/actions/workflows/hermes.yml/runs?per_page=5" \
+                | jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null)
+              case "$OTHERS" in ''|*[!0-9]*) OTHERS=0 ;; esac
+              [ "$OTHERS" -eq 0 ] && break
+              sleep 10; WAITED=$((WAITED+10))
+            done
+            echo "waited_for_previous_session_seconds=$WAITED active_sessions_after=$OTHERS" | tee -a "$GITHUB_STEP_SUMMARY"
             curl -s --max-time 30 "https://api.telegram.org/bot${REAL_TOKEN}/deleteWebhook" > /tmp/webhook.log 2>&1 || true
+            sleep 3
+            curl -s --max-time 20 "https://api.telegram.org/bot${REAL_TOKEN}/getWebhookInfo" > /tmp/whinfo.log 2>&1 || true
+            echo "webhook_after_delete=$(head -c 220 /tmp/whinfo.log)" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "delete_webhook_out=$(head -c 200 /tmp/webhook.log)" | tee -a "$GITHUB_STEP_SUMMARY"
             if [ -n "${VAULT_PAT:-}" ] && [ -f config/gateway_config.sh ]; then
               HERMES_VAULT_PAT="$VAULT_PAT" bash config/gateway_config.sh > /tmp/cfg.log 2>&1 || true
