@@ -1,0 +1,4 @@
+name: guard
+version: 1.0.0
+description: Install the outbound guard (language + provider-noise) into the running gateway. A plugin is the one extension point that is guaranteed to load - site-packages and the user site are not writable for the runtime user, which is why guard-boot.log said GUARD_PLACED=none or "No module named outbound_guard" for 40+ boots.
+provides_hooks: []
