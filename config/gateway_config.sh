@@ -74,3 +74,57 @@ if [ -f "$PLUG_SRC/__init__.py" ]; then
 else
  echo "docmd plugin: source missing in repo, not installed"
 fi
+
+# guard plugin (owner via main 2026-12-12). The outbound guard never loaded from
+# sitecustomize: the venv site-packages is root-owned (uid 1001 cannot write) and
+# a venv ignores the user site, so every boot ended in GUARD_PLACED=none or
+# "No module named outbound_guard". The plugin system is loaded from
+# $HERMES_HOME/plugins, which this script owns, so the guard installs itself there.
+GUARD_SRC=config/plugins/guard
+if [ -f "$GUARD_SRC/__init__.py" ]; then
+  mkdir -p .hermes-memory/plugins/guard
+  cp "$GUARD_SRC/plugin.yaml" "$GUARD_SRC/__init__.py" .hermes-memory/plugins/guard/
+  python3 - "$TARGET" <<'PYEOF'
+import sys
+path = sys.argv[1]
+lines = open(path, encoding='utf-8').read().split('\n')
+try:
+    start = next(i for i, l in enumerate(lines) if l.strip() == 'plugins:' and not l.startswith(' '))
+except StopIteration:
+    lines += ['', 'plugins:', '  enabled:', '  - guard']
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('guard plugin: added a plugins: block with guard enabled')
+    sys.exit(0)
+end = len(lines)
+for i in range(start + 1, len(lines)):
+    l = lines[i]
+    if l and not l.startswith(' ') and not l.startswith('-'):
+        end = i
+        break
+block = lines[start:end]
+names = [l.strip().lstrip('- ').strip() for l in block if l.strip().startswith('- ')]
+if 'guard' in names:
+    print('guard plugin: already enabled in config.yaml (%s)' % ', '.join(names))
+else:
+    ins = None
+    for i, l in enumerate(block):
+        if l.strip().startswith('- '):
+            ins = i + 1
+    if ins is None:
+        for i, l in enumerate(block):
+            if l.strip() == 'enabled:':
+                ins = i + 1
+                block.insert(i + 1, '  - guard')
+                break
+        if ins is None:
+            block += ['  enabled:', '  - guard']
+    else:
+        block.insert(ins, '  - guard')
+    lines[start:end] = block
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('guard plugin: enabled in config.yaml (%s)' % ', '.join(names + ['guard']))
+PYEOF
+  echo "guard plugin: files in .hermes-memory/plugins/guard: $(ls .hermes-memory/plugins/guard 2>/dev/null | tr '\n' ' ')"
+else
+  echo "guard plugin: source missing in repo, not installed"
+fi
