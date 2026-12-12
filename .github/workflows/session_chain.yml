@@ -35,6 +35,19 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
+          # While a thin-path timing run is in flight it owns the Telegram poller, so
+          # this chain must not start a session that would compete for it. The marker
+          # is that run itself, so it clears when the run ends and nothing has to be
+          # reset by hand. Fail-open on purpose: if the API call fails we behave
+          # exactly as before, because a bot with no session is worse than a race.
+          THIN=$(gh api "repos/$REPO/actions/workflows/thin_chat.yml/runs?per_page=3" \
+            --jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="queued" or .status=="pending" or .status=="waiting")] | length' 2>/dev/null || echo 0)
+          case "$THIN" in ''|*[!0-9]*) THIN=0 ;; esac
+          echo "thin_runs_in_flight=$THIN"
+          if [ "$THIN" -gt 0 ]; then
+            echo "single-poller rule: a thin timing run holds the poller, not starting a session"
+            exit 0
+          fi
           RUNS=$(gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=5")
           LIVE=$(printf '%s' "$RUNS" | jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="pending" or .status=="queued" or .status=="waiting")] | length')
           echo "sessions_live_or_queued=$LIVE"
