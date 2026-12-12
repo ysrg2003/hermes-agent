@@ -87,8 +87,7 @@
 | SimpleLLM (simplellm) | untested | untested | untested |  |
 | Tencent Cloud TokenHub (tencent-tokenhub) | untested | untested | untested |  |
 | Text Generation WebUI (text-generation-webui) | n/a | n/a | n/a | أداة محلية — خارج المسح السحابي |
-| Token Harbor (tokenharbor) | walled:consent | walled:consent | walled:consent | تسجيل + رابط إيميل + مفتاح يعمل على /v1/models، لكن مسارات المجاني مقفولة افتراضيًا وتفعيلها موافقة إلزامية على قراءة المحادثات وتدريب المزوّدين عليها — رفضها المالك 2026-12-12 |
-| Token Harbor (token-harbor) | untested | untested | untested |  |
+| Token Harbor (token-harbor) | walled:consent | walled:consent | walled:consent | تسجيل + رابط إيميل + مفتاح يعمل على /v1/models، لكن مسارات المجاني مقفولة افتراضياً وتفعيلها موافقة إلزامية على قراءة المحادثات وتدريب المزوّدين عليها — رفضها المالك 2026-12-12 |
 | Upstage (upstage) | untested | untested | untested |  |
 | Vercel AI Gateway (vercel-ai-gateway) | untested | untested | untested |  |
 | VLM Run Gateway (vlm-run) | works (G1، GET /v1/models=200، رصيد مجاني 2 دولار بلا بطاقة — المسح 2026-12-03) | untested | untested |  |
