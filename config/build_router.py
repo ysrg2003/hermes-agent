@@ -643,6 +643,54 @@ def discover_all():
     fast_model_chain = chat_fast_names + steps["light"] + steps["heavy"]
     heavy_model_chain = steps["heavy"] + steps["fast"] + steps["light"]
 
+    # Provider headroom (owner via main 2026-12-12): one provider's quota
+    # failing must not stall a reply, so each alias chain starts on two
+    # different providers and no single provider owns more than two of the
+    # first ten slots. Order inside the same tier is preserved otherwise.
+    def _diversify(chain, inv):
+        def prov(n):
+            return inv[n][0] if n in inv else n
+        out, seen = [], set()
+        for n in chain:
+            p = prov(n)
+            if p not in seen:
+                seen.add(p)
+                out.append(n)
+        for n in chain:
+            if n not in out:
+                out.append(n)
+        capped, cnt = [], {}
+        for cap in (2, 3, 4, 6, 99):
+            for n in out:
+                if len(capped) >= 10:
+                    break
+                if n in capped:
+                    continue
+                p = prov(n)
+                if cnt.get(p, 0) >= cap:
+                    continue
+                capped.append(n)
+                cnt[p] = cnt.get(p, 0) + 1
+        for n in out:
+            if len(capped) >= 10:
+                break
+            if n not in capped:
+                capped.append(n)
+        return capped
+
+    try:
+        _inv0 = {v: k for k, v in step_of.items()}
+        light_model_chain = _diversify(light_model_chain, _inv0)
+        fast_model_chain = _diversify(fast_model_chain, _inv0)
+        heavy_model_chain = _diversify(heavy_model_chain, _inv0)
+        for _nm, _ch in (("light", light_model_chain), ("fast", fast_model_chain),
+                         ("heavy", heavy_model_chain)):
+            print("router alias %s-model head: %s" % (
+                _nm, " ".join("%d:%s" % (i, (_inv0[n][0] if n in _inv0 else n))
+                              for i, n in enumerate(_ch[:4], 1))))
+    except Exception as _e:
+        print(f"alias diversify skipped ({_e!r})")
+
     # Capability alias (owner 55260905): vision-model = vision-capable models
     # only, fast chain first (vision tasks deserve capable models), then
     # light, then heavy. If nothing vision-capable verified today, back it
