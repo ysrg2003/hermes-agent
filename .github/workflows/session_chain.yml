@@ -35,6 +35,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
+          # Every decision below is written to the run summary as well as the log,
+          # so a cancel or a skip can be read off the run page instead of inferred.
+          exec > >(tee -a "$GITHUB_STEP_SUMMARY") 2>&1
           # A wedged tail is not a live session. Run #117 on 2026-12-12 sat in its
           # shutdown flush for hours, holding the concurrency group, so this chain
           # could not replace it and the bot stayed dark; #122 ran six hours past
