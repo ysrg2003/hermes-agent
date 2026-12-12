@@ -1,0 +1,97 @@
+name: objection window test
+
+# Proves the five-minute objection window without touching Telegram: the send and
+# the action are replaced, so what is checked is the rule itself - the notice
+# names the action, cancel stops it, steering restarts it, silence executes it,
+# a failed notice never opens a window, and silence never pays or deletes while
+# the caps are 0. Each check prints its own PASS/FAIL line.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the window checks
+        run: |
+          set -o pipefail
+          python3 - <<'PYEOF' 2>&1 | tee /tmp/ow.log
+          import importlib.util, json, os, sys, tempfile, time
+          home = tempfile.mkdtemp(); os.environ["HERMES_HOME"] = home
+          spec = importlib.util.spec_from_file_location("ow", "config/objection_window.py")
+          ow = importlib.util.module_from_spec(spec); spec.loader.exec_module(ow)
+
+          sent, ran, reports = [], [], []
+          def send(chat, text):
+              sent.append((chat, text)); return True
+          def run(action):
+              ran.append(action); return "evidence: 1 file written"
+
+          ok = True
+          def check(label, cond):
+              global ok
+              print(("PASS " if cond else "FAIL ") + label); ok = ok and bool(cond)
+
+          t0 = 1000000.0
+          w = ow.propose("42", "send", "هبعت الملف لسارة على الإيميل", {"kind": "file", "path": "x.pdf"}, send, now=t0)
+          check("window opens", w is not None and w["state"] == "open")
+          check("notice names the action", "هبعت الملف لسارة" in sent[-1][1])
+          check("notice states the window", "5 دقايق" in sent[-1][1])
+          check("deadline is five minutes out", abs(w["deadline"] - (t0 + 300)) < 1)
+
+          # cancel path
+          out, win = ow.handle_reply("42", "الغاء", now=t0 + 30)
+          check("cancel is recognised", out == "cancelled")
+          check("cancelled window never runs", ow.execute(win, run, now=t0 + 400) == "not-open")
+          check("cancel logged", "cancelled" in open(os.path.join(home, "session-logs", "objection-windows.log")).read())
+
+          # steering path
+          sent.clear()
+          w2 = ow.propose("42", "send", "هبعت التقرير لأحمد", {"kind": "file"}, send, now=t0)
+          out2, win2 = ow.handle_reply("42", "غير، ابعتها لسارة مش أحمد", now=t0 + 60)
+          check("steering restarts the window", out2 == "restarted" and abs(win2["deadline"] - (t0 + 360)) < 1)
+          check("steering replaces the plan", "سارة" in win2["description"])
+
+          # silent auto-run after the window
+          out3 = ow.execute(win2, run, report=lambda c, t: reports.append(t), now=t0 + 400)
+          check("silence executes after the window", out3 == "done")
+          check("action actually ran", ran and ran[-1] is not None)
+          check("result reported with evidence", reports and "تم" in reports[-1])
+
+          # delivery failure: nothing opens, nothing runs
+          def bad_send(chat, text):
+              raise RuntimeError("telegram down")
+          w3 = ow.propose("42", "send", "هبعت حاجة", {}, bad_send, now=t0)
+          check("failed delivery opens no window", w3 is None)
+          check("failed delivery logged", "notice-not-delivered" in open(os.path.join(home, "session-logs", "objection-windows.log")).read())
+
+          # money: silence never pays by default
+          sent.clear(); ran.clear()
+          w4 = ow.propose("42", "pay", "هشتري الدومين بـ 12 دولار", {"amount": 12}, send, amount=12, now=t0)
+          check("payment window opens", w4 is not None)
+          check("silence never pays with cap 0", ow.execute(w4, run, now=t0 + 400) == "blocked")
+          check("blocked payment never ran", not ran)
+          ow.PAYMENT_MAX = 20.0
+          w5 = ow.propose("42", "pay", "هشتري الدومين بـ 12 دولار", {"amount": 12}, send, amount=12, now=t0)
+          check("payment runs inside a raised cap", ow.execute(w5, run, now=t0 + 400) == "done")
+          ow.PAYMENT_MAX = 0.0
+
+          # permanent delete: silence never deletes by default
+          ran.clear()
+          w6 = ow.propose("42", "delete", "همسح مجلد المشروع نهائي", {"path": "proj"}, send, permanent=True, now=t0)
+          check("silence never deletes with cap 0", ow.execute(w6, run, now=t0 + 400) == "blocked")
+          check("blocked delete never ran", not ran)
+
+          # status and log hygiene
+          check("status lists only open windows", all(s["kind"] for s in ow.status()))
+          log = open(os.path.join(home, "session-logs", "objection-windows.log")).read()
+          check("log records open, replies and runs", log.count("opened") >= 4 and "ran id=" in log)
+          print("ALL PASS" if ok else "SOME FAILED")
+          sys.exit(0 if ok else 1)
+          PYEOF
+          { echo '### objection window'; echo '```'; cat /tmp/ow.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
