@@ -1,0 +1,80 @@
+name: bot image test
+
+# Owner via main 2026-12-12: proof that the bot makes images itself - one free
+# model, no key, and a style word turned into a prompt. One subject, four
+# styles, the exact prompt printed with each picture, delivered to his chat.
+# Every step mirrors its output into the run summary.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which route answers right now
+        run: |
+          set -o pipefail
+          python3 config/image_build.py --probe 2>&1 | tee /tmp/probe.log
+          { echo '### route'; echo '```'; cat /tmp/probe.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Make four styles of one subject
+        run: |
+          set -o pipefail
+          python3 config/image_build.py \
+            --subject "a lighthouse on a rocky coast at dawn" \
+            --styles photo,anime,watercolor,3d \
+            --outdir /tmp/img --manifest /tmp/img/manifest.json > /tmp/img.log 2>&1
+          rc=$?
+          cat /tmp/img.log
+          { echo '### images'; echo '```'; cat /tmp/img.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ls -l /tmp/img | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Deliver to his chat with the exact prompts
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          python3 - <<'PYEOF' > /tmp/send.log 2>&1
+          import json, os, urllib.request
+
+          token = os.environ['TELEGRAM_TOKEN']
+          chat = '9250975826'
+          man = json.load(open('/tmp/img/manifest.json'))
+          made = man['made'][:4]
+          if not made:
+              raise SystemExit('nothing was made, nothing to send')
+
+          media, parts = [], []
+          boundary = '----hermesimages'
+          for i, item in enumerate(made):
+              caption = ('اختبار من البوت نفسه: صورة بأنماط مختلفة لنفس الموضوع.\n'
+                         'النمط: %s\n'
+                         'البرومبت المستخدم بالحرف:\n%s' % (item['style'], item['prompt']))
+              media.append({'type': 'photo', 'media': 'attach://img%d' % i, 'caption': caption[:1024]})
+              parts.append(('--%s\r\nContent-Disposition: form-data; name="img%d"; filename="%s.jpg"\r\n'
+                            'Content-Type: image/jpeg\r\n\r\n' % (boundary, i, item['style'])).encode())
+              parts.append(open(item['path'], 'rb').read())
+              parts.append(b'\r\n')
+          parts.insert(0, ('--%s\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n%s\r\n'
+                           % (boundary, chat)).encode())
+          parts.insert(1, ('--%s\r\nContent-Disposition: form-data; name="media"\r\n\r\n%s\r\n'
+                           % (boundary, json.dumps(media))).encode())
+          parts.append(('--%s--\r\n' % boundary).encode())
+          body = b''.join(parts)
+
+          req = urllib.request.Request(
+              'https://api.telegram.org/bot%s/sendMediaGroup' % token, data=body,
+              headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
+          with urllib.request.urlopen(req, timeout=180) as r:
+              out = json.loads(r.read().decode())
+          print('telegram ok:', out.get('ok'))
+          for m in (out.get('result') or []):
+              print('  message_id:', m.get('message_id'))
+          PYEOF
+          rc=$?
+          cat /tmp/send.log
+          { echo '### delivery'; echo '```'; cat /tmp/send.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
