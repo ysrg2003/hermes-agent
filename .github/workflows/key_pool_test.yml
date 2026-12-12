@@ -107,6 +107,7 @@ jobs:
                   return 200, json.dumps({"choices": [{"message": {"content": "hello from pollinations"}}]})
               return 429, '{"error": "rate_limit_exceeded"}'
           kp._post = fake_keyless
+          print("diag KEYLESS:", list(kp.KEYLESS), "ready:", kp._keyless_ready("pollinations", kp.KEYLESS["pollinations"]), "last:", kp._last_keyless)
           out2 = kp.complete([{"role": "user", "content": "hi"}])
           check("keyless answers after the keyed rung", out2 == "hello from pollinations")
           check("keyed rung was tried first", seen[0] == "keyed")
