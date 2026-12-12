@@ -69,6 +69,19 @@ def api_base(argv):
     return base.rstrip("/")
 
 
+def graphql_url(base):
+    """GraphQL endpoint for a REST api base.
+
+    api.github.com serves GraphQL at /graphql. GitHub Enterprise serves REST
+    under /api/v3 but GraphQL at /api/graphql: /api/v3/graphql is a 404 on every
+    GHE install, so the path is rewritten rather than concatenated.
+    """
+    b = base.rstrip("/")
+    if b.endswith("/api/v3"):
+        b = b[: -len("/api/v3")] + "/api"
+    return b + "/graphql"
+
+
 def call(url, tok, payload=None):
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
@@ -93,7 +106,12 @@ def call(url, tok, payload=None):
 
 def repo_from_url(url):
     """owner/name from any git remote URL form: https://host/o/n(.git), git@host:o/n(.git),
-    ssh://git@host/o/n(.git), or a nested path on GitHub Enterprise."""
+    ssh://git@host/o/n(.git), or a nested path on GitHub Enterprise.
+
+    Only the last two path segments are the repo: a GHE URL such as
+    https://ghe.example/scm/o/n.git carries an install prefix, and returning the
+    whole path made "scm" the owner and "o/n" the repo name.
+    """
     u = url.strip()
     if "://" in u:
         u = u.split("://", 1)[1]
@@ -104,7 +122,8 @@ def repo_from_url(url):
     path = path.strip("/")
     if path.endswith(".git"):
         path = path[:-4]
-    return path
+    parts = [p for p in path.split("/") if p]
+    return "/".join(parts[-2:])
 
 
 def repo_from_origin():
@@ -121,9 +140,10 @@ def repo_from_origin():
 
 def harvest(base, tok, repo, pr):
     owner, name = repo.split("/", 1)
+    gql = graphql_url(base)
     threads, reviews, cursor, head, pr_author = [], [], None, None, None
     while True:
-        data = call(base + "/graphql", tok, {"query": GRAPHQL_QUERY,
+        data = call(gql, tok, {"query": GRAPHQL_QUERY,
                                              "variables": {"owner": owner, "repo": name,
                                                            "pr": pr, "endCursor": cursor}})
         if "errors" in data:
@@ -214,7 +234,7 @@ def reply(base, tok, repo, pr, comment_id, body_file):
 def resolve(base, tok, thread_id):
     mutation = ("mutation($t:ID!){resolveReviewThread(input:{threadId:$t})"
                 "{thread{isResolved}}}")
-    out = call(base + "/graphql", tok, {"query": mutation, "variables": {"t": thread_id}})
+    out = call(graphql_url(base), tok, {"query": mutation, "variables": {"t": thread_id}})
     if "errors" in out:
         die("GraphQL errors: " + json.dumps(out["errors"])[:600])
     state = out["data"]["resolveReviewThread"]["thread"]["isResolved"]
