@@ -1,0 +1,49 @@
+name: thin answer
+
+# The small path for an ordinary chat message. No image, no docker pull, no
+# hermes-agent install: python plus config/ and one model call, because the
+# worker has already consumed the update and only needs an answer to send back.
+# Exit codes matter: 0 answered, 3 handed to the full session, 4 failed.
+on:
+  workflow_dispatch:
+    inputs:
+      message_text:
+        description: 'the message to answer'
+        required: true
+      dry_run:
+        description: '1 prints the reply without sending it to Telegram'
+        required: false
+        default: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  answer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Answer the message
+        env:
+          MESSAGE_TEXT: ${{ inputs.message_text }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: ${{ secrets.MY_CHAT_ID }}
+          MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_KEY_1 }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_KEY_1 }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY_1 }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_KEY_2 }}
+          SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_KEY_2 }}
+        run: |
+          set +e
+          T0=$(date +%s)
+          python3 config/thin_answer.py 2>&1 | tee /tmp/answer.log
+          RC=${PIPESTATUS[0]}
+          echo "answer_exit=$RC total_seconds=$(( $(date +%s) - T0 ))" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '```'; cat /tmp/answer.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
