@@ -252,6 +252,121 @@ def sweep(run_for, report=None, now=None):
     return out
 
 
+# ---------------------------------------------------------------- tool wiring
+# A rule with no call site is not a rule. This is the call site: Hermes fires
+# pre_tool_call before every tool, and a plugin may return
+# {"action": "block", "message": ...} to stop it. So an irreversible tool call
+# cannot happen without a window.
+TOOL_KINDS = (
+    ("pay", ("pay", "purchase", "checkout", "book_")),
+    ("delete", ("delete", "remove_", "rm_", "unlink", "truncate", "destroy")),
+    ("deploy", ("deploy", "git_push", "release", "publish", "merge_pr")),
+    ("send", ("send_email", "send_message", "send_telegram", "telegram_send",
+              "post_message", "send_sms", "send_whatsapp", "reply_email")),
+)
+
+
+def classify(tool_name, args=None):
+    """Return the action kind for a tool call, or None when it is reversible."""
+    name = (tool_name or "").lower()
+    if not name:
+        return None
+    for kind, needles in TOOL_KINDS:
+        if any(n in name for n in needles):
+            return kind
+    return None
+
+
+def _send_notice(chat_id, text):
+    """Thin network call to the bot's own chat. Replaced in tests."""
+    import urllib.parse
+    import urllib.request
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token or not chat_id:
+        return False
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+    try:
+        req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token, data=data)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return bool(json.loads(r.read().decode()).get("ok"))
+    except Exception:
+        return False
+
+
+def action_key(tool_name, args):
+    """One key per exact call, so a finished window cannot cover a later call."""
+    import hashlib
+    blob = "%s|%s" % (tool_name, json.dumps(args or {}, sort_keys=True, default=str))
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def describe(tool_name, args):
+    """The notice has to name the real thing, so use the call's own arguments."""
+    args = args if isinstance(args, dict) else {}
+    bits = []
+    for key in ("to", "recipient", "chat_id", "email", "path", "target", "url",
+                "repo", "branch", "amount", "amount_usd", "query"):
+        if key in args and args[key] not in (None, ""):
+            bits.append("%s=%s" % (key, str(args[key])[:80]))
+    detail = ", ".join(bits) if bits else "بدون تفاصيل"
+    return "%s (%s)" % (tool_name, detail)
+
+
+def guard_tool_call(tool_name, args=None, chat_id=None, now=None):
+    """pre_tool_call hook body. Returns a block directive, or None to allow."""
+    kind = classify(tool_name, args)
+    if kind is None:
+        return None
+    now = now if now is not None else time.time()
+    chat = str(chat_id or os.environ.get("CHAT_ID") or "")
+
+    akey = action_key(tool_name, args)
+    state = _load()
+    mine = [w for w in state.values()
+            if w["chat_id"] == chat and w.get("action_key") == akey and w["state"] in ("open", "running")]
+    cancelled = [w for w in state.values()
+                 if w["chat_id"] == chat and w.get("action_key") == akey and w["state"] == "cancelled"]
+    if not mine and cancelled:
+        return {"action": "block", "message": "المستخدم لغى الإجراء ده. متعملوش."}
+    if not mine:
+        amount = None
+        if isinstance(args, dict):
+            for key in ("amount", "amount_usd", "price", "total"):
+                try:
+                    amount = float(args[key])
+                    break
+                except Exception:
+                    continue
+        win = propose(chat, kind, describe(tool_name, args),
+                      {"tool": tool_name, "args": args}, _send_notice,
+                      amount=amount, permanent=(kind == "delete"), now=now)
+        if win is not None:
+            win["action_key"] = akey
+            st = _load(); st[win["id"]] = win; _save(st)
+        if win is None:
+            return {"action": "block",
+                    "message": "مش قادر أبعت إشعار الموافقة دلوقتي، فمش هنفّذ حاجة. جرّب تاني بعد شوية."}
+        return {"action": "block",
+                "message": "الإجراء ده مش رجعي، فبعته للمستخدم كإشعار بخمس دقايق. متكررش المحاولة غير بعد ما يقول تمام أو بعد انتهاء المدة."}
+
+    win = max(mine, key=lambda w: w["opened_at"])
+    if win["state"] == "cancelled":
+        return {"action": "block", "message": "المستخدم لغى الإجراء ده. متعملوش."}
+    if win["state"] in ("done", "running"):
+        return None
+    if win["deadline"] > now:
+        return {"action": "block",
+                "message": "لسه في مدة الاعتراض (%d ثانية فاضلة). استنى." % int(win["deadline"] - now)}
+    if not win["auto_allowed"]:
+        return {"action": "block",
+                "message": "الإجراء ده محتاج موافقة صريحة (%s). متعملوش من غير رد." % win["auto_reason"]}
+    win["state"] = "done"
+    state[win["id"]] = win
+    _save(state)
+    _note("tool allowed id=%s tool=%s" % (win["id"], tool_name))
+    return None
+
+
 def selfcheck(window_seconds=4):
     """Exercise all three paths with real time and a local sink.
 
