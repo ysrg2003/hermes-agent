@@ -163,6 +163,43 @@ jobs:
                   emit("GH_TOKEN", secrets["MY_GITHUB_PAT"])
           PYEOF
 
+      # Handover backstop (approved by the owner 2026-12-12): queue the successor
+      # as soon as the session starts, so it waits behind this run on the
+      # concurrency group and starts the moment this one ends. That is what makes
+      # the handover survive a cancelled run or a killed runner, which the
+      # end-of-session relay cannot do because it lives inside the step that gets
+      # killed. One successor at a time: it never queues if a run is already live
+      # or waiting, so the single-session rule still holds.
+      - name: Handover backstop - queue the successor now
+        run: |
+          set +e
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            EVENT_CRON=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("schedule",""))' 2>/dev/null)
+            if [ "$EVENT_CRON" = "0 6 * * *" ]; then
+              echo "HANDOVER: the 06:00 briefing is one-shot, no successor queued"
+              exit 0
+            fi
+          fi
+          PAT="${{ secrets.MY_GITHUB_PAT }}"
+          if [ -z "$PAT" ]; then
+            echo "HANDOVER: no PAT here, the end-of-session relay is the only path"
+            exit 0
+          fi
+          OTHERS=$(curl -s --max-time 20 -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/hermes.yml/runs?per_page=5" \
+            | jq --argjson self "$GITHUB_RUN_ID" '[.workflow_runs[] | select(.id != $self) | select(.status=="in_progress" or .status=="queued" or .status=="pending" or .status=="waiting")] | length' 2>/dev/null)
+          case "$OTHERS" in ''|*[!0-9]*) OTHERS=0 ;; esac
+          if [ "$OTHERS" -gt 0 ]; then
+            echo "HANDOVER: $OTHERS run(s) already live or queued, not queueing another"
+            exit 0
+          fi
+          RC=$(curl -s --max-time 25 -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${{ github.repository }}/dispatches" \
+            -H "Authorization: Bearer $PAT" -H "Accept: application/vnd.github+json" \
+            -d '{"event_type":"wake_hermes"}')
+          if [ "$RC" = "204" ]; then touch /tmp/handover_backstop; fi
+          echo "HANDOVER: successor queued rc=$RC"
+          exit 0
+
       - name: Run model router and live Hermes gateway
         run: |
           set -a && source .hermes-memory/.env && set +a
@@ -459,7 +496,9 @@ jobs:
             echo "paused at $(date -u +%Y-%m-%dT%H:%M:%SZ) by user /stop" > .hermes-memory/PAUSED
           fi
           NEED_RELAY=0
-          if [ ! -f "/tmp/user_stopped" ] && [ "$BRIEFING_MODE" != "1" ]; then
+          # The start-of-session backstop already queued the successor, so relaying
+          # again here would grow the queue by one run every cycle.
+          if [ ! -f "/tmp/user_stopped" ] && [ "$BRIEFING_MODE" != "1" ] && [ ! -f "/tmp/handover_backstop" ]; then
             NEED_RELAY=1
           fi
 
