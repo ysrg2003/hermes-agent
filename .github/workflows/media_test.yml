@@ -31,8 +31,7 @@ jobs:
           { echo '```'; cat /tmp/tc.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Write the script
         run: |
-          printf '%s
-' 'Your bot now does the work you keep putting off. Give it a task in plain words. It searches, it builds, it checks its own answer, and it sends back the file. No setup, no forms, no waiting on a laptop. Say it once, in Arabic or English, and watch it land.' > /tmp/script.txt
+          printf '%s\n' 'Your bot now does the work you keep putting off. Give it a task in plain words. It searches, it builds, it checks its own answer, and it sends back the file. No setup, no forms, no waiting on a laptop. Say it once, in Arabic or English, and watch it land.' > /tmp/script.txt
           wc -w /tmp/script.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Build the clip
         run: |
