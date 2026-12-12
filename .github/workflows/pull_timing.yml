@@ -19,7 +19,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
-          set -uo pipefail
+          set +e -u -o pipefail   # measurement must never abort on a failed command
           if [ -z "${GH_TOKEN:-}" ]; then echo "GH_TOKEN secret is empty"; fi
           echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin > /tmp/login.log 2>&1 || { echo "login failed:"; tail -3 /tmp/login.log; }
           IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
