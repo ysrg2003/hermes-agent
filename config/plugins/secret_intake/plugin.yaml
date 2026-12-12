@@ -1,0 +1,5 @@
+name: secret_intake
+version: 1.0.0
+description: One-shot secret intake in the chat. /secret NAME arms a five-minute window; the next message is written to $HERMES_HOME/secrets at 0600, the Telegram message is deleted, and the value is never dispatched to the model, never logged and never echoed. The bot confirms with the key name only.
+provides_hooks:
+  - pre_gateway_dispatch
