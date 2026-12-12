@@ -200,6 +200,23 @@ def complete(messages, model=None, timeout=45, provider=None):
     raise PoolExhausted("; ".join(tried) or "no provider keys in the environment")
 
 
+def export_style():
+    """Same keys, named the way build_router.py already discovers them.
+
+    build_router scans the environment for any variable whose name holds KEY or
+    TOKEN and whose value is a provider key (GROQ, GEMINI, CEREBRAS, ... in the
+    name). So a key stored in the JSON pool or in the vault has to be written out
+    under that shape to reach the router. This returns {ENV_NAME: key} with
+    provider-native names, first key plain and the rest numbered.
+    """
+    out = {}
+    for provider, keys in _providers().items():
+        base = "%s_API_KEY" % provider.upper()
+        for i, key in enumerate(keys):
+            out[base if i == 0 else "%s_%d" % (base, i + 1)] = key
+    return out
+
+
 def status():
     """Names and cooldown only - never a key, never a key fragment."""
     out = {}
