@@ -93,7 +93,20 @@ jobs:
               check("empty environment raises", False)
           except kp.PoolExhausted as exc:
               check("empty environment raises the same sentence", str(exc) == kp.USER_FACING)
+          # policy gate: the keyless rung is off unless it is explicitly allowed,
+          # because it must never answer a real message (owner's privacy call).
+          check("keyless rung is off by default", kp.ALLOW_KEYLESS is False)
+          os.environ["HERMES_KEY_POOL"] = json.dumps({"groq": ["g1"]})
+          kp._state.clear()
+          try:
+              kp.complete([{"role": "user", "content": "hi"}])
+              check("keyless rung refused when disabled", False)
+          except kp.PoolExhausted as exc:
+              check("keyless rung refused when disabled", "keyless: disabled" in str(exc))
+          check("status reports the keyless rung as disabled",
+                kp.status().get("pollinations", {}).get("enabled") is False)
           # keyless rung: used only after keyed providers, and throttled afterwards
+          kp.ALLOW_KEYLESS = True
           for k in list(os.environ):
               if k.startswith("HERMES_KEY_") or k.endswith("_API_KEY") or k.endswith("_API_KEYS"):
                   os.environ.pop(k)
