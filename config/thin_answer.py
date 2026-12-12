@@ -34,6 +34,24 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "")
 
 VERIFIED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verified_models.json")
 
+# Providers the live session uses that the shared pool's table does not carry yet.
+# Kept here so this path stays self-contained; the pool still supplies the base
+# URLs it already knows.
+EXTRA_BASES = {
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "cohere": "https://api.cohere.ai/compatibility/v1",
+}
+ENV_NAMES = {
+    "gemini": "GEMINI_API_KEY",
+    "cohere": "COHERE_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "sambanova": "SAMBANOVA_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
+
 
 def verified_models():
     """{provider: model} for providers this probe run actually got an answer from.
@@ -112,22 +130,42 @@ def main():
         if word in low:
             return handoff("needs:" + word)
     allowed = verified_models()
-    st = key_pool.status()
-    have = {p for p in st if not st[p].get("keyless")}
-    use = {p: m for p, m in allowed.items() if p in have}
+    use = {p: m for p, m in allowed.items() if os.environ.get(ENV_NAMES.get(p, ""), "").strip()}
     print("verified_providers=%s usable=%s" % (",".join(sorted(allowed)) or "none",
                                                ",".join(sorted(use)) or "none"), flush=True)
     if not use:
         # Nothing verified has a key here. Do not guess and do not retry into a
         # wall: hand the message to the full session, which is slower but correct.
         return handoff("no verified provider")
-    try:
-        reply = key_pool.complete(
-            [{"role": "system", "content": SYSTEM},
-             {"role": "user", "content": TEXT}],
-            timeout=45, models=use, only=set(use))
-    except key_pool.PoolExhausted as exc:
-        print("pool exhausted detail=%s" % getattr(exc, "detail", ""), flush=True)
+    tried = []
+    reply = ""
+    for provider in sorted(use):
+        model = use[provider]
+        base = EXTRA_BASES.get(provider) or key_pool.KNOWN_BASE.get(provider, "")
+        if not base:
+            tried.append("%s: no base" % provider)
+            continue
+        payload = {"model": model,
+                   "messages": [{"role": "system", "content": SYSTEM},
+                                {"role": "user", "content": TEXT}],
+                   "max_tokens": 512}
+        headers = {"Authorization": "Bearer " + os.environ[ENV_NAMES[provider]],
+                   "Content-Type": "application/json"}
+        status, body = key_pool._post(base.rstrip("/") + "/chat/completions", payload, headers, 45)
+        if status == 200:
+            try:
+                text = (json.loads(body).get("choices") or [{}])[0].get("message", {}).get("content", "")
+            except Exception:
+                text = ""
+            if text.strip():
+                reply = text
+                print("answered_by=%s model=%s" % (provider, model), flush=True)
+                break
+            tried.append("%s: unreadable body" % provider)
+        else:
+            tried.append("%s: %s" % (provider, status))
+    if not reply:
+        print("no provider answered: %s" % "; ".join(tried), flush=True)
         return handoff("every verified provider is cooling")
     reply = (reply or "").strip()
     if not reply:
