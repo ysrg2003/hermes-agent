@@ -14,6 +14,10 @@ on:
         description: '1 prints the reply without sending it to Telegram'
         required: false
         default: '1'
+      chat_id:
+        description: 'chat to reply into; the worker passes the chat that wrote'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -32,8 +36,9 @@ jobs:
           MESSAGE_TEXT: ${{ inputs.message_text }}
           DRY_RUN: ${{ inputs.dry_run }}
           TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          CHAT_ID: ${{ secrets.MY_CHAT_ID }}
+          CHAT_ID: ${{ inputs.chat_id != '' && inputs.chat_id || secrets.MY_CHAT_ID }}
           MY_GITHUB_PAT: ${{ secrets.MY_GITHUB_PAT }}
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
           GROQ_API_KEY: ${{ secrets.GROQ_KEY_1 }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_KEY_1 }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY_1 }}
