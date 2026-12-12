@@ -93,6 +93,29 @@ jobs:
               check("empty environment raises", False)
           except kp.PoolExhausted as exc:
               check("empty environment raises the same sentence", str(exc) == kp.USER_FACING)
+          # keyless rung: used only after keyed providers, and throttled afterwards
+          for k in list(os.environ):
+              if k.startswith("HERMES_KEY_") or k.endswith("_API_KEY") or k.endswith("_API_KEYS"):
+                  os.environ.pop(k)
+          os.environ["HERMES_KEY_POOL"] = json.dumps({"groq": ["g1"]})
+          kp._state.clear()
+          kp._last_keyless = 0.0
+          seen = []
+          def fake_keyless(url, payload, headers, timeout):
+              seen.append("pollinations" if "pollinations" in url else "keyed")
+              if "pollinations" in url:
+                  return 200, json.dumps({"choices": [{"message": {"content": "hello from pollinations"}}]})
+              return 429, '{"error": "rate_limit_exceeded"}'
+          kp._post = fake_keyless
+          out2 = kp.complete([{"role": "user", "content": "hi"}])
+          check("keyless answers after the keyed rung", out2 == "hello from pollinations")
+          check("keyed rung was tried first", seen[0] == "keyed")
+          try:
+              kp.complete([{"role": "user", "content": "again"}])
+              check("keyless rung is throttled", False)
+          except kp.PoolExhausted:
+              check("keyless rung is throttled", True)
+          check("status marks the keyless rung", kp.status().get("pollinations", {}).get("keyless") is True)
           print("ALL PASS" if ok else "SOME FAILED")
           sys.exit(0 if ok else 1)
           PYEOF
