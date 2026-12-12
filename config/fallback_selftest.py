@@ -74,6 +74,7 @@ lines = ["model_list:"]
 lines += dep("build-model", 4101, "KEY_0") + dep("step-2", 4102, "KEY_1") + dep("step-3", 4103, "KEY_2")
 lines += dep("cap-a1", 4102, "KEY_1") + dep("cap-b1", 4103, "KEY_2")
 lines += dep("down-1", 4101, "KEY_0") + dep("down-2", 4102, "KEY_1") + dep("down-3", 4104, "KEY_3")
+lines += dep("solo-1", 4102, "KEY_1")
 lines += ["  - model_name: last-resort", "    litellm_params:", "      model: openai/auto",
           "      api_base: http://127.0.0.1:4002/v1", "      api_key: x"]
 lines += ["", "router_settings:", "  fallbacks:",
@@ -165,5 +166,36 @@ m3 = HITS.get(4102, 0)
 ask("cap-a1", "C3 (window over)")
 print("SELFTEST C3 new hits gemini(4102)=%d (>0 = window ended, provider back in the chain)" % (
     HITS.get(4102, 0) - m3))
+# Scenario U is the owner's rule from 2026-12-12: when everything fails, the
+# text he receives is one short sentence, never the provider dump.
+print("SELFTEST U: real 429 text through the outbound guard")
+clean_outbound = None
+try:
+    import sys as _sys
+    _sys.path.insert(0, "/tmp/lr")
+    from outbound_guard import clean_outbound as _co
+    clean_outbound = _co
+except Exception as exc:
+    print("SELFTEST U guard import FAILED: %r" % (exc,))
+if clean_outbound is not None:
+    raw = ""
+    try:
+        req = urllib.request.Request("http://127.0.0.1:4000/v1/chat/completions", method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": "Bearer sk-selftest-local-only"},
+                                     data=json.dumps({"model": "solo-1", "max_tokens": 16,
+                                                      "messages": [{"role": "user", "content": "In one sentence, what is the capital of France?"}]}).encode())
+        urllib.request.urlopen(req, timeout=120)
+        print("SELFTEST U UNEXPECTED: solo-1 answered, expected a 429")
+    except Exception as exc:
+        raw = repr(exc)
+        try:
+            raw += " " + exc.read().decode("utf-8", "replace")[:600]
+        except Exception:
+            pass
+    visible = clean_outbound(raw)
+    print("SELFTEST U raw error text: %s" % raw[:220].replace("\n", " "))
+    print("SELFTEST U USER-VISIBLE: %s" % visible)
+    print("SELFTEST U verdict: %s" % ("PASS" if visible == "مش قادر أرد دلوقتي، جرّب تاني بعد دقيقة." else "FAIL"))
+
 lt.terminate()
 lr.terminate()
