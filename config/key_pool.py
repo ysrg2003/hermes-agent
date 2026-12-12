@@ -53,10 +53,13 @@ KNOWN_MODEL = {
     "github": "gpt-4o-mini",
 }
 
-# Keyless rungs: no account, no key, no card. Used only after every keyed
-# provider is cooling or spent, and rate limited here because the anonymous tier
-# answers once per 45 seconds per IP (measured by the minting agent 2026-12-12)
-# and a runner IP can be shared. Never a primary, never bursted.
+# Keyless rungs: no account, no key, no card. OFF by default as of 2026-12-12,
+# by the owner's privacy call: the anonymous Pollinations endpoint serves
+# community models that carry their own retention and training terms, one of its
+# routers is described as logging and training on requests, and the backend
+# behind the anonymous name is unverified. He already declined two providers on
+# exactly that basis, so this must never answer a real message. Tests and
+# history-free synthetic tasks may set HERMES_ALLOW_KEYLESS=1.
 KEYLESS = {
     "pollinations": {
         "base": "https://text.pollinations.ai/openai",
@@ -65,6 +68,7 @@ KEYLESS = {
     },
 }
 _last_keyless = None  # None = never used; 0.0 would look "just used" on a fresh VM
+ALLOW_KEYLESS = (os.environ.get("HERMES_ALLOW_KEYLESS") or "").strip().lower() in ("1", "true", "yes")
 
 COOLDOWN_429 = 90.0      # a rate-limited key rests this long
 COOLDOWN_5XX = 30.0      # a broken endpoint rests this long
@@ -210,15 +214,19 @@ def complete(messages, model=None, timeout=45, provider=None):
             _cool(prov, key, COOLDOWN_5XX)
             last = "%s answered %s" % (prov, status)
         tried.append("%s:%s" % (prov, last))
-    # Last rung: providers that need no key at all, one call at a time.
-    for name, spec in KEYLESS.items():
-        if not _keyless_ready(name, spec):
-            tried.append("%s: throttled (one call per %.0fs)" % (name, spec["min_interval"]))
-            continue
-        text = _keyless_call(name, spec, messages, model, timeout)
-        if text:
-            return text
-        tried.append("%s: no answer" % name)
+    # Last rung: providers that need no key at all, one call at a time. Disabled
+    # unless HERMES_ALLOW_KEYLESS is set, so a real message can never reach one.
+    if not ALLOW_KEYLESS:
+        tried.append("keyless: disabled (HERMES_ALLOW_KEYLESS not set)")
+    else:
+        for name, spec in KEYLESS.items():
+            if not _keyless_ready(name, spec):
+                tried.append("%s: throttled (one call per %.0fs)" % (name, spec["min_interval"]))
+                continue
+            text = _keyless_call(name, spec, messages, model, timeout)
+            if text:
+                return text
+            tried.append("%s: no answer" % name)
     raise PoolExhausted("; ".join(tried) or "no provider keys in the environment")
 
 
@@ -278,6 +286,8 @@ def status():
             "model": _model(provider),
         }
     for name, spec in KEYLESS.items():
-        out[name] = {"keys": 0, "ready": 1 if _keyless_ready(name, spec) else 0,
-                     "base_url": True, "model": spec["model"], "keyless": True}
+        out[name] = {"keys": 0,
+                     "ready": 1 if (ALLOW_KEYLESS and _keyless_ready(name, spec)) else 0,
+                     "base_url": True, "model": spec["model"], "keyless": True,
+                     "enabled": ALLOW_KEYLESS}
     return out
