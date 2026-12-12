@@ -64,7 +64,7 @@ KEYLESS = {
         "min_interval": 45.0,
     },
 }
-_last_keyless = 0.0
+_last_keyless = None  # None = never used; 0.0 would look "just used" on a fresh VM
 
 COOLDOWN_429 = 90.0      # a rate-limited key rests this long
 COOLDOWN_5XX = 30.0      # a broken endpoint rests this long
@@ -223,8 +223,13 @@ def complete(messages, model=None, timeout=45, provider=None):
 
 
 def _keyless_ready(name, spec):
-    """True when this keyless rung has not been used inside its interval."""
-    return (time.monotonic() - _last_keyless) >= spec["min_interval"]
+    """True when this keyless rung has not been used inside its interval.
+
+    None means never used. A 0.0 sentinel is wrong: time.monotonic() counts from
+    boot, and on a fresh CI runner or container it can be smaller than the
+    interval, which made the first call look throttled (measured 2026-12-12).
+    """
+    return _last_keyless is None or (time.monotonic() - _last_keyless) >= spec["min_interval"]
 
 
 def _keyless_call(name, spec, messages, model, timeout):
