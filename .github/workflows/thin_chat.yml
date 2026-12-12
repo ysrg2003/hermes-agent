@@ -39,6 +39,7 @@ jobs:
           WINDOW: ${{ inputs.window_seconds }}
           REAL_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           ALLOWED: ${{ secrets.MY_CHAT_ID }}
+          VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
           HERMES_HOME: /tmp/thin-home
         run: |
           set +e
@@ -72,13 +73,25 @@ jobs:
             fi
             export TELEGRAM_BOT_TOKEN="$REAL_TOKEN"
             [ -n "${ALLOWED:-}" ] && export TELEGRAM_ALLOWED_USERS="$ALLOWED"
+            # The full path clears any webhook before the gateway starts, because a
+            # set webhook makes getUpdates refuse. Do the same here, and restore the
+            # same config.yaml the full path uses, so the connect is compared like
+            # for like instead of defaults against config.
+            curl -s --max-time 30 "https://api.telegram.org/bot${REAL_TOKEN}/deleteWebhook" > /tmp/webhook.log 2>&1 || true
+            echo "delete_webhook_out=$(head -c 200 /tmp/webhook.log)" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ -n "${VAULT_PAT:-}" ] && [ -f config/gateway_config.sh ]; then
+              HERMES_VAULT_PAT="$VAULT_PAT" bash config/gateway_config.sh > /tmp/cfg.log 2>&1 || true
+              echo "gateway_config_lines=$(wc -l < /tmp/cfg.log)" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "gateway_config_skipped (no vault token or no script)" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           else
             export TELEGRAM_BOT_TOKEN='000000:dummy-token-for-timing-only'
           fi
 
           ( hermes gateway run > /tmp/gw.log 2>&1 & echo $! > /tmp/gw.pid )
           CONNECTED=0
-          for i in $(seq 1 60); do
+          for i in $(seq 1 150); do
             if grep -q "Connected to Telegram" /tmp/gw.log 2>/dev/null; then CONNECTED=1; break; fi
             if grep -qE "Gateway started with no connected platforms|failed to connect" /tmp/gw.log 2>/dev/null; then break; fi
             sleep 2
