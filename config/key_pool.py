@@ -53,6 +53,19 @@ KNOWN_MODEL = {
     "github": "gpt-4o-mini",
 }
 
+# Keyless rungs: no account, no key, no card. Used only after every keyed
+# provider is cooling or spent, and rate limited here because the anonymous tier
+# answers once per 45 seconds per IP (measured by the minting agent 2026-12-12)
+# and a runner IP can be shared. Never a primary, never bursted.
+KEYLESS = {
+    "pollinations": {
+        "base": "https://text.pollinations.ai/openai",
+        "model": "openai",
+        "min_interval": 45.0,
+    },
+}
+_last_keyless = 0.0
+
 COOLDOWN_429 = 90.0      # a rate-limited key rests this long
 COOLDOWN_5XX = 30.0      # a broken endpoint rests this long
 COOLDOWN_HARD = 900.0    # after three misses in a row, rest much longer
@@ -197,7 +210,38 @@ def complete(messages, model=None, timeout=45, provider=None):
             _cool(prov, key, COOLDOWN_5XX)
             last = "%s answered %s" % (prov, status)
         tried.append("%s:%s" % (prov, last))
+    # Last rung: providers that need no key at all, one call at a time.
+    for name, spec in KEYLESS.items():
+        if not _keyless_ready(name, spec):
+            tried.append("%s: throttled (one call per %.0fs)" % (name, spec["min_interval"]))
+            continue
+        text = _keyless_call(name, spec, messages, model, timeout)
+        if text:
+            return text
+        tried.append("%s: no answer" % name)
     raise PoolExhausted("; ".join(tried) or "no provider keys in the environment")
+
+
+def _keyless_ready(name, spec):
+    """True when this keyless rung has not been used inside its interval."""
+    return (time.monotonic() - _last_keyless) >= spec["min_interval"]
+
+
+def _keyless_call(name, spec, messages, model, timeout):
+    global _last_keyless
+    _last_keyless = time.monotonic()
+    url = spec["base"].rstrip("/") + "/chat/completions"
+    payload = {"model": model or spec["model"], "messages": messages, "max_tokens": 1024}
+    status, body = _post(url, payload, {"Content-Type": "application/json"}, timeout)
+    if status == 200:
+        try:
+            data = json.loads(body)
+            text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+            if text:
+                return text
+        except Exception:
+            pass
+    return None
 
 
 def export_style():
@@ -218,6 +262,7 @@ def export_style():
 
 
 def status():
+    """Names, counts and cooldowns only - never a key, never a key fragment."""
     """Names and cooldown only - never a key, never a key fragment."""
     out = {}
     for provider, keys in _providers().items():
@@ -227,4 +272,7 @@ def status():
             "base_url": bool(_base_url(provider)),
             "model": _model(provider),
         }
+    for name, spec in KEYLESS.items():
+        out[name] = {"keys": 0, "ready": 1 if _keyless_ready(name, spec) else 0,
+                     "base_url": True, "model": spec["model"], "keyless": True}
     return out
