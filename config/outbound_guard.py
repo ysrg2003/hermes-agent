@@ -105,6 +105,58 @@ ALLOW = {
 }
 
 
+
+# ---------------------------------------------------------------------------
+# Provider noise (owner via main, 2026-12-12)
+#
+# He asked the bot a real question and got a raw router dump back:
+#   "⚠️ Model fallback: light-20 via free-router could not respond (rate limit:
+#    HTTP 429: litellm.RateLimitError ... vertex_ai_beta ... using build-model
+#    via free-router. Primary retry eligible in ~60s"
+# That is never allowed to reach him again. Any message carrying provider,
+# router, HTTP, model-name or stack-trace detail is replaced, whole, by one
+# short sentence in his language. The detail stays in the logs.
+# ---------------------------------------------------------------------------
+FALLBACK_SENTENCE = "مش قادر أرد دلوقتي، جرّب تاني بعد دقيقة."
+
+# Strong signatures: one is enough, because each of these can only come from
+# the machinery, never from a real reply.
+_NOISE_PATTERNS = (
+    r"model fallback",
+    r"could not respond",
+    r"via free-router",
+    r"provider=free-router",
+    r"litellm\.[A-Za-z]*Error",
+    r"openai\.[A-Za-z]*Error",
+    r"all deployments for selected model are in cooldown",
+    r"primary retry eligible",
+    r"recovery is not guaranteed",
+    r"traceback \(most recent call last\)",
+    r"error code: \d{3} -",
+    r"no deployments available",
+    r"api_base=",
+    r"base_url=http",
+    r"rate limit: http",
+    r"quota exceeded for",
+    r"error_type=",
+    r"missing api key",
+    r"api key is not set",
+    r"no api key",
+    r"read timed out",
+    r"connection timed out",
+    r"tool error",
+    r"tool_error",
+    r"exception\(",
+)
+_NOISE_RE = re.compile("|".join(_NOISE_PATTERNS), re.IGNORECASE)
+
+
+def is_provider_noise(text):
+    """True when this text is machinery talking, not a reply."""
+    if not text:
+        return False
+    return bool(_NOISE_RE.search(text))
+
 def _strip_latin_in_arabic(text):
     """In an Arabic message, keep Latin that stands as a name, brand, term,
     acronym or token; drop a bare lowercase foreign word (the Norwegian
@@ -126,9 +178,12 @@ def _strip_latin_in_arabic(text):
 
 
 def clean(text):
-    """Return text safe to send: same language, no foreign scripts."""
+    """Return text safe to send: same language, no foreign scripts, no
+    provider/router detail."""
     if not text:
         return text
+    if is_provider_noise(text):
+        return FALLBACK_SENTENCE
     lang = detect_language(text)
     protected, slots = _protect(text)
     cleaned = _strip_foreign(protected, lang)
@@ -139,6 +194,13 @@ def clean(text):
     # still placeholders here, so their internal spacing is untouched.
     cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
     return _restore(cleaned, slots)
+
+
+def clean_outbound(text):
+    """clean(), plus: a blank message becomes the one short sentence, never
+    silence. This is what every outbound text should pass through."""
+    out = clean(text or "")
+    return out if (out or "").strip() else FALLBACK_SENTENCE
 
 
 TG_ENDPOINTS = ("sendMessage", "editMessageText", "sendPhoto")
@@ -167,8 +229,10 @@ def _clean_tg_payload(url, args, kwargs):
             continue
         for field in TG_TEXT_FIELDS:
             value = body.get(field)
-            if isinstance(value, str) and value:
-                cleaned = clean(value)
+            if isinstance(value, str):
+                cleaned = clean(value) if value else value
+                if field == "text" and not (cleaned or "").strip():
+                    cleaned = FALLBACK_SENTENCE
                 if cleaned != value:
                     body[field] = cleaned
                     changed = True
