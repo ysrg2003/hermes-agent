@@ -1,0 +1,55 @@
+name: Hermes session chain
+
+# Keeps exactly one live Hermes session: if none is running and the last one
+# ended more than ten minutes ago, start one. The single-session rule is the
+# point of this file - two sessions competing for hermes.yml's concurrency group
+# is what stalled every deploy earlier today, so this never dispatches while a
+# session exists, queued or running.
+#
+# It also does not fight the alarm: watchdog.yml still reports a missing session,
+# this one replaces it.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: hermes-session-chain
+  cancel-in-progress: false
+
+jobs:
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ensure exactly one live session
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          RUNS=$(gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=5")
+          LIVE=$(printf '%s' "$RUNS" | jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="pending" or .status=="queued" or .status=="waiting")] | length')
+          echo "sessions_live_or_queued=$LIVE"
+          if [ "$LIVE" -gt 0 ]; then
+            echo "single-session rule: a session already exists, not starting another"
+            exit 0
+          fi
+          NEWEST=$(printf '%s' "$RUNS" | jq -r '.workflow_runs[0].updated_at // empty')
+          if [ -n "$NEWEST" ]; then
+            AGE=$(( $(date -u +%s) - $(date -u -d "$NEWEST" +%s) ))
+            echo "last_session_updated_seconds_ago=$AGE"
+            if [ "$AGE" -lt 600 ]; then
+              echo "a session ended less than ten minutes ago, letting it settle"
+              exit 0
+            fi
+          fi
+          echo "no live session: dispatching one"
+          gh workflow run hermes.yml --ref main
+          sleep 5
+          gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=1" \
+            | jq -r '.workflow_runs[0] | "dispatched run=\(.run_number) id=\(.id) status=\(.status)"'
