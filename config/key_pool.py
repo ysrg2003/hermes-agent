@@ -39,11 +39,24 @@ KNOWN_BASE = {
     "nvidia": "https://integrate.api.nvidia.com/v1",
     "scaleway": "https://api.scaleway.ai/v1",
     "fireworks": "https://api.fireworks.ai/inference/v1",
+    # Gemini through its OpenAI-compatible surface. The native API is a different
+    # shape, so this base is the compatibility one.
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    # Cohere's compatibility surface. Unproven here: nothing calls it until
+    # verified_models.json lists cohere, and the thin answer path only uses
+    # providers that file lists, so a wrong base can cost a cooldown, not a reply.
+    "cohere": "https://api.cohere.ai/compatibility/v1",
 }
 
 # model used per provider when the caller does not name one
+# Defaults must match what config/verified_models.json lists as working for the
+# key; the 2026-12-12 probe truth shows groq answering on openai/gpt-oss-120b, not
+# on the older llama id, which is what made the first thin run fail.
 KNOWN_MODEL = {
-    "groq": "llama-3.3-70b-versatile",
+    "groq": "openai/gpt-oss-120b",
+    "gemini": "gemini-4-hydrogen",
+    "nvidia": "nvidia/nemotron-3-ultra-550b-a55b",
+    "cohere": "c4ai-aya-expanse-32b",
     "cerebras": "llama-3.3-70b",
     "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
     "mistral": "mistral-small-latest",
@@ -179,12 +192,21 @@ def candidates(requested_provider=None):
     return out
 
 
-def complete(messages, model=None, timeout=45, provider=None):
-    """One answer from whichever provider and key is free. Never raises a provider error."""
+def complete(messages, model=None, timeout=45, provider=None, models=None, only=None):
+    """One answer from whichever provider and key is free. Never raises a provider error.
+
+    models: {provider: model} so each provider gets the model that was verified for
+    it. only: the providers a caller is allowed to use at all, so a path that must
+    not guess can refuse instead of trying something unverified.
+    """
     tried, last = [], ""
+    allow = set(only) if only is not None else None
     for prov, key in candidates(provider):
+        if allow is not None and prov not in allow:
+            continue
         url = _base_url(prov) + "/chat/completions"
-        payload = {"model": _model(prov, model), "messages": messages, "max_tokens": 1024}
+        chosen = (models or {}).get(prov) or model
+        payload = {"model": _model(prov, chosen), "messages": messages, "max_tokens": 1024}
         if not payload["model"]:
             _cool(prov, key, COOLDOWN_HARD)
             last = "no model for %s" % prov
