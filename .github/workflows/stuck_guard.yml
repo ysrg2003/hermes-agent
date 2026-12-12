@@ -1,0 +1,79 @@
+name: stuck session guard
+
+# The failure this exists for: run #117 on 2026-12-12 sat in its shutdown flush for
+# hours, and because a run that never completes holds hermes.yml's concurrency
+# group, the chain could not replace it and the bot was dark the whole time. #122
+# did the same thing tonight at 22:05.
+#
+# It only ever fires when the gateway step has ALREADY completed and the run is
+# still open, which means the gateway is no longer answering and only the tail of
+# the job is left. It never touches a run whose gateway is live. Every decision is
+# logged with the run id and how long it sat, so this is visible rather than
+# inferred.
+#
+# Tradeoff, stated: a flush cut at the threshold can lose the last few minutes of
+# memory. Per-item pushes by the agent are primary (hermes.yml's own comment), and
+# the next session re-saves, so a few minutes of memory is the cost of not being
+# dark for hours.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: hermes-stuck-guard
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Cancel a session that is only flushing, and start its successor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          STUCK_SECONDS: '300'
+        run: |
+          set -uo pipefail
+          NOW=$(date -u +%s)
+          RUNS=$(gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=5")
+          LIVE=$(printf '%s' "$RUNS" | jq -r '.workflow_runs[] | select(.status=="in_progress") | "\(.id) \(.run_number)"')
+          if [ -z "$LIVE" ]; then
+            echo "guard: no session in progress, nothing to do"
+            exit 0
+          fi
+          printf '%s\n' "$LIVE" | while read -r ID NUM; do
+            [ -n "$ID" ] || continue
+            STEPS=$(gh api "repos/$REPO/actions/runs/$ID/jobs" \
+              --jq '[.jobs[0].steps[] | {name: .name, status: .status, completed_at: .completed_at}]' 2>/dev/null)
+            if [ -z "$STEPS" ] || [ "$STEPS" = "null" ]; then
+              echo "guard: run=$NUM id=$ID steps unreadable, leaving it alone"
+              continue
+            fi
+            GW=$(printf '%s' "$STEPS" | jq -r '[.[] | select(.name | test("Run model router and live Hermes gateway"))][0]')
+            GW_STATUS=$(printf '%s' "$GW" | jq -r '.status // "missing"')
+            GW_DONE=$(printf '%s' "$GW" | jq -r '.completed_at // empty')
+            if [ "$GW_STATUS" != "completed" ] || [ -z "$GW_DONE" ]; then
+              echo "guard: run=$NUM id=$ID gateway_step=$GW_STATUS, the gateway may still be live, not touching it"
+              continue
+            fi
+            DONE_TS=$(date -u -d "$GW_DONE" +%s 2>/dev/null || echo 0)
+            SAT=$((NOW - DONE_TS))
+            echo "guard: run=$NUM id=$ID gateway_finished_${SAT}s_ago (threshold ${STUCK_SECONDS}s)"
+            if [ "$SAT" -lt "${STUCK_SECONDS}" ]; then
+              continue
+            fi
+            echo "stuck_session: cancelling run=$NUM id=$ID, sat ${SAT}s past the gateway step"
+            gh api -X POST "repos/$REPO/actions/runs/$ID/cancel" >/dev/null 2>&1 || echo "stuck_session: cancel request failed for $ID"
+            sleep 8
+            if gh api -X POST "repos/$REPO/dispatches" -f event_type=wake_hermes >/dev/null 2>&1; then
+              echo "stuck_session: successor dispatched after cancelling run=$NUM id=$ID"
+            else
+              echo "stuck_session: successor dispatch FAILED after run=$NUM, the chain cron is the fallback"
+            fi
+          done
