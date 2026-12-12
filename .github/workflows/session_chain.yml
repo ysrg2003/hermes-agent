@@ -1,10 +1,13 @@
 name: Hermes session chain
 
-# Keeps exactly one live Hermes session: if none is running and the last one
-# ended more than ten minutes ago, start one. The single-session rule is the
-# point of this file - two sessions competing for hermes.yml's concurrency group
-# is what stalled every deploy earlier today, so this never dispatches while a
-# session exists, queued or running.
+# Keeps exactly one live Hermes session: as soon as no session is running, start
+# the next one. The single-session rule is the point of this file - two sessions
+# competing for hermes.yml's concurrency group is what stalled every deploy
+# earlier today, so this never dispatches while a session exists, queued or
+# running. The only wait is a two minute cool-down after a session ends, which
+# exists to stop a crash loop from hammering the queue; it is not a gap budget.
+# With one concurrency slot there is no overlap to aim for, so the real goal is
+# that the gap equals the cold start and nothing more.
 #
 # It also does not fight the alarm: watchdog.yml still reports a missing session,
 # this one replaces it.
@@ -42,9 +45,9 @@ jobs:
           NEWEST=$(printf '%s' "$RUNS" | jq -r '.workflow_runs[0].updated_at // empty')
           if [ -n "$NEWEST" ]; then
             AGE=$(( $(date -u +%s) - $(date -u -d "$NEWEST" +%s) ))
-            echo "last_session_updated_seconds_ago=$AGE"
-            if [ "$AGE" -lt 600 ]; then
-              echo "a session ended less than ten minutes ago, letting it settle"
+            echo "last_session_updated_seconds_ago=$AGE (cool-down 120s, not a gap budget)"
+            if [ "$AGE" -lt 120 ]; then
+              echo "a session ended ${AGE}s ago, inside the two minute crash-loop cool-down"
               exit 0
             fi
           fi
