@@ -1,12 +1,19 @@
-"""guard plugin: install config/outbound_guard.py inside the live gateway.
+"""guard plugin: install config/outbound_guard.py inside the live gateway, and
+register the secret-intake hook from config/secret_intake.py.
 
 Why a plugin: sitecustomize needs a writable site-packages (root-owned here) or
 an enabled user site (venvs ignore it), so the guard never loaded. Hermes loads
 plugins from $HERMES_HOME/plugins, which the boot script owns, so this is the
 extension point that actually runs.
 
+The secret intake rides on this plugin because the boot script stages exactly
+this directory (plugin.yaml + __init__.py) and enabling a second plugin would
+mean editing the boot path. The logic stays in config/secret_intake.py, so it is
+tested on its own; this file only finds it and registers the hook.
+
 Proof: one line in session-logs/guard-boot.log per boot, with the report from
-outbound_guard.install(). If the line is missing, the guard is not live.
+outbound_guard.install() and whether the intake hook registered. If the line is
+missing, neither is live.
 """
 import os
 import sys
@@ -29,13 +36,18 @@ def _note(line):
     print("guard plugin: %s" % line, flush=True)
 
 
-def _install():
+def _config_dir():
     for cand in (os.path.join(REPO, "config"), "/opt/data/workspace/config",
                  os.path.join(os.getcwd(), "config")):
-        if os.path.isfile(os.path.join(cand, "outbound_guard.py")):
+        if os.path.isdir(cand):
             if cand not in sys.path:
                 sys.path.insert(0, cand)
-            break
+            return cand
+    return None
+
+
+def _install():
+    _config_dir()
     try:
         import outbound_guard
     except Exception as exc:
@@ -51,20 +63,39 @@ def _install():
         return False
 
 
+def _load_intake():
+    try:
+        import secret_intake
+        return secret_intake
+    except Exception as exc:
+        _note("secret intake: import failed: %r" % (exc,))
+        return None
+
+
 _INSTALLED = _install()
+_INTAKE = _load_intake()
+if _INTAKE is not None:
+    _note("secret intake: loaded (store=%s)" % getattr(_INTAKE, "SECRETS_DIR", "?"))
 
 
 def register(ctx):
     """Hermes calls this once per plugin at load. The install above already ran
     at import time (before any message can be sent); this hook keeps the plugin
     visible in the loader's log and re-asserts the install."""
-    global _INSTALLED
+    global _INSTALLED, _INTAKE
     if not _INSTALLED:
         _INSTALLED = _install()
-    try:
-        ctx.register_hook("pre_gateway_dispatch", _noop)
-    except Exception:
-        pass
+    if _INTAKE is None:
+        _INTAKE = _load_intake()
+    if _INTAKE is not None:
+        ctx.register_hook("pre_gateway_dispatch",
+                          lambda event=None, **kw: _INTAKE.handle(event))
+        _note("secret intake: hook registered")
+    else:
+        try:
+            ctx.register_hook("pre_gateway_dispatch", _noop)
+        except Exception:
+            pass
 
 
 def _noop(event=None, **kwargs):
