@@ -1,0 +1,87 @@
+name: key pool test
+
+# Proves the free-tier model pool without any network: providers are discovered
+# from the environment, a 429 cools that key and the next provider answers, and
+# when everything is spent the caller gets one short sentence, never a provider
+# error. Each check prints its own PASS/FAIL line.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the pool checks
+        run: |
+          set -o pipefail
+          python3 - <<'PYEOF' 2>&1 | tee /tmp/pool.log
+          import importlib.util, json, os, sys
+          os.environ.pop("HERMES_KEY_POOL", None)
+          for k in list(os.environ):
+              if k.startswith("HERMES_KEY_") or k.endswith("_API_KEY") or k.endswith("_API_KEYS"):
+                  os.environ.pop(k, None)
+          os.environ["HERMES_KEY_POOL"] = json.dumps({"groq": ["g1", "g2"], "cerebras": ["c1"]})
+          os.environ["HERMES_KEY_ZEDD__1"] = "z1"
+          os.environ["HERMES_KEY_ZEDD_BASE_URL"] = "https://zedd.example/v1"
+          spec = importlib.util.spec_from_file_location("kp", "config/key_pool.py")
+          kp = importlib.util.module_from_spec(spec); spec.loader.exec_module(kp)
+
+          ok = True
+          def check(label, cond):
+              global ok
+              print(("PASS " if cond else "FAIL ") + label)
+              ok = ok and bool(cond)
+
+          check("discovers json pool", set(kp._providers()) == {"groq", "cerebras", "zedd"})
+          check("discovers per-key vars", kp._providers()["groq"] == ["g1", "g2"])
+          check("unknown provider needs base url", kp._base_url("zedd") == "https://zedd.example/v1")
+
+          cands = kp.candidates()
+          check("first two picks are different providers", len(cands) >= 2 and cands[0][0] != cands[1][0])
+          check("every candidate has a base url", all(kp._base_url(p) for p, _ in cands))
+
+          calls = []
+          def fake_429_then_ok(url, payload, headers, timeout):
+              prov = "groq" if "groq" in url else ("cerebras" if "cerebras" in url else "zedd")
+              calls.append(prov)
+              if prov in ("groq", "zedd"):
+                  return 429, '{"error": "rate_limit_exceeded for organization org-abc"}'
+              return 200, json.dumps({"choices": [{"message": {"content": "hello from cerebras"}}]})
+          kp._post = fake_429_then_ok
+          out = kp.complete([{"role": "user", "content": "hi"}])
+          check("falls through 429 to a working provider", out == "hello from cerebras")
+          check("tried more than one provider", len(set(calls)) >= 2)
+          st = kp.status()
+          check("429 marks the key cooling", st["groq"]["ready"] < st["groq"]["keys"] or st["zedd"]["ready"] == 0)
+          check("status carries no key material", "g1" not in json.dumps(st) and "c1" not in json.dumps(st))
+
+          def fake_all_429(url, payload, headers, timeout):
+              return 429, '{"error": "quota exhausted: litellm.RateLimitError vertex_ai_beta"}'
+          kp._post = fake_all_429
+          try:
+              kp.complete([{"role": "user", "content": "hi"}])
+              check("exhausted pool raises", False)
+          except kp.PoolExhausted as exc:
+              check("exhausted pool raises the user sentence", str(exc) == kp.USER_FACING)
+              check("user sentence has no provider text", "litellm" not in str(exc) and "429" not in str(exc))
+              check("detail kept for logs", "rate limited" in exc.detail)
+
+          os.environ.pop("HERMES_KEY_POOL")
+          for k in list(os.environ):
+              if k.startswith("HERMES_KEY_"):
+                  os.environ.pop(k)
+          kp._state.clear()
+          try:
+              kp.complete([{"role": "user", "content": "hi"}])
+              check("empty environment raises", False)
+          except kp.PoolExhausted as exc:
+              check("empty environment raises the same sentence", str(exc) == kp.USER_FACING)
+          print("ALL PASS" if ok else "SOME FAILED")
+          sys.exit(0 if ok else 1)
+          PYEOF
+          { echo '### key pool'; echo '```'; cat /tmp/pool.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
