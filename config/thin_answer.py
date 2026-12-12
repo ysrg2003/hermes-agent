@@ -82,10 +82,15 @@ class ContextUnavailable(Exception):
 
 VAULT_REPO = "https://github.com/ysrg2003/hermes-agent-vault.git"
 VAULT_DIR = "/tmp/thin-vault"
+# The vault's own layout, learned from a run on 2026-12-12: SOUL.md is the
+# persona and rules, memories/ holds topic memory, state.db holds conversations.
+# The credentials registry and anything named like a secret is never read here.
 MEMORY_CANDIDATES = (
-    ".hermes-memory/memory.md", ".hermes-memory/MEMORY.md", ".hermes-memory/AGENTS.md",
-    "AGENTS.md", "memory.md", ".hermes-memory/knowledge/AGENTS.md",
+    ".hermes-memory/SOUL.md", ".hermes-memory/memory.md", ".hermes-memory/MEMORY.md",
+    ".hermes-memory/AGENTS.md", "AGENTS.md", "memory.md",
 )
+MEMORY_DIR = ".hermes-memory/memories"
+NEVER_READ = ("credential", "secret", "token", "password", "auth", ".env")
 
 
 def _clone_vault():
@@ -100,17 +105,37 @@ def _clone_vault():
         raise ContextUnavailable("vault clone failed")
 
 
+def _safe_to_read(path):
+    low = path.lower()
+    return not any(bad in low for bad in NEVER_READ)
+
+
 def _memory_text():
+    parts = []
     for rel in MEMORY_CANDIDATES:
         path = os.path.join(VAULT_DIR, rel)
-        if os.path.isfile(path):
+        if os.path.isfile(path) and _safe_to_read(path):
             try:
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     text = fh.read().strip()
             except OSError:
                 continue
             if text:
-                return text[:6000]
+                parts.append(text[:4000])
+    memories = os.path.join(VAULT_DIR, MEMORY_DIR)
+    if os.path.isdir(memories):
+        for name in sorted(os.listdir(memories))[:8]:
+            path = os.path.join(memories, name)
+            if os.path.isfile(path) and name.endswith(".md") and _safe_to_read(path):
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as fh:
+                        text = fh.read().strip()
+                except OSError:
+                    continue
+                if text:
+                    parts.append("## %s\n%s" % (name, text[:800]))
+    if parts:
+        return "\n\n".join(parts)[:6000]
     # Names only, never content: enough to fix the path, nothing private.
     names = []
     for root, _dirs, files in os.walk(VAULT_DIR):
