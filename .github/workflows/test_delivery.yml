@@ -1,0 +1,71 @@
+name: bot test delivery
+
+# Owner via main 2026-12-12: one clearly-labelled test delivery from the bot
+# itself into his chat - a real web lookup, a real install, a real file sent as
+# a Telegram document. The live session keeps running untouched.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a small tool (fpdf2)
+        run: |
+          pip install -q fpdf2 2>&1 | tail -2
+          python3 -c "import fpdf; print('fpdf2', fpdf.__version__)"
+      - name: Real web lookup
+        run: |
+          curl -sS --max-time 20 https://open.er-api.com/v6/latest/USD -o /tmp/fx.json
+          python3 -c "import json;d=json.load(open('/tmp/fx.json'));print('lookup: USD->EGP', d['rates']['EGP'], 'as of', d['time_last_update_utc'])"
+      - name: Build the file and deliver it to his chat
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          python3 - <<'PYEOF' 2>&1 | tee /tmp/deliver.log
+          import json, os, urllib.request
+          from fpdf import FPDF
+
+          fx = json.load(open('/tmp/fx.json'))
+          egp = fx['rates']['EGP']
+          when = fx['time_last_update_utc']
+
+          pdf = FPDF()
+          pdf.add_page()
+          pdf.set_font('Helvetica', size=14)
+          pdf.cell(0, 10, 'Hermes test file', new_x='LMARGIN', new_y='NEXT')
+          pdf.set_font('Helvetica', size=11)
+          pdf.cell(0, 8, 'USD -> EGP: %.2f' % egp, new_x='LMARGIN', new_y='NEXT')
+          pdf.cell(0, 8, 'Rate timestamp: %s' % when, new_x='LMARGIN', new_y='NEXT')
+          pdf.cell(0, 8, 'Source: open.er-api.com', new_x='LMARGIN', new_y='NEXT')
+          pdf.cell(0, 8, 'Built on a GitHub Ubuntu runner: curl lookup, pip install fpdf2, PDF written.', new_x='LMARGIN', new_y='NEXT')
+          path = '/tmp/hermes-test.pdf'
+          pdf.output(path)
+          print('file written:', path, os.path.getsize(path), 'bytes')
+
+          token = os.environ['TELEGRAM_TOKEN']
+          chat = '9250975826'
+          caption = ('اختبار من البوت نفسه: ده ملف صغير عمله البوت دلوقتي - '
+                     'جاب سعر الدولار من النت وبنى الـ PDF على السيرفر وبعته هنا كملف. '
+                     'لو الملف وصل، يبقى البحث والتركيب والتسليم شغالين.')
+          boundary = '----hermesboundary'
+          parts = []
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n%s\r\n' % (boundary, chat)).encode())
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="caption"\r\n\r\n%s\r\n' % (boundary, caption)).encode())
+          parts.append(('--%s\r\nContent-Disposition: form-data; name="document"; filename="hermes-test.pdf"\r\nContent-Type: application/pdf\r\n\r\n' % boundary).encode())
+          parts.append(open(path, 'rb').read())
+          parts.append(('\r\n--%s--\r\n' % boundary).encode())
+          body = b''.join(parts)
+          req = urllib.request.Request('https://api.telegram.org/bot%s/sendDocument' % token, data=body,
+                                       headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
+          with urllib.request.urlopen(req, timeout=60) as r:
+              out = json.loads(r.read().decode())
+          print('telegram ok:', out.get('ok'), 'message_id:', (out.get('result') or {}).get('message_id'))
+          print('delivered caption:', caption[:60])
+          PYEOF
+          { echo '```'; cat /tmp/deliver.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
