@@ -864,6 +864,27 @@ def discover_all():
                   stdout=open("/tmp/last-resort.log", "w"), stderr=_sp.STDOUT, start_new_session=True)
     except Exception as _e:
         print(f"last-resort server not started ({_e!r})")
+    # Per-rung fallbacks (2026-12-12). Every numbered rung is selectable by name,
+    # but only the five aliases had a fallback entry, so a 429 on a rung like
+    # light-20 stalled the turn instead of failing over: the log line read
+    # "no fallback model group was found for it". Each rung now walks the rest of
+    # its own ladder, then last-resort, which is what the alias entries do too.
+    extra_fb = []
+    for _t in ("light", "fast", "heavy"):
+        _chain = list(steps.get(_t) or [])
+        for _i, _name in enumerate(_chain):
+            _rest = _chain[_i + 1:] + ["last-resort"]
+            if _rest:
+                extra_fb.append('    - {%s: %s}' % (json.dumps(_name), json.dumps(_rest)))
+    for _t in ("fast", "light", "heavy"):
+        _vchain = ["vision-%s-%d" % (_t, _j) for _j in range(1, len(vision_chains[_t]) + 1)]
+        if _vchain:
+            _vchain.append("fast-fallback")
+        for _i, _name in enumerate(_vchain):
+            _rest = _vchain[_i + 1:] + ["last-resort"]
+            if _rest:
+                extra_fb.append('    - {%s: %s}' % (json.dumps(_name), json.dumps(_rest)))
+
     lines.extend([
         "",
         "router_settings:",
@@ -873,6 +894,7 @@ def discover_all():
         f"    - {{\"heavy-model\": {json.dumps(heavy_model_chain)}}}",
         f"    - {{\"build-model\": {json.dumps(build_chain)}}}",
         f"    - {{\"vision-model\": {json.dumps(vision_names)}}}",
+        *extra_fb,
         "  num_retries: 1",
         # Owner via main 2026-12-08: a cooling provider must drop out of the chain
         # for a short window, never bench the bot for an hour. 3600s with
