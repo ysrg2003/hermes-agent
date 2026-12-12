@@ -17,7 +17,9 @@ DRY_RUN=1 the reply is printed and never delivered.
 """
 import json
 import os
+import base64
 import sqlite3
+import time
 import subprocess
 import sys
 import urllib.parse
@@ -33,6 +35,9 @@ TEXT = (os.environ.get("MESSAGE_TEXT") or "").strip()
 DRY_RUN = (os.environ.get("DRY_RUN") or "").strip().lower() in ("1", "true", "yes")
 PAT = os.environ.get("MY_GITHUB_PAT", "")
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
+MESSAGE_ID = (os.environ.get("MESSAGE_ID") or "").strip()
+VAULT_CONTENTS = "https://api.github.com/repos/ysrg2003/hermes-agent-vault/contents/"
+PENDING_DIR = ".hermes-memory/pending/"
 
 VERIFIED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verified_models.json")
 
@@ -74,6 +79,83 @@ def verified_models():
         if isinstance(models, list) and models:
             out[provider] = models[0]
     return out
+
+
+# --- pending-message ledger ------------------------------------------------
+# The worker consumes the Telegram update before it dispatches this job, so a job
+# that never runs would lose the message silently. The worker writes an entry and
+# its cron hands unanswered entries to the full session. This job claims the entry
+# as its first act: if it is gone or already claimed, somebody else owns the
+# message and this job exits without answering.
+def _vault_headers():
+    pat = os.environ.get("HERMES_VAULT_PAT", "").strip()
+    if not pat:
+        return None
+    return {"Authorization": "Bearer " + pat, "Accept": "application/vnd.github+json",
+            "User-Agent": "hermes-thin", "Content-Type": "application/json"}
+
+
+def _pending_path():
+    return PENDING_DIR + "%s_%s.json" % (CHAT_ID, MESSAGE_ID)
+
+
+def _read_entry(headers):
+    req = urllib.request.Request(VAULT_CONTENTS + _pending_path(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode())
+        raw = base64.b64decode((data.get("content") or "").replace("\n", "")).decode()
+        return json.loads(raw or "{}"), data.get("sha")
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
+def _write_entry(headers, entry, sha):
+    body = {"message": "ledger: " + entry.get("state", "update"),
+            "content": base64.b64encode(json.dumps(entry).encode()).decode()}
+    if sha:
+        body["sha"] = sha
+    req = urllib.request.Request(VAULT_CONTENTS + _pending_path(), data=json.dumps(body).encode(),
+                                 method="PUT", headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.status in (200, 201)
+
+
+def _claim(headers):
+    entry, sha = _read_entry(headers)
+    if not entry or entry.get("state") != "pending":
+        return None
+    entry["state"] = "claimed"
+    entry["claimed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        _write_entry(headers, entry, sha)
+    except Exception:  # noqa: BLE001
+        return None
+    return entry
+
+
+def _mark(headers, state):
+    entry, sha = _read_entry(headers)
+    if not entry:
+        return
+    entry["state"] = state
+    entry["answered_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        _write_entry(headers, entry, sha)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _clear(headers):
+    entry, sha = _read_entry(headers)
+    if not sha:
+        return
+    req = urllib.request.Request(VAULT_CONTENTS + _pending_path(), method="DELETE", headers=headers,
+                                 data=json.dumps({"message": "ledger: answered", "sha": sha}).encode())
+    try:
+        urllib.request.urlopen(req, timeout=20)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 class ContextUnavailable(Exception):
@@ -235,6 +317,9 @@ def handoff(reason):
     print("HANDOFF=%s" % reason, flush=True)
     if DRY_RUN or not (PAT and REPO):
         print("handoff not dispatched (dry run or no token)", flush=True)
+        h = _vault_headers()
+        if h and MESSAGE_ID and CHAT_ID:
+            _clear(h)
         return 3
     try:
         body = json.dumps({"event_type": "wake_hermes",
@@ -261,8 +346,18 @@ def send(text):
 
 
 def main():
+    headers = _vault_headers()
+    ledger_used = bool(headers and MESSAGE_ID and CHAT_ID)
+    if ledger_used:
+        if _claim(headers) is None:
+            # Gone or already claimed: someone else owns this message. Stay silent.
+            print("ledger: not claimed, exiting without answering", flush=True)
+            return 0
+        print("ledger: claimed msg=%s" % MESSAGE_ID, flush=True)
     if not TEXT:
         print("no message text", flush=True)
+        if ledger_used:
+            _clear(headers)
         return 4
     if TEXT.startswith("/"):
         return handoff("command")
@@ -323,8 +418,18 @@ def main():
         # Length only: these logs are public.
         print("DRY_RUN reply_chars=%d first_word_len=%d" % (len(reply), len(reply.split()[0]) if reply.split() else 0), flush=True)
         return 0
+    if ledger_used:
+        # Marked before the send, not after: a fallback must never speak over a
+        # reply that is already on its way. The sub-second window where this could
+        # lose a message is smaller than the window a duplicate would open.
+        _mark(headers, "answered")
     status = send(reply)
     print("sent status=%s" % status, flush=True)
+    if ledger_used:
+        if status == 200:
+            _clear(headers)
+        else:
+            _mark(headers, "claimed")
     return 0
 
 
