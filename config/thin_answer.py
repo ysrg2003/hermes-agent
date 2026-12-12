@@ -17,6 +17,8 @@ DRY_RUN=1 the reply is printed and never delivered.
 """
 import json
 import os
+import sqlite3
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -74,11 +76,118 @@ def verified_models():
     return out
 
 
+class ContextUnavailable(Exception):
+    """Raised when the thin job cannot read what the bot knows about him."""
+
+
+VAULT_REPO = "https://github.com/ysrg2003/hermes-agent-vault.git"
+VAULT_DIR = "/tmp/thin-vault"
+MEMORY_CANDIDATES = (
+    ".hermes-memory/memory.md", ".hermes-memory/MEMORY.md", ".hermes-memory/AGENTS.md",
+    "AGENTS.md", "memory.md", ".hermes-memory/knowledge/AGENTS.md",
+)
+
+
+def _clone_vault():
+    pat = os.environ.get("HERMES_VAULT_PAT", "").strip()
+    if not pat:
+        raise ContextUnavailable("no vault token")
+    url = VAULT_REPO.replace("https://", "https://x-access-token:%s@" % pat)
+    subprocess.run(["rm", "-rf", VAULT_DIR], check=False)
+    res = subprocess.run(["git", "clone", "--depth", "1", "-q", url, VAULT_DIR],
+                         capture_output=True, text=True, timeout=120)
+    if res.returncode != 0:
+        raise ContextUnavailable("vault clone failed")
+
+
+def _memory_text():
+    for rel in MEMORY_CANDIDATES:
+        path = os.path.join(VAULT_DIR, rel)
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read().strip()
+            except OSError:
+                continue
+            if text:
+                return text[:6000]
+    # Names only, never content: enough to fix the path, nothing private.
+    names = []
+    for root, _dirs, files in os.walk(VAULT_DIR):
+        for name in files:
+            if name.endswith((".md", ".db")) and len(names) < 12:
+                names.append(os.path.relpath(os.path.join(root, name), VAULT_DIR))
+        if len(names) >= 12:
+            break
+    raise ContextUnavailable("no memory file in the vault; saw=%s" % ",".join(sorted(names)))
+
+
+def _recent_turns(limit=8):
+    """The last few turns from the same state.db the full session keeps."""
+    db = None
+    for root, _dirs, files in os.walk(VAULT_DIR):
+        for name in files:
+            if name.endswith(".db"):
+                db = os.path.join(root, name)
+                break
+        if db:
+            break
+    if not db:
+        raise ContextUnavailable("no state.db in the vault")
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+        cur = con.cursor()
+        tables = [r[0] for r in cur.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        best = None
+        for table in tables:
+            cols = [r[1] for r in cur.execute('PRAGMA table_info("%s")' % table).fetchall()]
+            text_cols = [c for c in cols if any(k in c.lower() for k in ("content", "text", "message", "body"))]
+            if text_cols:
+                best = (table, text_cols[0], cols)
+                break
+        if not best:
+            raise ContextUnavailable("state.db has no message table")
+        table, text_col, cols = best
+        role_col = next((c for c in cols if "role" in c.lower() or "author" in c.lower() or "sender" in c.lower()), None)
+        sel = 'SELECT %s, %s FROM "%s" ORDER BY rowid DESC LIMIT %d' % (
+            role_col or "'?'", text_col, table, limit)
+        rows = cur.execute(sel).fetchall()
+        con.close()
+    except ContextUnavailable:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ContextUnavailable("state.db unreadable: %s" % exc)
+    if not rows:
+        raise ContextUnavailable("state.db has no turns yet")
+    turns = []
+    for role, text in reversed(rows):
+        if text:
+            turns.append({"role": "user" if str(role).lower().startswith("u") else "assistant",
+                          "content": str(text)[:1500]})
+    if not turns:
+        raise ContextUnavailable("state.db turns are empty")
+    return turns
+
+
+def load_context():
+    """Memory plus recent turns, or ContextUnavailable. Never answer blind."""
+    _clone_vault()
+    memory = _memory_text()
+    turns = _recent_turns()
+    print("context memory_chars=%d turns=%d" % (len(memory), len(turns)), flush=True)
+    return memory, turns
+
+
 SYSTEM = (
     "أنت هيرميس، مساعد يوسف على تيليجرام. رد بالعربي المصري، بجملة أو جملتين، "
     "بلا مقدمات ولا اعتذار ولا إيموجي. لو الرسالة محتاجة متصفح أو صورة أو فيديو أو "
     "صوت أو ملفات أو مشروع، متحاولش وتقول إن ده محتاج الجلسة الكاملة."
 )
+
+# The public repo's run logs are public, so nothing private is ever printed here:
+# counts and lengths only, never the reply, never the memory, never his words.
+
 
 # A message that needs something only the full session carries. Cheap, explicit,
 # and deliberately narrow: when in doubt this answers rather than hands off.
@@ -129,6 +238,12 @@ def main():
     for word in HEAVY_WORDS:
         if word in low:
             return handoff("needs:" + word)
+    try:
+        memory, turns = load_context()
+    except ContextUnavailable as exc:
+        print("context unavailable: %s" % exc, flush=True)
+        return handoff("no context")
+
     allowed = verified_models()
     use = {p: m for p, m in allowed.items() if os.environ.get(ENV_NAMES.get(p, ""), "").strip()}
     print("verified_providers=%s usable=%s" % (",".join(sorted(allowed)) or "none",
@@ -146,8 +261,8 @@ def main():
             tried.append("%s: no base" % provider)
             continue
         payload = {"model": model,
-                   "messages": [{"role": "system", "content": SYSTEM},
-                                {"role": "user", "content": TEXT}],
+                   "messages": ([{"role": "system", "content": SYSTEM + "\n\nما تعرفه عنه:\n" + memory}]
+                                + turns + [{"role": "user", "content": TEXT}]),
                    "max_tokens": 512}
         headers = {"Authorization": "Bearer " + os.environ[ENV_NAMES[provider]],
                    "Content-Type": "application/json"}
@@ -173,7 +288,8 @@ def main():
         return 4
     print("reply_chars=%d" % len(reply), flush=True)
     if DRY_RUN:
-        print("DRY_RUN reply=%s" % reply, flush=True)
+        # Length only: these logs are public.
+        print("DRY_RUN reply_chars=%d first_word_len=%d" % (len(reply), len(reply.split()[0]) if reply.split() else 0), flush=True)
         return 0
     status = send(reply)
     print("sent status=%s" % status, flush=True)
