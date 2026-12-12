@@ -17,10 +17,11 @@ jobs:
     steps:
       - name: Pull and measure
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
           set -uo pipefail
-          echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin >/dev/null 2>&1 || true
+          if [ -z "${GH_TOKEN:-}" ]; then echo "GH_TOKEN secret is empty"; fi
+          echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin > /tmp/login.log 2>&1 || { echo "login failed:"; tail -3 /tmp/login.log; }
           IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
           START=$(date +%s)
           docker pull "$IMG" > /tmp/pull.log 2>&1
@@ -36,8 +37,8 @@ jobs:
           SIZE=$(docker image inspect "$IMG" --format '{{.Size}}' 2>/dev/null || echo 0)
           LAYERS=$(docker image inspect "$IMG" --format '{{len .RootFS.Layers}}' 2>/dev/null || echo 0)
           echo "image=$IMG size_bytes=$SIZE size_mb=$((SIZE/1024/1024)) layers=$LAYERS" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "--- last 8 pull lines ---" >> "$GITHUB_STEP_SUMMARY"
-          tail -8 /tmp/pull.log >> "$GITHUB_STEP_SUMMARY"
+          echo "--- last 12 pull lines ---" >> "$GITHUB_STEP_SUMMARY"
+          tail -12 /tmp/pull.log >> "$GITHUB_STEP_SUMMARY"; exit 0
           docker history "$IMG" --no-trunc --format '{{.Size}} {{.CreatedBy}}' 2>/dev/null | head -12 > /tmp/hist.log || true
           echo "--- biggest layers ---" >> "$GITHUB_STEP_SUMMARY"
           sort -h -r /tmp/hist.log 2>/dev/null | head -8 >> "$GITHUB_STEP_SUMMARY" || true
