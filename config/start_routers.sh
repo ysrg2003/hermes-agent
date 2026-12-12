@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Start both model routers and prove them before the gateway boots.
+#
+# Extracted from the live-session run block in .github/workflows/hermes.yml:
+# that block must stay under config/check_workflow.py's 20,000-char guard
+# (GitHub refuses the whole workflow file above 21,000), so the router
+# section lives here and the workflow calls it in one line.
+#
+# Behaviour is unchanged from the inline version: a router that fails to come
+# up dumps its diagnostics and the session still boots (the gateway degrades
+# rather than dying). PIDs are written to /tmp so the workflow can kill the
+# same processes at shutdown.
+set -u
+
+# 1. Free-LLM router (last-resort fallback, port 4001).
+#    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
+#    from the environment; extra numbered keys are added explicitly.
+npx -y github:nejib1/Free-LLM start --port 4001 >/tmp/free-llm.log 2>&1 &
+FREE_ROUTER_PID=$!
+echo "$FREE_ROUTER_PID" > /tmp/hermes-free-llm.pid
+sleep 6
+for var in $(env | grep -oE '^(GROQ|GEMINI|OPENROUTER|CEREBRAS)_KEY_[0-9]+' | sort -u); do
+  provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
+  [ "$provider" = "gemini" ] && provider="google"
+  npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+done
+# Sealed extra platforms (verifier 2026-12-03): the net claimed 8
+# extra providers but only 4 were wired. Feed every sealed key in.
+for var in ROUTEWAY_API_KEY RUNCRATE_API_KEY HANZO_API_KEY PLUGSKY_API_KEY CHEAPLLM_API_KEY MEGANOVA_API_KEY GONKA_API_KEY LLMKIWI_API_KEY; do
+  [ -n "${!var}" ] || continue
+  provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
+  npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+done
+
+# 2. Capability-First Waterfall router (LiteLLM, port 4000)
+python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
+pip install -q 'litellm[proxy]'
+litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 2>&1 | tee /tmp/litellm.log &
+LITELLM_PID=$!
+echo "$LITELLM_PID" > /tmp/hermes-litellm.pid
+# Readiness gate: the gateway is useless without a live router, so
+# prove it before booting and dump diagnostics when it fails.
+ROUTER_OK=0
+for i in $(seq 1 45); do
+  if curl -sf http://127.0.0.1:4000/health/liveliness >/dev/null 2>&1; then
+    ROUTER_OK=1; break
+  fi
+  sleep 2
+done
+if [ "$ROUTER_OK" != "1" ]; then
+  echo "=== LITELLM NOT LISTENING ON 4000 - DUMPING DIAGNOSTICS ==="
+  echo "--- litellm.log ---"; cat /tmp/litellm.log || true
+  echo "--- router-build.log ---"; cat /tmp/router-build.log || true
+  echo "--- dynamic_router.yaml ---"; cat /tmp/dynamic_router.yaml || true
+  echo "--- free-llm.log ---"; cat /tmp/free-llm.log || true
+  echo "=== END DIAGNOSTICS ==="
+fi
+# Smoke-test a real model round-trip through the router.
+echo "=== ROUTER SMOKE TEST ==="
+curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions             -H "Content-Type: application/json"             -d '{"model":"fast-model","messages":[{"role":"user","content":"say ok"}],"max_tokens":8}'             | head -c 2000 || true
+echo
+echo "=== END SMOKE TEST ==="
