@@ -32,6 +32,30 @@ DRY_RUN = (os.environ.get("DRY_RUN") or "").strip().lower() in ("1", "true", "ye
 PAT = os.environ.get("MY_GITHUB_PAT", "")
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 
+VERIFIED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verified_models.json")
+
+
+def verified_models():
+    """{provider: model} for providers this probe run actually got an answer from.
+
+    The rule for this path: never answer with a model the probe did not verify. If
+    the file is missing or empty, nothing is allowed and the message is handed to
+    the full session instead of guessed at.
+    """
+    try:
+        with open(VERIFIED_PATH) as fh:
+            data = json.load(fh)
+    except Exception as exc:  # noqa: BLE001
+        print("verified_models unreadable: %s" % exc, flush=True)
+        return {}
+    verified = data.get("verified") or {}
+    out = {}
+    for provider, models in verified.items():
+        if isinstance(models, list) and models:
+            out[provider] = models[0]
+    return out
+
+
 SYSTEM = (
     "أنت هيرميس، مساعد يوسف على تيليجرام. رد بالعربي المصري، بجملة أو جملتين، "
     "بلا مقدمات ولا اعتذار ولا إيموجي. لو الرسالة محتاجة متصفح أو صورة أو فيديو أو "
@@ -87,14 +111,24 @@ def main():
     for word in HEAVY_WORDS:
         if word in low:
             return handoff("needs:" + word)
+    allowed = verified_models()
+    st = key_pool.status()
+    have = {p for p in st if not st[p].get("keyless")}
+    use = {p: m for p, m in allowed.items() if p in have}
+    print("verified_providers=%s usable=%s" % (",".join(sorted(allowed)) or "none",
+                                               ",".join(sorted(use)) or "none"), flush=True)
+    if not use:
+        # Nothing verified has a key here. Do not guess and do not retry into a
+        # wall: hand the message to the full session, which is slower but correct.
+        return handoff("no verified provider")
     try:
         reply = key_pool.complete(
             [{"role": "system", "content": SYSTEM},
              {"role": "user", "content": TEXT}],
-            timeout=45)
+            timeout=45, models=use, only=set(use))
     except key_pool.PoolExhausted as exc:
         print("pool exhausted detail=%s" % getattr(exc, "detail", ""), flush=True)
-        return 4
+        return handoff("every verified provider is cooling")
     reply = (reply or "").strip()
     if not reply:
         print("empty reply", flush=True)
