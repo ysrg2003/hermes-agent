@@ -72,8 +72,31 @@ def _load_intake():
         return None
 
 
+def _load_window():
+    try:
+        import objection_window
+        return objection_window
+    except Exception as exc:
+        _note("objection window: import failed: %r" % (exc,))
+        return None
+
+
+def _ow_pre_tool_call(**kw):
+    """Adapter: pick the tool name and args whatever the hook calls them."""
+    if _WINDOW is None:
+        return None
+    name = kw.get("tool_name") or kw.get("function_name") or kw.get("name") or ""
+    args = kw.get("args") or kw.get("function_args") or kw.get("tool_args") or {}
+    return _WINDOW.guard_tool_call(name, args)
+
+
 _INSTALLED = _install()
 _INTAKE = _load_intake()
+_WINDOW = _load_window()
+if _WINDOW is not None:
+    _note("objection window: loaded (window=%ss, payment cap=%s, delete cap=%s)"
+          % (getattr(_WINDOW, "WINDOW_SECONDS", "?"), getattr(_WINDOW, "PAYMENT_MAX", "?"),
+             getattr(_WINDOW, "DELETE_MAX", "?")))
 if _INTAKE is not None:
     _note("secret intake: loaded (store=%s)" % getattr(_INTAKE, "SECRETS_DIR", "?"))
 
@@ -87,6 +110,9 @@ def register(ctx):
         _INSTALLED = _install()
     if _INTAKE is None:
         _INTAKE = _load_intake()
+    if _WINDOW is not None:
+        ctx.register_hook("pre_tool_call", _ow_pre_tool_call)
+        _note("objection window: pre_tool_call hook registered")
     if _INTAKE is not None:
         ctx.register_hook("pre_gateway_dispatch",
                           lambda event=None, **kw: _INTAKE.handle(event))
