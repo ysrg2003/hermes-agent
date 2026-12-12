@@ -1,0 +1,43 @@
+name: image pull timing
+
+# Measurement only: how long does pulling the bot image actually take, and how
+# big is it? The cold start is 5m46s and this splits that number into the part a
+# thinner image can fix and the part it cannot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Pull and measure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin >/dev/null 2>&1 || true
+          IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+          START=$(date +%s)
+          docker pull "$IMG" > /tmp/pull.log 2>&1
+          RC=$?
+          END=$(date +%s)
+          echo "pull_exit=$RC pull_seconds=$((END-START))" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$RC" -ne 0 ]; then
+            echo "falling back to the upstream image" | tee -a "$GITHUB_STEP_SUMMARY"
+            IMG=nousresearch/hermes-agent:latest
+            START=$(date +%s); docker pull "$IMG" > /tmp/pull.log 2>&1; RC=$?; END=$(date +%s)
+            echo "fallback_exit=$RC fallback_seconds=$((END-START))" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          SIZE=$(docker image inspect "$IMG" --format '{{.Size}}' 2>/dev/null || echo 0)
+          LAYERS=$(docker image inspect "$IMG" --format '{{len .RootFS.Layers}}' 2>/dev/null || echo 0)
+          echo "image=$IMG size_bytes=$SIZE size_mb=$((SIZE/1024/1024)) layers=$LAYERS" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "--- last 8 pull lines ---" >> "$GITHUB_STEP_SUMMARY"
+          tail -8 /tmp/pull.log >> "$GITHUB_STEP_SUMMARY"
+          docker history "$IMG" --no-trunc --format '{{.Size}} {{.CreatedBy}}' 2>/dev/null | head -12 > /tmp/hist.log || true
+          echo "--- biggest layers ---" >> "$GITHUB_STEP_SUMMARY"
+          sort -h -r /tmp/hist.log 2>/dev/null | head -8 >> "$GITHUB_STEP_SUMMARY" || true
