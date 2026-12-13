@@ -1,6 +1,6 @@
 {
  "note": "PROBE TRUTH - regenerated on every full verify (FORCE_MODEL_VERIFY=1 or the daily scheduled run). per_key: the exact models that answered a tiny completion on that key. verified: per-provider union ordered by the sourced strength ranks (hint layer). Official docs are secondary hints (owner 22:28).",
- "generated": "2026-12-12T15:09:17Z",
+ "generated": "2026-12-13T12:39:26Z",
  "per_key": {
   "GROQ_KEY_1": {
    "provider": "groq",
@@ -54,23 +54,27 @@
   "CLOUDFLARE_KEY_2": {
    "provider": "cloudflare-ai",
    "models": [
-    "@cf/qwen/qwen3.8-27b",
     "@cf/openai/gpt-oss-120b",
-    "@cf/meta/llama-guard-3-8b",
-    "@cf/mistral/mistral-7b-instruct-v0.2-lora",
-    "@cf/zai-org/glm-4.7-flash",
+    "@cf/openai/gpt-oss-120b",
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "@cf/ibm-granite/granite-4.0-h-micro",
-    "@cf/qwen/qwen2.5-coder-32b-instruct",
-    "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
-    "@cf/google/gemma-4-26b-a4b-it",
-    "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/daily-co/phonellm-mini-alpha-2",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/qwen/qwen3.8-27b",
+    "@cf/qwen/qwen3.8-27b",
     "@cf/openai/gpt-oss-20b",
-    "@cf/meta/llama-4-scout-17b-16e-instruct"
+    "@cf/openai/gpt-oss-20b",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-guard-3-8b",
+    "@cf/meta/llama-guard-3-8b"
    ],
    "tool_calling": [
     "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
    ]
   },
@@ -401,6 +405,33 @@
    ],
    "tool_calling": []
   },
+  "CLOUDFLARE_AI_KEY_3": {
+   "provider": "cloudflare-ai",
+   "models": [
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/qwen/qwen3.8-27b",
+    "@cf/qwen/qwen3.8-27b",
+    "@cf/openai/gpt-oss-20b",
+    "@cf/openai/gpt-oss-20b",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-guard-3-8b",
+    "@cf/meta/llama-guard-3-8b"
+   ],
+   "tool_calling": [
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+   ]
+  },
   "GEMINI_KEY_13": {
    "provider": "gemini",
    "models": [
@@ -419,26 +450,30 @@
    ],
    "tool_calling": []
   },
-  "CLOUDFLARE_AI_KEY_3": {
+  "CLOUDFLARE_AI_KEY_4": {
    "provider": "cloudflare-ai",
    "models": [
-    "@cf/qwen/qwen3.8-27b",
     "@cf/openai/gpt-oss-120b",
-    "@cf/meta/llama-guard-3-8b",
-    "@cf/mistral/mistral-7b-instruct-v0.2-lora",
-    "@cf/zai-org/glm-4.7-flash",
+    "@cf/openai/gpt-oss-120b",
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "@cf/ibm-granite/granite-4.0-h-micro",
-    "@cf/qwen/qwen2.5-coder-32b-instruct",
-    "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
-    "@cf/google/gemma-4-26b-a4b-it",
-    "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/daily-co/phonellm-mini-alpha-2",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/qwen/qwen3.8-27b",
+    "@cf/qwen/qwen3.8-27b",
     "@cf/openai/gpt-oss-20b",
-    "@cf/meta/llama-4-scout-17b-16e-instruct"
+    "@cf/openai/gpt-oss-20b",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "@cf/meta/llama-guard-3-8b",
+    "@cf/meta/llama-guard-3-8b"
    ],
    "tool_calling": [
     "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
    ]
   },
@@ -513,14 +548,6 @@
     "gemini-2.5-flash-lite"
    ],
    "tool_calling": []
-  },
-  "COHERE_KEY_4": {
-   "provider": "cohere",
-   "models": [
-    "c4ai-aya-expanse-32b",
-    "c4ai-aya-vision-32b"
-   ],
-   "tool_calling": []
   }
  },
  "refresh": {
@@ -532,25 +559,25 @@
    "vanished": 0
   },
   "cloudflare-ai": {
-   "listed": 78,
-   "working": 28,
-   "tool_calling": 4,
-   "added": 28,
-   "vanished": 1
+   "listed": 120,
+   "working": 48,
+   "tool_calling": 12,
+   "added": 8,
+   "vanished": 12
   },
   "cohere": {
    "listed": 33,
-   "working": 2,
+   "working": 0,
    "tool_calling": 0,
-   "added": 2,
-   "vanished": 0
+   "added": 0,
+   "vanished": 2
   },
   "gemini": {
-   "listed": 4959,
+   "listed": 4978,
    "working": 228,
    "tool_calling": 0,
    "added": 0,
-   "vanished": 19
+   "vanished": 0
   },
   "groq": {
    "listed": 78,
@@ -853,32 +880,52 @@
   "cloudflare-ai": [
    "@cf/openai/gpt-oss-120b",
    "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/openai/gpt-oss-120b",
+   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
    "@cf/qwen/qwen3.8-27b",
    "@cf/qwen/qwen3.8-27b",
+   "@cf/qwen/qwen3.8-27b",
+   "@cf/qwen/qwen3.8-27b",
+   "@cf/qwen/qwen3.8-27b",
+   "@cf/qwen/qwen3.8-27b",
+   "@cf/openai/gpt-oss-20b",
+   "@cf/openai/gpt-oss-20b",
+   "@cf/openai/gpt-oss-20b",
+   "@cf/openai/gpt-oss-20b",
    "@cf/openai/gpt-oss-20b",
    "@cf/openai/gpt-oss-20b",
    "@cf/zai-org/glm-4.7-flash",
    "@cf/zai-org/glm-4.7-flash",
-   "@cf/google/gemma-4-26b-a4b-it",
-   "@cf/google/gemma-4-26b-a4b-it",
-   "@cf/qwen/qwen2.5-coder-32b-instruct",
-   "@cf/qwen/qwen2.5-coder-32b-instruct",
-   "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
-   "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+   "@cf/zai-org/glm-4.7-flash",
+   "@cf/zai-org/glm-4.7-flash",
+   "@cf/zai-org/glm-4.7-flash",
+   "@cf/zai-org/glm-4.7-flash",
+   "@cf/mistralai/mistral-small-3.1-24b-instruct",
+   "@cf/mistralai/mistral-small-3.1-24b-instruct",
+   "@cf/mistralai/mistral-small-3.1-24b-instruct",
+   "@cf/mistralai/mistral-small-3.1-24b-instruct",
    "@cf/mistralai/mistral-small-3.1-24b-instruct",
    "@cf/mistralai/mistral-small-3.1-24b-instruct",
    "@cf/meta/llama-4-scout-17b-16e-instruct",
    "@cf/meta/llama-4-scout-17b-16e-instruct",
+   "@cf/meta/llama-4-scout-17b-16e-instruct",
+   "@cf/meta/llama-4-scout-17b-16e-instruct",
+   "@cf/meta/llama-4-scout-17b-16e-instruct",
+   "@cf/meta/llama-4-scout-17b-16e-instruct",
    "@cf/meta/llama-guard-3-8b",
    "@cf/meta/llama-guard-3-8b",
-   "@cf/mistral/mistral-7b-instruct-v0.2-lora",
-   "@cf/mistral/mistral-7b-instruct-v0.2-lora",
-   "@cf/daily-co/phonellm-mini-alpha-2",
-   "@cf/daily-co/phonellm-mini-alpha-2",
-   "@cf/ibm-granite/granite-4.0-h-micro",
-   "@cf/ibm-granite/granite-4.0-h-micro"
+   "@cf/meta/llama-guard-3-8b",
+   "@cf/meta/llama-guard-3-8b",
+   "@cf/meta/llama-guard-3-8b",
+   "@cf/meta/llama-guard-3-8b"
   ],
   "nvidia": [
    "nvidia/nemotron-3-ultra-550b-a55b",
@@ -917,10 +964,6 @@
    "nvidia/nemotron-3.5-lightning-30b-a3b",
    "nvidia/nemotron-3.5-lightning-30b-a3b",
    "nvidia/nemotron-3.5-lightning-30b-a3b"
-  ],
-  "cohere": [
-   "c4ai-aya-expanse-32b",
-   "c4ai-aya-vision-32b"
   ]
  }
 }
