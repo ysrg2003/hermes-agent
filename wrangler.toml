@@ -10,3 +10,11 @@ WORKER_URL = "https://hermes-bridge.yousefghaben2003.workers.dev"
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+# Context snapshot for the edge fast path (created 2026-12-13 on the same account as above).
+# The worker reads env.HERMES_CONTEXT; the id is not a secret and is committed on purpose.
+# Wrangler only calls the KV API when it has to provision a namespace itself, so a deploy with
+# an explicit id needs no KV permission on the token.
+[[kv_namespaces]]
+binding = "HERMES_CONTEXT"
+id = "2615b8aac57d4e3b8ff70bca58642719"
