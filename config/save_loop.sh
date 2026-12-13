@@ -79,6 +79,13 @@ while true; do
         # Private vault repo (hermes-agent-vault): full state mirror -
         # state.db, memories, session logs, credentials registry.
         timeout 240 bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
+        # Edge snapshot: the session writes what the fast path reads. The watermark is the
+        # last outgoing message id recorded for this chat in the sent index. Telegram ids are
+        # per-chat and monotonic in both directions, so an incoming message one higher is
+        # provably the next turn. Best effort: a failure here must never break a save.
+        timeout 60 python3 config/kv_snapshot.py --from-sent-index \
+          --sessions-dir .hermes-memory/sessions \
+          --sent-index .hermes-memory/state/rich_sent_index.json 2>&1 || echo "edge snapshot rc=$?"
       ' 2>&1 || echo "tick: git_sync lock busy, save skipped this tick"
       touch "$MARKER"
     fi
