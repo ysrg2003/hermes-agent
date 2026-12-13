@@ -49,6 +49,35 @@ async function writeOutage(ghHeaders, state, sha) {
   } catch (e) { /* state is best effort, never a reason to skip the dispatch */ }
 }
 
+// Wedged-session escalation. Nudging session_chain every tick is the recovery attempt;
+// this is the record for whoever reads the vault next when the recovery is not working.
+// Stateless on purpose: "three consecutive ticks" is just the wedged run having sat more
+// than 15 minutes past its gateway step, which is exactly three five-minute ticks, so no
+// extra state has to survive between invocations.
+const ESCALATE_PATH = ".hermes-memory/session-logs/escalations.log";
+
+async function appendEscalation(ghHeaders, line) {
+  try {
+    const r = await fetch(VAULT_API + ESCALATE_PATH, { headers: ghHeaders });
+    let prev = "", sha = null;
+    if (r.ok) {
+      const j = await r.json();
+      prev = fromB64(j.content);
+      sha = j.sha;
+    }
+    const kept = prev.split("\n").filter(Boolean).slice(-199).join("\n");
+    const body = {
+      message: "watchdog: wedged session escalation",
+      content: toB64((kept ? kept + "\n" : "") + line + "\n")
+    };
+    if (sha) body.sha = sha;
+    const w = await fetch(VAULT_API + ESCALATE_PATH, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
+    return w.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
 // --- pending-message ledger -------------------------------------------------
 // A message delivered to this webhook is consumed: if the thin run never starts,
 // or starts and dies before it answers, nothing would ever retry it. So every
@@ -218,7 +247,7 @@ async function wedgedVerdict(ghRepoApi, ghHeaders, run, graceSeconds) {
     if (gw.status !== "completed" || !gw.completed_at) return { wedged: false, why: "gateway step " + gw.status };
     const sat = Math.round((Date.now() - Date.parse(gw.completed_at)) / 1000);
     if (sat < graceSeconds) return { wedged: false, why: "gateway finished " + sat + "s ago, inside the " + graceSeconds + "s grace" };
-    return { wedged: true, why: "gateway finished " + sat + "s ago, run still " + run.status };
+    return { wedged: true, sat: sat, run_number: run.run_number, status: run.status, why: "gateway finished " + sat + "s ago, run still " + run.status };
   } catch (e) {
     return { wedged: false, why: "probe failed: " + e };
   }
@@ -394,23 +423,35 @@ export default {
     for (const r of allRuns.filter(x => x.status === "in_progress")) {
       const v = await wedgedVerdict(ghRepoApi, ghHeaders, r, GRACE);
       console.log("tick: run=" + r.id + " wedged=" + v.wedged + " (" + v.why + ")");
-      if (v.wedged) { wedged = r; break; }
+      if (v.wedged) { wedged = Object.assign({}, r, { sat: v.sat }); break; }
     }
     if (wedged) {
-      // Never stack nudges: if a session_chain run is already in flight or queued, it is
-      // going to make this decision itself, so this tick only records what it saw.
+      // Nudge on every tick while the run stays wedged: one nudge that dies silently would
+      // leave the bot dark until the 350-minute timeout. The only skip is a chain run that
+      // started seconds ago, so repeated ticks cannot stack duplicate runs for one wedge.
       const chainRes = await fetch(ghRepoApi + "/actions/workflows/session_chain.yml/runs?per_page=3", { headers: ghHeaders });
-      let chainBusy = 0;
+      let chainBusy = 0, chainFresh = false;
       if (chainRes.ok) {
         const cd = await chainRes.json();
-        chainBusy = (cd.workflow_runs || []).filter(x => ["in_progress", "queued", "pending", "waiting"].includes(x.status)).length;
+        const live = (cd.workflow_runs || []).filter(x => ["in_progress", "queued", "pending", "waiting"].includes(x.status));
+        chainBusy = live.length;
+        chainFresh = live.some(x => x.created_at && (Date.now() - Date.parse(x.created_at)) < 120000);
       }
-      if (chainBusy > 0) {
-        console.log("tick: verdict=wedged run=" + wedged.id + " session_chain already " + chainBusy + " in flight, not nudging");
+      if (chainFresh) {
+        console.log("tick: verdict=wedged run=" + wedged.id + " session_chain started seconds ago, letting it act");
         return;
       }
       const asked = await nudgeChain(ghRepoApi, ghHeaders);
       console.log("tick: verdict=wedged run=" + wedged.id + " asked_session_chain=" + (asked ? "sent" : "FAILED"));
+      // Three consecutive ticks with the same wedged run and no chain run acting on it.
+      if (wedged.sat >= 900 && chainBusy === 0) {
+        const line = new Date().toISOString() + " | ESCALATE | wedged session run=" + wedged.id +
+          " run_number=" + (wedged.run_number || "?") + " gateway_finished_" + wedged.sat +
+          "s_ago status=" + wedged.status +
+          " | three consecutive ticks, no session_chain run appeared: the bot is dark until this run ends";
+        const wrote = await appendEscalation(ghHeaders, line);
+        console.log("tick: verdict=wedged run=" + wedged.id + " escalate_written=" + (wrote ? "yes" : "FAILED"));
+      }
       return;
     }
 
