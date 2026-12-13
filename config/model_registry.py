@@ -230,6 +230,27 @@ def candidates(data, provider, now=None):
     return [m for m in pool if not is_dead(data, provider, m, now)]
 
 
+def filter_listed(provider, listed):
+    """Drop withdrawn models from a provider's live listing before anything can seat them.
+
+    The seed's dead list applies from the very first build, with an empty registry, so a model
+    the provider keeps listing after withdrawing it is never a candidate again. Returns the
+    input unchanged on any error, and never returns an empty list: a broken registry must not
+    empty the pool.
+    """
+    try:
+        reg = load()
+        dead = set((SEED.get(provider) or {}).get("dead") or [])
+        for k in (reg.get("dead") or {}):
+            prov, _, name = k.partition("|")
+            if prov == provider:
+                dead.add(name)
+        kept = [m for m in listed if m not in dead]
+        return kept or list(listed)
+    except Exception:
+        return list(listed)
+
+
 def skip_note(data, provider, retired_model, chosen_model, now=None):
     """The log line that makes a substitution auditable instead of invisible."""
     now = now or time.time()
