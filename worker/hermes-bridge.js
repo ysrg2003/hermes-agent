@@ -369,6 +369,25 @@ async function edgeAnswer(env, plan, text) {
   return { ok: true, reply: reply.trim() };
 }
 
+// The other half of the edge path: something has to WRITE the snapshot the gate reads. Until
+// now nothing did, so every real chat got "no_snapshot" and the edge never answered. The
+// session posts its summary and last turns here after each save; the endpoint is dead unless
+// SNAPSHOT_TOKEN is set and presented, so it cannot be written to by anyone who finds the URL.
+export function snapshotPlan(body) {
+  if (!body || typeof body !== "object") return { ok: false, reason: "bad_body" };
+  const chat = String(body.chat_id === undefined ? "" : body.chat_id);
+  if (!/^[0-9]{1,20}$/.test(chat)) return { ok: false, reason: "bad_chat_id" };
+  const last = Number(body.last_inbound_msg_id);
+  if (!Number.isFinite(last) || last < 0) return { ok: false, reason: "bad_watermark" };
+  const summary = typeof body.summary === "string" ? body.summary.slice(0, 4000) : "";
+  const turns = (Array.isArray(body.turns) ? body.turns : [])
+    .filter(t => t && typeof t === "object" && typeof t.text === "string")
+    .slice(-6)
+    .map(t => ({ role: t.role === "assistant" ? "assistant" : "user", text: String(t.text).slice(0, 2000) }));
+  if (!summary && !turns.length) return { ok: false, reason: "empty_snapshot" };
+  return { ok: true, value: { chat_id: Number(chat), summary: summary, turns: turns, last_inbound_msg_id: last, written_at: Math.floor(Date.now() / 1000) } };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -429,6 +448,31 @@ export default {
         ok: ans.ok, status: ans.status || null, gate_ms: t1 - t0, model_ms: t2 - t1,
         total_ms: t2 - t0, reply_len: (ans.reply || "").length
       }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    // Snapshot write from the session (see snapshotPlan above).
+    if (url.pathname === "/snapshot" && request.method === "POST") {
+      const tok = request.headers.get("x-snapshot-token") || "";
+      if (!env.SNAPSHOT_TOKEN || tok !== env.SNAPSHOT_TOKEN) return new Response("Not Found", { status: 404 });
+      if (!env.HERMES_CONTEXT) {
+        return new Response(JSON.stringify({ ok: false, reason: "no_context_binding" }), {
+          status: 503, headers: { "Content-Type": "application/json" }
+        });
+      }
+      let body = null;
+      try { body = await request.json(); } catch (e) { body = null; }
+      const plan = snapshotPlan(body);
+      if (!plan.ok) {
+        return new Response(JSON.stringify({ ok: false, reason: plan.reason }), {
+          status: 400, headers: { "Content-Type": "application/json" }
+        });
+      }
+      await env.HERMES_CONTEXT.put(EDGE_KEY_PREFIX + plan.value.chat_id, JSON.stringify(plan.value));
+      console.log("snapshot: wrote ctx:" + plan.value.chat_id + " turns=" + plan.value.turns.length +
+        " watermark=" + plan.value.last_inbound_msg_id);
+      return new Response(JSON.stringify({ ok: true, watermark: plan.value.last_inbound_msg_id }), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      });
     }
 
     if (request.method !== "POST") return new Response("OK");
