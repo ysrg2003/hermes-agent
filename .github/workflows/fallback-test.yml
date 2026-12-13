@@ -36,6 +36,20 @@ jobs:
             echo "NO LEDGER FILE: the hook did not write one" | tee -a /tmp/usage.log
             { echo '```'; cat /tmp/usage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Which model actually served (the /status code path, verbatim)
+        run: |
+          for d in /opt/data/runtime "$GITHUB_WORKSPACE/runtime"; do
+            if [ -f "$d/last_served.json" ]; then
+              echo "== $d"
+              HERMES_RUNTIME_DIR="$d" python3 config/model_identity.py | tee -a /tmp/identity.log
+            fi
+          done
+          if [ -s /tmp/identity.log ]; then
+            { echo '```'; cat /tmp/identity.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "NO last_served.json: the identity handler had nothing to read" | tee -a /tmp/identity.log
+            { echo '```'; cat /tmp/identity.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: User-visible text (never a provider dump)
         run: |
           python3 config/test_user_visible.py 2>&1 | tee /tmp/uv.log
