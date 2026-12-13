@@ -92,6 +92,37 @@ jobs:
       # The whole loop, end to end: the real /snapshot endpoint (with the DERIVED token, the
       # same way the session derives it), then the gate reading what was written, then a real
       # edge answer using that snapshot, then the gate refusing a stale watermark.
+      # The writer, not a hand-built POST: config/kv_snapshot.py derives the chat and the
+      # watermark from a sent index and the turns from a request dump, exactly as the save
+      # loop calls it. Then the gate is asked about the next id (must accept) and the one
+      # after (must refuse).
+      - name: Edge writer, the real path
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/wsess /tmp/wstate
+          cat > /tmp/wstate/rich_sent_index.json <<'JSON'
+          {"900002:49": {"t": "old", "ts": 100}, "900002:50": {"t": "newest", "ts": 900}}
+          JSON
+          cat > /tmp/wsess/request_dump_fixture.json <<'JSON'
+          {"request": {"headers": {"Authorization": "Bearer never-printed"}, "body": {"messages": [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "question one"},
+            {"role": "assistant", "content": "answer one"}]}}}
+          JSON
+          python3 config/kv_snapshot.py --from-sent-index --sessions-dir /tmp/wsess \
+            --sent-index /tmp/wstate/rich_sent_index.json | tee /tmp/writer.out
+          grep -q "HTTP 200" /tmp/writer.out || { echo "::error::the writer did not get a 200"; exit 1; }
+          BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
+          A=$(curl -sS "$BASE/selftest?chat=900002&msg=51&text=hello")
+          B=$(curl -sS "$BASE/selftest?chat=900002&msg=52&text=hello")
+          echo "next id after the watermark -> $A"
+          echo "one further ahead           -> $B"
+          echo "$A" | grep -q '"would_answer":true' || { echo "::error::the writer watermark was not accepted"; exit 1; }
+          echo "$B" | grep -q 'watermark_gap' || { echo "::error::a gap was accepted"; exit 1; }
+          { echo '### edge writer, the real path'; echo '```'; cat /tmp/writer.out; echo "$A"; echo "$B"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+
       - name: Edge loop, end to end
         run: |
           set -uo pipefail
