@@ -128,7 +128,7 @@ def _record(kind, group, status, attempts, kwargs, response_obj, start_time, end
         ptok, ctok = _tokens(response_obj)
         rec = {
             "ts": round(time.time(), 3), "kind": kind, "group": group,
-            "provider": info.get("provider"), "model": info.get("model"),
+            "provider": info.get("provider"), "model": info.get("model") or group,
             "key": info.get("env_key"), "status": status, "attempts": attempts,
             "secs": round((end_time - start_time).total_seconds(), 2),
             "prompt_tokens": ptok, "completion_tokens": ctok,
@@ -139,9 +139,15 @@ def _record(kind, group, status, attempts, kwargs, response_obj, start_time, end
         if kind == "served":
             head = _steps().get("build-model") or {}
             hm, hp = head.get("model"), head.get("provider")
-            rec["configured_head"] = hm
+            rec["configured_head"] = hm or "build-model"
             rec["configured_head_provider"] = hp
-            rec["fallback_from"] = ("%s (%s)" % (hm, hp)) if (hm and hm != rec.get("model")) else None
+            # Fallback is decided by the RUNG, not by comparing model names: a served rung that
+            # is not the build-model head means the head did not answer, whatever it was named.
+            # (The selftest proved the old name comparison wrong: it reported fallback_from=none
+            # after two failed attempts, because the stub step map carries no model names.)
+            rec["fallback_from"] = None
+            if group not in ("build-model",) and rec["configured_head"]:
+                rec["fallback_from"] = "%s (%s)" % (rec["configured_head"], hp or "?")
             tmp = os.path.join(d, "last_served.json.tmp")
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(rec, fh, ensure_ascii=False)
