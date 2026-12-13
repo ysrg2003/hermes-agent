@@ -6,6 +6,8 @@ imported by anything and it is deleted when the test ends.
 
 
 def average(values):
+    if not values:
+        return 0
     total = 0
     for value in values:
         total += value
@@ -15,8 +17,8 @@ def average(values):
 def parse_percent(text):
     try:
         return int(text.strip("%"))
-    except:
-        return 0
+    except ValueError:
+        return None
 
 
 def classify(score):
@@ -31,7 +33,7 @@ def classify(score):
 
 def load_rows(path):
     rows = []
-    f = open(path)
-    for line in f:
-        rows.append(line.split(","))
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            rows.append(line.split(","))
     return rows
