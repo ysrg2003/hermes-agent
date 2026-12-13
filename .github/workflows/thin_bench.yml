@@ -1,0 +1,66 @@
+name: thin bench
+
+# The like-for-like partner of the edge /bench: same fixed prompt, same day, measured from the
+# request leaving to the answer being ready. It dispatches the real thin_answer workflow (the
+# same one a message uses, dry_run so nothing is sent) and times each run wall-clock.
+#
+# What this number includes that the edge number does not: the GitHub dispatch round trip, the
+# runner queue, the checkout and setup-python. That is not padding - it is what a user waits
+# for on the thin path - but it must be named rather than smoothed over.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Dispatch and time the thin path five times
+        env:
+          GH: ${{ secrets.GITHUB_TOKEN }}
+          PROMPT: Write one short sentence about coffee.
+        run: |
+          set -uo pipefail
+          REPO="ysrg2003/hermes-agent"
+          API="https://api.github.com/repos/$REPO"
+          : > /tmp/thin.out
+          for i in 1 2 3 4 5; do
+            T0=$(date +%s)
+            CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $GH" -H "Accept: application/vnd.github+json" \
+              "$API/actions/workflows/thin_answer.yml/dispatches" \
+              -d "{\"ref\":\"main\",\"inputs\":{\"message_text\":\"$PROMPT\",\"dry_run\":\"1\"}}")
+            echo "dispatch $i HTTP $CODE" | tee -a /tmp/thin.out
+            if [ "$CODE" != "204" ]; then echo "::error::dispatch refused"; exit 1; fi
+            sleep 6
+            ID=$(curl -sS -H "Authorization: Bearer $GH" "$API/actions/workflows/thin_answer.yml/runs?per_page=1" \
+              | python3 -c 'import json,sys; r=(json.load(sys.stdin).get("workflow_runs") or [{}])[0]; print(r.get("id",""))')
+            if [ -z "$ID" ]; then echo "::error::no run found after dispatch"; exit 1; fi
+            for j in $(seq 1 60); do
+              J=$(curl -sS -H "Authorization: Bearer $GH" "$API/actions/runs/$ID")
+              ST=$(echo "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("status",""), d.get("conclusion") or "")')
+              case "$ST" in
+                completed*) break ;;
+              esac
+              sleep 5
+            done
+            T1=$(date +%s)
+            echo "run $ID $ST wall_seconds=$((T1-T0))" | tee -a /tmp/thin.out
+          done
+          python3 - <<'PY' | tee -a /tmp/thin.out
+          import re, statistics
+          vals = []
+          for line in open('/tmp/thin.out'):
+              m = re.search(r'wall_seconds=(\d+)', line)
+              if m: vals.append(int(m.group(1)))
+          if vals:
+              print("thin path wall-clock: median %ds  min %ds  max %ds  n=%d" % (
+                  statistics.median(vals), min(vals), max(vals), len(vals)))
+          else:
+              print("no completed thin runs were timed")
+          PY
+          { echo '```'; cat /tmp/thin.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
