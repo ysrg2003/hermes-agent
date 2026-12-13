@@ -49,7 +49,8 @@ Paths below are relative to this skill's directory.
 
 ```bash
 python3 scripts/harvest.py <number> > /tmp/pr-<number>-round-<k>.json
-# explicit repo / GitHub Enterprise:
+# explicit repo / GitHub Enterprise (pass the REST base; the script rewrites it for GraphQL,
+# because GHE serves GraphQL at /api/graphql and /api/v3/graphql is a 404 on every install):
 python3 scripts/harvest.py 123 --repo owner/name --api-base https://ghe.example/api/v3
 jq '{head, pr_author, unresolved, threads: (.threads|length), reviews: (.reviews|length)}' /tmp/pr-<n>-round-<k>.json
 ```
@@ -73,6 +74,11 @@ stop signal: say "I can't see it" and fetch it another way. Do not narrate its p
 - `author_is_pr_author: true` with no bot flag is not a reviewer: that is the PR author talking. If
   the PR author is you, your own replies land here; skip them. Surface any other human comment to the
   owner instead of fixing it autonomously.
+- If **every** review and thread in the harvest has `author_is_pr_author: true` (no bot, no other
+  human), the round had no independent reviewer. Say that in the report in those words - "no
+  non-author reviewer; the only review is the PR author's own" - and never let the round read as
+  "reviewed and clean". This happened on 2026-12-13: Copilot was out of quota and the only review on
+  the PR was posted from the same account that opened it.
 - Any other human reviewer is always surfaced, never auto-fixed.
 
 `outdated: true` means the line moved under the thread. The finding may already be fixed; check it
