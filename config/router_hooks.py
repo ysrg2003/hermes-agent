@@ -64,6 +64,7 @@ class FallbackLog(CustomLogger):
             if len(_fails) > 500:
                 _fails.clear()
             _record("failed", _group(kwargs), status, _fails.get(rid, 0), kwargs, None, start_time, end_time)
+            _note_key_failure(_group(kwargs), status, exc)
             _line("FAIL", _group(kwargs), "status=%s err=%s secs=%.1f" % (
                 status, type(exc).__name__, (end_time - start_time).total_seconds()))
         except Exception as e:
@@ -160,6 +161,28 @@ def _record(kind, group, status, attempts, kwargs, response_obj, start_time, end
                 os.path.join(d, "last_served.json")), flush=True)
     except Exception as e:
         print("router-usage: hook error %r" % (e,), flush=True)
+
+
+def _note_key_failure(group, status, exc):
+    """Sideline the KEY behind a failed rung, so the next build puts it at the tail.
+
+    Only a boolean is derived from the exception text (does it say quota?) and only that
+    boolean is used; the text itself is never stored or printed, because provider errors can
+    echo request material.
+    """
+    try:
+        import model_registry as _R
+        info = _steps().get(group) or {}
+        prov = info.get("provider") or "?"
+        key = info.get("env_key") or "?"
+        hint = "quota" if "quota" in ("%s" % (exc,)).lower() else ""
+        reg = _R.load()
+        kind = _R.record_key_failure(reg, prov, key, status, hint)
+        if kind:
+            _R.save(reg)
+            print("router-usage: KEY_SIDELINED key=%s provider=%s kind=%s" % (key, prov, kind), flush=True)
+    except Exception as e:
+        print("router-usage: key note failed %r" % (e,), flush=True)
 
 
 proxy_handler_instance = FallbackLog()
