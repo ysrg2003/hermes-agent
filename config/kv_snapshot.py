@@ -44,6 +44,31 @@ def push(snapshot, token, url=DEFAULT_URL, timeout=20):
         return 0, repr(e)[:200]
 
 
+def watermark_from_sent_index(path):
+    """(chat_id, watermark) from the gateway's own record of what it sent.
+
+    In a private chat Telegram increments message ids for EVERY message in either direction, so
+    the id immediately before an incoming message is the bot's own last outgoing one. That is
+    what this returns, and it is the anchor the edge gate checks: incoming == watermark + 1.
+    Reading only ids and timestamps - the text in this file is never touched.
+    """
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    best = {}
+    for k, v in (data or {}).items():
+        chat, _, mid = str(k).partition(":")
+        if not chat.isdigit() or not mid.isdigit():
+            continue
+        ts = (v or {}).get("ts") or 0
+        cur = best.get(chat)
+        if cur is None or ts > cur[0]:
+            best[chat] = (ts, int(mid))
+    if not best:
+        return None, None
+    chat = max(best, key=lambda c: best[c][0])
+    return int(chat), best[chat][1]
+
+
 def newest_dump(sessions_dir):
     files = glob.glob(os.path.join(sessions_dir, "request_dump_*.json"))
     if not files:
@@ -77,8 +102,11 @@ def turns_from_dump(path, limit=6):
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--chat", required=True)
-    ap.add_argument("--watermark", required=True, type=int)
+    ap.add_argument("--chat")
+    ap.add_argument("--watermark", type=int)
+    ap.add_argument("--from-sent-index", action="store_true",
+                    help="take chat and watermark from state/rich_sent_index.json (the bot's own last outgoing id)")
+    ap.add_argument("--sent-index", default="state/rich_sent_index.json")
     ap.add_argument("--summary-file")
     ap.add_argument("--turns-file")
     ap.add_argument("--url", default=DEFAULT_URL)
@@ -90,6 +118,17 @@ def main(argv):
     secret = os.environ.get("TELEGRAM_TOKEN") or os.environ.get("TG_TOKEN") or ""
     if not secret:
         print("no secret in the environment (TELEGRAM_TOKEN/TG_TOKEN): refusing to send")
+        return 2
+
+    chat, watermark = a.chat, a.watermark
+    if a.from_sent_index:
+        chat, watermark = watermark_from_sent_index(a.sent_index)
+        if chat is None:
+            print("sent index empty or unreadable at %s: refusing to send" % a.sent_index)
+            return 3
+        print("watermark from sent index: chat=%s id=%s" % (chat, watermark))
+    if not chat or watermark is None:
+        print("need --chat and --watermark, or --from-sent-index")
         return 2
 
     summary = ""
@@ -109,7 +148,7 @@ def main(argv):
             data = json.load(fh)
         turns = data if isinstance(data, list) else data.get("turns", [])
 
-    snap = {"chat_id": int(a.chat), "last_inbound_msg_id": a.watermark,
+    snap = {"chat_id": int(chat), "last_inbound_msg_id": int(watermark),
             "summary": summary, "turns": turns}
     status, body = push(snap, derived_token(secret), a.url)
     print("snapshot push: HTTP %s %s" % (status, body))
