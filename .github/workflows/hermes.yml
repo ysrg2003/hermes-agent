@@ -467,10 +467,20 @@ jobs:
           if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
             tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
             sleep 10
+            # A queued task for the next session travels with this dispatch. GitHub keeps only
+            # the newest pending run in the concurrency group, so a hand-dispatched run carrying
+            # an initial_prompt is cancelled the moment the chain queues its successor (#125,
+            # #126 and #128 all died that way on 2026-12-13). The relay is the dispatch that
+            # survives, so a queued task rides with it, and the session deletes the file.
+            RELAY_PAYLOAD='{"event_type":"wake_hermes"}'
+            if [ -s config/next_boot_prompt.md ]; then
+              RELAY_PAYLOAD=$(python3 -c 'import json;print(json.dumps({"event_type":"wake_hermes","client_payload":{"initial_prompt":open("config/next_boot_prompt.md",encoding="utf-8").read(),"reason":"queued_task"}}))')
+              echo "RELAY: carrying a queued task from config/next_boot_prompt.md"
+            fi
             rc=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
               -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
               -H "Accept: application/vnd.github+json" \
-              -d '{"event_type":"wake_hermes"}')
+              -d "$RELAY_PAYLOAD")
             [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc — the 6-hourly cron is the only backup now"
           else
             tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
