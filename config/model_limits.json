@@ -1,6 +1,41 @@
 {
-  "_note": "Published limits only, each with the source it came from. A provider or model absent here prints 'limit not published' and never a remaining figure. Do not fill a number from memory: cite the page it came from.",
-  "groq": {},
-  "openrouter": {},
-  "gemini": {}
+  "_note": "Published limits only, each with the page it came from, fetched 2026-12-13. A provider or model absent here prints 'limit not published' and never a remaining figure. Never add a number from memory: cite the page.",
+  "groq": {
+    "openai/gpt-oss-120b": {
+      "requests_per_minute": 30,
+      "requests_per_day": 1000,
+      "tokens_per_minute": 8000,
+      "tokens_per_day": 200000,
+      "source": "https://console.groq.com/docs/rate-limits",
+      "note": "Groq's rate-limits page prints this row in a table it labels as the base limits for the Developer plan, while the same figures are what the Free Plan tab shows. The page is internally inconsistent about the plan label, so this is recorded as published, not as verified for the free tier."
+    },
+    "openai/gpt-oss-20b": {
+      "requests_per_minute": 30,
+      "requests_per_day": 1000,
+      "tokens_per_minute": 8000,
+      "tokens_per_day": 200000,
+      "source": "https://console.groq.com/docs/rate-limits",
+      "note": "Same row figures as gpt-oss-120b; same Developer/Free plan label caveat."
+    },
+    "qwen/qwen3.8-27b": {
+      "requests_per_minute": 30,
+      "requests_per_day": 1000,
+      "tokens_per_minute": 8000,
+      "tokens_per_day": 200000,
+      "source": "https://console.groq.com/docs/rate-limits",
+      "note": "Same row figures as gpt-oss-120b; same Developer/Free plan label caveat."
+    }
+  },
+  "openrouter": {
+    "*": {
+      "requests_per_minute": 20,
+      "requests_per_day": 50,
+      "requests_per_day_with_credits": 1000,
+      "credits_threshold_usd": 10,
+      "source": "https://openrouter.ai/docs/api-reference/limits",
+      "note": "Applies to free variants (model ids ending :free). Two branches as published: under $10 of credits purchased all-time, 20 rpm and 50 requests/day; at least $10, 20 rpm and 1,000 requests/day."
+    }
+  },
+  "gemini": {},
+  "together": {}
 }
