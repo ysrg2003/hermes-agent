@@ -17,6 +17,7 @@ The secret comes from TELEGRAM_TOKEN or TG_TOKEN in the environment. Nothing is 
 except a short status line: the token and the snapshot contents are never echoed.
 """
 import argparse
+import glob
 import hashlib
 import hmac
 import json
@@ -43,6 +44,37 @@ def push(snapshot, token, url=DEFAULT_URL, timeout=20):
         return 0, repr(e)[:200]
 
 
+def newest_dump(sessions_dir):
+    files = glob.glob(os.path.join(sessions_dir, "request_dump_*.json"))
+    if not files:
+        return None
+    return max(files, key=os.path.getmtime)
+
+
+def turns_from_dump(path, limit=6):
+    """The last few real turns from a request dump.
+
+    Only request.body.messages is read. The dump also carries request headers, and those can
+    contain provider credentials - nothing outside the messages array is touched, and nothing
+    read here is ever printed.
+    """
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    msgs = (((data.get("request") or {}).get("body") or {}).get("messages")) or []
+    turns = []
+    for m in msgs:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        c = m.get("content")
+        if isinstance(c, str) and c.strip():
+            turns.append({"role": m["role"], "text": c.strip()})
+        elif isinstance(c, list):
+            parts = [x.get("text") for x in c if isinstance(x, dict) and isinstance(x.get("text"), str)]
+            if parts:
+                turns.append({"role": m["role"], "text": " ".join(parts).strip()})
+    return turns[-limit:]
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--chat", required=True)
@@ -50,6 +82,9 @@ def main(argv):
     ap.add_argument("--summary-file")
     ap.add_argument("--turns-file")
     ap.add_argument("--url", default=DEFAULT_URL)
+    ap.add_argument("--from-dumps", action="store_true",
+                    help="take the last turns from the newest request dump in --sessions-dir")
+    ap.add_argument("--sessions-dir", default="sessions")
     a = ap.parse_args(argv[1:])
 
     secret = os.environ.get("TELEGRAM_TOKEN") or os.environ.get("TG_TOKEN") or ""
@@ -62,6 +97,13 @@ def main(argv):
         with open(a.summary_file, encoding="utf-8") as fh:
             summary = fh.read()[:4000]
     turns = []
+    if a.from_dumps:
+        path = newest_dump(a.sessions_dir)
+        if not path:
+            print("no request dump found in %s: refusing to send an empty snapshot" % a.sessions_dir)
+            return 3
+        turns = turns_from_dump(path)
+        print("dump read: %s (%d turns)" % (os.path.basename(path), len(turns)))
     if a.turns_file:
         with open(a.turns_file, encoding="utf-8") as fh:
             data = json.load(fh)
