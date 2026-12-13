@@ -19,12 +19,13 @@ something untrue about the reply they just read.
   last served model at the top. Add a date argument for another day.
 
 ## How to answer
-1. Read `last_served.json` first. Name the model in `model` and the provider in `provider`.
-2. If `fallback_from` is set, say so in the same breath: the model that served, and that the
-   configured one did not. In Arabic: "أنا الآن على X عبر Y، بعد أن فشل Z" - naming the served
-   model first, the failed configured one second.
-3. If the file is missing, or its `ts` is older than the current session, say you cannot tell
-   which model served and stop. Never present the configured default as the model in use.
+1. Run `python3 config/model_identity.py`. It reads `last_served.json` and prints the exact
+   sentence to relay, in English and in Arabic. Use its words; do not re-derive them.
+2. Its Arabic line already names the served model first and the failed configured one second
+   when there was a fallback. Pass it on as it is.
+3. If it answers "I cannot tell which model served", say that and stop. Never present the
+   configured default as the model in use.
+4. If the sentence carries a warning that the record is hours old, pass that warning on too.
 4. A key is named by its env var (`GROQ_KEY_1`), never by its value. Never print a key value.
 5. For usage, run the report. Where a limit is recorded it says "used N of M"; where the
    provider publishes nothing it says "limit not published". Never state a remaining quota you
