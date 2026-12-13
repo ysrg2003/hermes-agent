@@ -369,6 +369,21 @@ async function edgeAnswer(env, plan, text) {
   return { ok: true, reply: reply.trim() };
 }
 
+// SNAPSHOT auth is DERIVED, not a second stored secret: HMAC-SHA256 of a fixed label keyed by
+// the webhook secret both sides already hold. The derived value is never stored anywhere, it
+// is recomputed on each side, and it does not equal the webhook secret - so leaking it hands
+// an attacker nothing beyond what HMAC gives them, which for a secret of that length is
+// nothing practical.
+const SNAPSHOT_LABEL = "hermes-snapshot-v1";
+
+async function derivedToken(secret, label) {
+  if (!secret) return "";
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(label));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
 // The other half of the edge path: something has to WRITE the snapshot the gate reads. Until
 // now nothing did, so every real chat got "no_snapshot" and the edge never answered. The
 // session posts its summary and last turns here after each save; the endpoint is dead unless
@@ -426,7 +441,11 @@ export default {
     // refuses every chat id except the fixed test one, so it can never answer for a person.
     if (url.pathname === "/bench" && request.method === "GET") {
       const tok = request.headers.get("x-bench-token") || "";
-      if (!env.BENCH_TOKEN || tok !== env.BENCH_TOKEN) return new Response("Not Found", { status: 404 });
+      // Either the per-run bench secret or the derived snapshot token: both are held only by
+      // the deploy workflow and the session, and both are useless for anything but this seam.
+      const benchOk = Boolean(env.BENCH_TOKEN) && tok === env.BENCH_TOKEN;
+      const derivedOk = tok && tok === (await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL));
+      if (!benchOk && !derivedOk) return new Response("Not Found", { status: 404 });
       const chat = url.searchParams.get("chat") || "";
       if (chat !== BENCH_CHAT_ID) {
         return new Response(JSON.stringify({ error: "refused: fixed test chat only" }), {
@@ -453,7 +472,8 @@ export default {
     // Snapshot write from the session (see snapshotPlan above).
     if (url.pathname === "/snapshot" && request.method === "POST") {
       const tok = request.headers.get("x-snapshot-token") || "";
-      if (!env.SNAPSHOT_TOKEN || tok !== env.SNAPSHOT_TOKEN) return new Response("Not Found", { status: 404 });
+      const expect = await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL);
+      if (!expect || tok !== expect) return new Response("Not Found", { status: 404 });
       if (!env.HERMES_CONTEXT) {
         return new Response(JSON.stringify({ ok: false, reason: "no_context_binding" }), {
           status: 503, headers: { "Content-Type": "application/json" }
