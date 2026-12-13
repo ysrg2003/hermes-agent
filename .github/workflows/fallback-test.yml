@@ -23,13 +23,19 @@ jobs:
           { echo '```'; cat /tmp/selftest.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Today's usage, from the ledger the hook just wrote
         run: |
-          find "$GITHUB_WORKSPACE" -name 'usage-*.jsonl' -o -name 'last_served.json' 2>/dev/null | head -5
-          for d in "$GITHUB_WORKSPACE/runtime" "$GITHUB_WORKSPACE/.hermes-memory/runtime"; do
-            if [ -d "$d" ]; then
-              HERMES_RUNTIME_DIR="$d" python3 config/usage_report.py 2>&1 | tee /tmp/usage.log
-              { echo '```'; cat /tmp/usage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            fi
+          F=$(find /tmp "$GITHUB_WORKSPACE" -name 'usage-*.jsonl' -o -name 'last_served.json' 2>/dev/null | head -20)
+          echo "ledger files found:"; echo "$F"
+          for f in $F; do
+            d=$(dirname "$f")
+            echo "== $d"
+            HERMES_RUNTIME_DIR="$d" python3 config/usage_report.py 2>&1 | tee -a /tmp/usage.log
           done
+          if [ -s /tmp/usage.log ]; then
+            { echo '```'; cat /tmp/usage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "NO LEDGER FILE: the hook did not write one" | tee -a /tmp/usage.log
+            { echo '```'; cat /tmp/usage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: User-visible text (never a provider dump)
         run: |
           python3 config/test_user_visible.py 2>&1 | tee /tmp/uv.log
