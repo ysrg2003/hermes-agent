@@ -230,6 +230,7 @@ jobs:
           # replace a newer repo copy (verifier 2026-12-13). Re-apply the repo
           # versions AFTER the restore and log any file that differed.
           bash config/skills_sync.sh || true
+          bash config/state_inspect.sh || true
           # The Cloudflare worker holds the Telegram webhook whenever the bot
           # is dark (re-armed at every session end + its 5-min watchdog). Drop
           # it BEFORE the gateway starts or polling 409-conflicts until the
