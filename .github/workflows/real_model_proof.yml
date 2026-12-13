@@ -1,0 +1,94 @@
+name: real model proof
+
+# One real completion through the router code we ship, on a real provider key from secrets,
+# then the identity handler reading the file that completion wrote. No Telegram, no live
+# session, no stub providers. It fails loudly rather than skipping when no key is available,
+# so a skipped run can never be mistaken for a pass.
+#
+# Scope, stated on purpose: this runs the real router_hooks callback and the real
+# model_identity handler against a minimal single-provider router config. It proves the model
+# name, provider, key alias and timestamp that the identity sentence reports. It is not the
+# full production waterfall.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse to run without a real key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY is empty - refusing to run rather than fake a pass"
+            exit 1
+          fi
+          echo "key present: ${#GEMINI_API_KEY} chars (value never printed)"
+
+      - name: Install the router
+        run: pip install -q 'litellm[proxy]' 2>&1 | tail -2
+
+      - name: One real completion through the shipped hook
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          cp config/router_hooks.py /tmp/router_hooks.py
+          cat > /tmp/router_steps.json <<'JSON'
+          {"build-model": {"provider": "gemini", "model": "gemini-4-hydrogen", "env_key": "GEMINI_API_KEY"}}
+          JSON
+          cat > /tmp/proof_router.yaml <<'YAML'
+          model_list:
+            - model_name: build-model
+              litellm_params:
+                model: gemini/gemini-4-hydrogen
+                api_key: os.environ/GEMINI_API_KEY
+          litellm_settings:
+            callbacks: router_hooks.proxy_handler_instance
+            request_timeout: 45
+          general_settings:
+            master_key: proof-only
+          YAML
+          cd /tmp && litellm --config /tmp/proof_router.yaml --port 4000 > /tmp/proof-router.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4000/health/liveliness >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          echo "--- one completion, max_tokens 16"
+          curl -sS -X POST http://127.0.0.1:4000/v1/chat/completions \
+            -H 'Content-Type: application/json' -H 'Authorization: Bearer proof-only' \
+            -d '{"model":"build-model","max_tokens":16,"messages":[{"role":"user","content":"قل: تمام"}]}' \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); c=(d.get("choices") or [{}])[0]; print("REPLY:", (c.get("message") or {}).get("content")); print("USAGE:", d.get("usage"))'
+          echo "--- router log (hook lines only)"
+          grep -E 'router-usage|router-fallback' /tmp/proof-router.log || echo "NO HOOK LINE - the callback did not fire"
+
+      - name: The identity sentence, from the file that completion wrote
+        run: |
+          set -uo pipefail
+          FOUND=0
+          for d in /opt/data/runtime /tmp/runtime "$GITHUB_WORKSPACE/runtime"; do
+            if [ -f "$d/last_served.json" ]; then
+              FOUND=1
+              echo "== $d"
+              cat "$d/last_served.json"; echo
+              HERMES_RUNTIME_DIR="$d" python3 config/model_identity.py
+              echo "--- usage"
+              HERMES_RUNTIME_DIR="$d" python3 config/usage_report.py
+            fi
+          done
+          if [ "$FOUND" = "0" ]; then
+            echo "::error::no last_served.json was written - the proof did not run"
+            exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; grep -E 'router-usage|REPLY:|USAGE:' /tmp/proof-router.log 2>/dev/null | head -5; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
