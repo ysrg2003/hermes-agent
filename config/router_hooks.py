@@ -63,6 +63,7 @@ class FallbackLog(CustomLogger):
             _logged.setdefault(rid, set()).add(_group(kwargs))
             if len(_fails) > 500:
                 _fails.clear()
+            _record("failed", _group(kwargs), status, _fails.get(rid, 0), kwargs, None, start_time, end_time)
             _line("FAIL", _group(kwargs), "status=%s err=%s secs=%.1f" % (
                 status, type(exc).__name__, (end_time - start_time).total_seconds()))
         except Exception as e:
@@ -84,10 +85,69 @@ class FallbackLog(CustomLogger):
                 _line("FAIL", g, "status=%s err=%s (from previous_models)" % (_STATUS_BY_EXC.get(et, "none"), et))
             if len(_logged) > 500:
                 _logged.clear()
+            _record("served", _group(kwargs), "ok", n, kwargs, response_obj, start_time, end_time)
             if n:
                 _line("SERVED", _group(kwargs), "(after %d failed attempts)" % n)
         except Exception as e:
             print("router-fallback: hook error %r" % (e,), flush=True)
+
+
+# --- runtime truth -------------------------------------------------------------------------
+# The router is the only component that knows which model and which key actually answered.
+# It records that here, so /status and any "which model are you on" answer can read the truth
+# instead of the configuration. A file write, no network call, nothing added to any prompt.
+def _runtime_dir():
+    for base in ("/opt/data", os.environ.get("HERMES_HOME") or "", os.getcwd()):
+        if not base:
+            continue
+        for cand in (os.path.join(base, "runtime"), os.path.join(base, ".hermes-memory", "runtime")):
+            try:
+                os.makedirs(cand, exist_ok=True)
+                return cand
+            except Exception:
+                continue
+    return "/tmp"
+
+
+def _tokens(response_obj):
+    try:
+        u = getattr(response_obj, "usage", None)
+        if u is None and isinstance(response_obj, dict):
+            u = response_obj.get("usage")
+        if u is None:
+            return None, None
+        get = (lambda k: getattr(u, k, None)) if not isinstance(u, dict) else (lambda k: u.get(k))
+        return get("prompt_tokens"), get("completion_tokens")
+    except Exception:
+        return None, None
+
+
+def _record(kind, group, status, attempts, kwargs, response_obj, start_time, end_time):
+    try:
+        info = _steps().get(group, {})
+        ptok, ctok = _tokens(response_obj)
+        rec = {
+            "ts": round(time.time(), 3), "kind": kind, "group": group,
+            "provider": info.get("provider"), "model": info.get("model"),
+            "key": info.get("env_key"), "status": status, "attempts": attempts,
+            "secs": round((end_time - start_time).total_seconds(), 2),
+            "prompt_tokens": ptok, "completion_tokens": ctok,
+        }
+        d = _runtime_dir()
+        with open(os.path.join(d, "usage-%s.jsonl" % time.strftime("%Y-%m-%d")), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        if kind == "served":
+            head = _steps().get("build-model") or {}
+            hm, hp = head.get("model"), head.get("provider")
+            rec["configured_head"] = hm
+            rec["configured_head_provider"] = hp
+            rec["fallback_from"] = ("%s (%s)" % (hm, hp)) if (hm and hm != rec.get("model")) else None
+            tmp = os.path.join(d, "last_served.json.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(rec, fh, ensure_ascii=False)
+            os.replace(tmp, os.path.join(d, "last_served.json"))
+    except Exception as e:
+        print("router-usage: hook error %r" % (e,), flush=True)
 
 
 proxy_handler_instance = FallbackLog()
