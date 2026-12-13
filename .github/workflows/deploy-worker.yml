@@ -95,6 +95,7 @@ jobs:
       - name: Edge loop, end to end
         run: |
           set -uo pipefail
+          exec > >(tee -a /tmp/loop.out) 2>&1
           BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
           TOK=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
           echo "derived snapshot token length: ${#TOK} (value never printed)"
@@ -111,6 +112,7 @@ jobs:
             echo "$q -> $(curl -sS "$BASE/$q")"
           done
           echo "real edge answer using that snapshot -> $(curl -sS -H "x-bench-token: $TOK" "$BASE/bench?chat=900001&msg=21")"
+          { echo '### edge loop, end to end'; echo '```'; cat /tmp/loop.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           TG: ${{ secrets.TELEGRAM_TOKEN }}
 
