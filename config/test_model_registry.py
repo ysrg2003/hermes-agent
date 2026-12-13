@@ -110,6 +110,17 @@ with tempfile.TemporaryDirectory() as tmp:
     safe = R.load(path)
     check("corrupt registry degrades to empty, not a crash", isinstance(safe, dict) and "dead" in safe)
 
+# 9. The build-time filter: what the router actually calls before it seats a model.
+check("filter drops a seed-dead model the provider still lists",
+      R.filter_listed("gemini", ["gemini-2.5-pro", "gemini-4-hydrogen", "gemini-2.0-flash-lite"])
+      == ["gemini-4-hydrogen"],
+      R.filter_listed("gemini", ["gemini-2.5-pro", "gemini-4-hydrogen"]))
+check("filter drops a runtime-retired model",
+      R.filter_listed("groq", ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"])
+      == ["openai/gpt-oss-120b"])
+check("filter never empties the pool", R.filter_listed("gemini", ["gemini-2.5-pro"]) == ["gemini-2.5-pro"])
+check("filter passes an unknown provider through", R.filter_listed("nope", ["a", "b"]) == ["a", "b"])
+
 print()
 if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
