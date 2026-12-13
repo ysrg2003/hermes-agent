@@ -587,6 +587,26 @@ def discover_all():
     tier_groups = {"light": [], "fast": [], "heavy": []}
     for (provider, model), group in by_pair.items():
         tier_groups[tier(model)].append(group)
+    # Quota-aware ordering (owner via main 2026-12-14): a key the router sidelined - a daily
+    # quota 429 is out until the reset, a per-minute one for a minute - moves to the tail of
+    # the ordered list, so the head of every chain is a rung that can actually answer. Nothing
+    # is dropped: the sidelined rungs stay in the ladder, just never at the front, and a key
+    # returns to its natural place by itself once its sidelining expires.
+    try:
+        import model_registry as _R
+        _reg = _R.load()
+        _blocked = [c for c in ordered if _R.key_blocked(_reg, c[0], c[2])]
+        if _blocked:
+            ordered = [c for c in ordered if not _R.key_blocked(_reg, c[0], c[2])] + _blocked
+            print("router: quota order - %d rung(s) on sidelined keys moved to the tail" % len(_blocked))
+            for _c in _blocked[:3]:
+                _e = _R.key_blocked(_reg, _c[0], _c[2]) or {}
+                print("router: sidelined %s/%s (%s until %s)" % (
+                    _c[0], _c[2], _e.get("evidence", "?"),
+                    time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(_e.get("until") or 0))))
+    except Exception as _e:
+        print("router: quota ordering skipped (%r)" % (_e,))
+
     chains = {}
     for t, groups in tier_groups.items():
         if t == "heavy":
