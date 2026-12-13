@@ -201,7 +201,9 @@ jobs:
           FAIL=0
           check "1 recent-but-stale snapshot" false watermark_gap "chat=900001&msg=12&text=hello"
           check "2 correction (same message id again)" false watermark_gap "chat=900001&msg=10&text=hello"
-          check "3 second chat id, no snapshot" false no_snapshot "chat=900002&msg=11&text=hello"
+          # 900003 and not 900002: the writer step above creates a snapshot for 900002, so a
+          # chat id that nothing else touches is the only honest "no snapshot" case.
+          check "3 second chat id, no snapshot" false no_snapshot "chat=900003&msg=11&text=hello"
           check "4 control: continuity proven" true "" "chat=900001&msg=11&text=hello"
           if [ "$FAIL" != "0" ]; then echo "::error::edge release tests failed"; exit 1; fi
           echo "all four edge release cases behaved as designed"
