@@ -27,7 +27,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
-            echo "::error::GEMINI_API_KEY is empty - refusing to run rather than fake a pass"
+            echo "::error::GEMINI_KEY_1 is empty - refusing to run rather than fake a pass"
             exit 1
           fi
           echo "key present: ${#GEMINI_API_KEY} chars (value never printed)"
@@ -39,7 +39,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cp config/router_hooks.py /tmp/router_hooks.py
           cat > /tmp/router_steps.json <<'JSON'
           {"build-model": {"provider": "gemini", "model": "gemini-4-hydrogen", "env_key": "GEMINI_API_KEY"}}
@@ -58,16 +58,20 @@ jobs:
           YAML
           cd /tmp && litellm --config /tmp/proof_router.yaml --port 4000 > /tmp/proof-router.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:4000/health/liveliness >/dev/null 2>&1; then break; fi
+            if curl -sf http://127.0.0.1:4000/health/liveliness >/dev/null 2>&1; then echo "router up after ${i} polls"; break; fi
             sleep 2
           done
-          echo "--- one completion, max_tokens 16"
-          curl -sS -X POST http://127.0.0.1:4000/v1/chat/completions \
+          echo "--- one completion, max_tokens 16" | tee /tmp/proof.out
+          RESP=$(curl -sS -X POST http://127.0.0.1:4000/v1/chat/completions \
             -H 'Content-Type: application/json' -H 'Authorization: Bearer proof-only' \
-            -d '{"model":"build-model","max_tokens":16,"messages":[{"role":"user","content":"قل: تمام"}]}' \
-            | python3 -c 'import json,sys; d=json.load(sys.stdin); c=(d.get("choices") or [{}])[0]; print("REPLY:", (c.get("message") or {}).get("content")); print("USAGE:", d.get("usage"))'
-          echo "--- router log (hook lines only)"
-          grep -E 'router-usage|router-fallback' /tmp/proof-router.log || echo "NO HOOK LINE - the callback did not fire"
+            -d '{"model":"build-model","max_tokens":16,"messages":[{"role":"user","content":"قل: تمام"}]}')
+          echo "RAW RESPONSE: $(echo "$RESP" | head -c 700)" | tee -a /tmp/proof.out
+          if ! echo "$RESP" | grep -q '"choices"'; then
+            echo "::error::the completion did not return choices - see the summary"
+            exit 1
+          fi
+          echo "--- hook lines" | tee -a /tmp/proof.out
+          grep -E 'router-usage|router-fallback' /tmp/proof-router.log | tee -a /tmp/proof.out || echo "NO HOOK LINE" | tee -a /tmp/proof.out
 
       - name: The identity sentence, from the file that completion wrote
         run: |
@@ -76,14 +80,15 @@ jobs:
           for d in /opt/data/runtime /tmp/runtime "$GITHUB_WORKSPACE/runtime"; do
             if [ -f "$d/last_served.json" ]; then
               FOUND=1
-              echo "== $d"
-              cat "$d/last_served.json"; echo
-              HERMES_RUNTIME_DIR="$d" python3 config/model_identity.py
-              echo "--- usage"
-              HERMES_RUNTIME_DIR="$d" python3 config/usage_report.py
+              echo "== $d" | tee -a /tmp/proof.out
+              cat "$d/last_served.json" | tee -a /tmp/proof.out; echo
+              HERMES_RUNTIME_DIR="$d" python3 config/model_identity.py 2>&1 | tee -a /tmp/proof.out
+              echo "--- usage" | tee -a /tmp/proof.out
+              HERMES_RUNTIME_DIR="$d" python3 config/usage_report.py 2>&1 | tee -a /tmp/proof.out
             fi
           done
           if [ "$FOUND" = "0" ]; then
+            echo "no last_served.json was written - the proof did not run" | tee -a /tmp/proof.out
             echo "::error::no last_served.json was written - the proof did not run"
             exit 1
           fi
@@ -91,4 +96,13 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo '```'; grep -E 'router-usage|REPLY:|USAGE:' /tmp/proof-router.log 2>/dev/null | head -5; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          {
+            echo '### proof output'
+            echo '```'
+            tail -40 /tmp/proof.out 2>/dev/null || echo "(no proof output)"
+            echo '```'
+            echo '### router log, hook and error lines'
+            echo '```'
+            grep -E 'router-usage|router-fallback|Error|Traceback|error' /tmp/proof-router.log 2>/dev/null | tail -25 || echo "(no matching router log lines)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
