@@ -77,8 +77,11 @@ stop and re-dispatch rather than patch a brief mid-run.
 
 - One child per brief. Two children on the same files produce two diffs and no decision.
 - The child works in its own branch or worktree. Isolation is what makes a bad attempt cheap.
-- Record the dispatch: brief, base sha, and time. That record is what makes the review possible and
-  the rework delta meaningful.
+- Record the dispatch: brief, base sha, time, and the **baseline gate output** you measured on that
+  base sha (`python3 config/check_workflow.py ; echo exit=$?`). That record is what makes the review
+  possible, the rework delta meaningful, and a red gate in the child's report distinguishable from a
+  regression the child caused. The baseline moves: on 2026-12-13 it went 20,139 -> 18,669 -> 19,623
+  chars inside a single working session.
 
 ## 4. Review the diff, then re-run the gate
 
