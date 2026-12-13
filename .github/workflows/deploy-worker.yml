@@ -86,6 +86,45 @@ jobs:
       # The three release tests, against the deployed worker. A snapshot is seeded for a test
       # chat id (never his), then the gate is asked to decide four cases. The gate must answer
       # only the one that proves continuity, and must hand off on the other three.
+      # The benchmark seam: a fresh random token each run, set as a worker secret, used for a
+      # handful of real edge answers and never printed. The endpoint refuses any chat id but
+      # the fixed test one.
+      - name: Edge latency, measured
+        run: |
+          set -uo pipefail
+          TOK=$(openssl rand -hex 24)
+          printf '%s' "$TOK" | npx -y wrangler@latest secret put BENCH_TOKEN
+          sleep 10
+          BASE="https://hermes-bridge.yousefghaben2003.workers.dev/bench?chat=900001&msg=11"
+          : > /tmp/bench.out
+          for i in 1 2 3 4 5 6 7; do
+            curl -sS -H "x-bench-token: $TOK" "$BASE" >> /tmp/bench.out; echo >> /tmp/bench.out
+          done
+          cat /tmp/bench.out
+          python3 - <<'PY' | tee -a /tmp/bench.out
+          import json, statistics
+          rows = []
+          for line in open('/tmp/bench.out'):
+              line = line.strip()
+              if line.startswith('{'):
+                  try: rows.append(json.loads(line))
+                  except Exception: pass
+          ok = [r for r in rows if r.get('ok')]
+          print("runs:", len(rows), "answered:", len(ok))
+          if ok:
+              tot = [r['total_ms'] for r in ok]
+              mod = [r.get('model_ms') for r in ok if r.get('model_ms') is not None]
+              gate = [r['gate_ms'] for r in ok]
+              print("total_ms median %d  min %d  max %d  n=%d" % (statistics.median(tot), min(tot), max(tot), len(tot)))
+              if mod: print("model_ms median %d  min %d  max %d" % (statistics.median(mod), min(mod), max(mod)))
+              print("gate_ms median %d  min %d  max %d" % (statistics.median(gate), min(gate), max(gate)))
+          else:
+              print("NO EDGE ANSWER - reasons:", [r.get('reason') for r in rows])
+          PY
+          { echo '```'; cat /tmp/bench.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Edge release tests
         run: |
           set -uo pipefail
