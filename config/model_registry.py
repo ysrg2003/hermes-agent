@@ -71,8 +71,18 @@ RETIRE_MARKERS = ("404", "not_found", "not found", "model_decommissioned", "deco
 
 
 def registry_path():
-    base = os.environ.get("HERMES_MEMORY_DIR") or ".hermes-memory"
-    return os.path.join(base, "model_registry.json")
+    """Where the registry lives, in the same place for the hook and for the router build.
+
+    The container mounts the memory directory at /opt/data (HOME=/opt/data), so that is the
+    first choice: the hook writes it while serving, build_router reads it at the next boot.
+    """
+    env = os.environ.get("HERMES_MEMORY_DIR")
+    if env:
+        return os.path.join(env, "model_registry.json")
+    for base in ("/opt/data", os.environ.get("HERMES_HOME") or "", os.getcwd()):
+        if base and os.path.isdir(base):
+            return os.path.join(base, "model_registry.json")
+    return os.path.join(".hermes-memory", "model_registry.json")
 
 
 def load(path=None):
@@ -84,10 +94,11 @@ def load(path=None):
             data.setdefault("providers", {})
             data.setdefault("dead", {})
             data.setdefault("transient", {})
+            data.setdefault("keys", {})
             return data
     except (OSError, ValueError):
         pass
-    return {"providers": {}, "dead": {}, "transient": {}, "seeded_at": None}
+    return {"providers": {}, "dead": {}, "transient": {}, "keys": {}, "seeded_at": None}
 
 
 def save(data, path=None):
@@ -218,6 +229,70 @@ def record_failure(data, provider, model, status, body="", now=None):
 
 
 # --- what the router may use ---------------------------------------------------------------
+QUOTA_MINUTE_BACKOFF = 60          # a plain per-minute 429: a short rest, then try again
+QUOTA_DAY_SECONDS = 24 * 3600      # a daily-quota 429: out until the reset
+
+
+def _quota_kind(status, body):
+    """Which kind of 429 this was, from the status and a sanitised body hint.
+
+    Daily-quota and per-minute rate limits look identical in the status code and need opposite
+    treatment: one is out for the rest of the day, the other for a minute. Only the words are
+    inspected, and the caller passes a hint rather than the provider's raw text, so nothing
+    that could carry key material is ever stored.
+    """
+    if str(status) != "429":
+        return None
+    t = ("%s" % (body or "")).lower()
+    if any(w in t for w in ("quota", "per day", "daily", "rpd", "billing")):
+        return "daily"
+    return "minute"
+
+
+def record_key_failure(data, provider, env_key, status, hint="", now=None):
+    """Sideline a KEY (not just a model). Returns "daily", "minute" or None."""
+    now = now or time.time()
+    kind = _quota_kind(status, hint)
+    if not kind:
+        return None
+    until = now + (QUOTA_DAY_SECONDS if kind == "daily" else QUOTA_MINUTE_BACKOFF)
+    data.setdefault("keys", {})["%s|%s" % (provider, env_key)] = {
+        "kind": kind, "at": now, "until": until,
+        "evidence": "daily quota exhausted" if kind == "daily" else "rate limited",
+    }
+    return kind
+
+
+def key_blocked(data, provider, env_key, now=None):
+    """The sidelining entry for this key, or None. Expired entries are cleared on read."""
+    now = now or time.time()
+    k = "%s|%s" % (provider, env_key)
+    entry = (data.get("keys") or {}).get(k)
+    if not entry:
+        return None
+    if entry.get("until") and entry["until"] < now:
+        (data.get("keys") or {}).pop(k, None)
+        return None
+    return entry
+
+
+def order_valid(data, valid, now=None):
+    """Stable partition of (provider, model, env_key, value) rows: usable keys first.
+
+    Nothing is dropped and the relative order inside each group is kept, so the owner's
+    strength order still decides within the usable set. A sidelined key goes last: never at the
+    head, and it can come back the moment its sidelining expires.
+    """
+    now = now or time.time()
+    free, blocked = [], []
+    for row in valid:
+        if key_blocked(data, row[0], row[2], now):
+            blocked.append(row)
+        else:
+            free.append(row)
+    return free + blocked
+
+
 def candidates(data, provider, now=None):
     """Model ids the router may try for this provider, in preference order, dead ones removed."""
     now = now or time.time()
