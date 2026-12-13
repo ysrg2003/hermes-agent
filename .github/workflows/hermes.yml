@@ -391,7 +391,7 @@ jobs:
             fi
             if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
               BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
-              BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt، وبعد كده سجّل إيصال بس (من غير نص الرسالة خالص) في /opt/data/workspace/.hermes-memory/memories/briefing-receipts.log: سطر واحد فيه تاريخ القاهرة، وحالة الإرسال (sent أو failed)، ورقم الرسالة اللي رجع من تيليجرام لو موجود، ووقت الإرسال. ممنوع تكتب نص الرسالة في أي ملف جوه الريبو"
+              BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt، وبعد كده سجّل إيصال بس (من غير نص الرسالة خالص) في /opt/data/workspace/.hermes-memory/memories/briefing-receipts.log: سطر واحد فيه تاريخ القاهرة، وحالة الإرسال (sent أو failed)، ورقم الرسالة اللي رجع من تيليجرام لو موجود، ووقت الإرسال. ممنوع تكتب نص الرسالة في أي ملف جوه الريبو، واقرأ /opt/data/workspace/knowledge/brief_contract.md وطبّقه حرفيًا: هو بيحدد المصادر اللي تقدر تقراها، والسطر الأخير اللي بيقول صريح إيه اللي مش قادر تشوفه النهاردة"
               # Owner 2026-12-05 via main: never tell the user "scheduled" before it IS scheduled.
               # This line used to fire immediately while the cron create ran 25s later in the
               # background, so a failed create still read as success (the 10:38 message was this
