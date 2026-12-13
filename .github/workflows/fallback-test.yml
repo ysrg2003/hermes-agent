@@ -21,6 +21,15 @@ jobs:
           mkdir -p /tmp/lr && cp config/last_resort.py config/last_resort_web.py config/router_hooks.py config/fallback_selftest.py config/outbound_guard.py /tmp/lr/
           python3 /tmp/lr/fallback_selftest.py 2>&1 | tee /tmp/selftest.log
           { echo '```'; cat /tmp/selftest.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Today's usage, from the ledger the hook just wrote
+        run: |
+          find "$GITHUB_WORKSPACE" -name 'usage-*.jsonl' -o -name 'last_served.json' 2>/dev/null | head -5
+          for d in "$GITHUB_WORKSPACE/runtime" "$GITHUB_WORKSPACE/.hermes-memory/runtime"; do
+            if [ -d "$d" ]; then
+              HERMES_RUNTIME_DIR="$d" python3 config/usage_report.py 2>&1 | tee /tmp/usage.log
+              { echo '```'; cat /tmp/usage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - name: User-visible text (never a provider dump)
         run: |
           python3 config/test_user_visible.py 2>&1 | tee /tmp/uv.log
