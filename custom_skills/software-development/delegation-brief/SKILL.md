@@ -76,11 +76,24 @@ Add a block only when the task needs it. Do not ship empty ceremony.
 
 ## What the brief must name for this bot
 
-- **The working directory.** Isolation belongs to the parent's runtime
-  (`delegation.worktree_isolation`): when it is on, the child is started inside its own worktree and
-  its branch already exists. Never hardcode a worktree path or a branch name in a brief, and never
-  tell the child to create one: that collides with the runtime's own isolation and puts the edits
-  somewhere the parent will not look. If you must say where the work happens, name the files.
+- **The working directory, checked and not assumed.** Isolation belongs to the parent's runtime, so
+  read the setting before you write the brief:
+
+      hermes config get delegation.worktree_isolation
+
+  - **On:** the child starts inside its own worktree and its branch already exists. Do not hardcode a
+    path or a branch, and do not tell the child to create one.
+  - **Off:** the child would edit the live checkout, so the parent creates the worktree itself
+    (`git worktree add /tmp/wt-<task> -b hermes/<task>`) and names that path in the brief. A child
+    left in the live checkout is one bad diff away from taking the bot down; the 2026-12-13 run did
+    exactly that because nobody checked the setting.
+
+  Either way the brief requires the child to prove where it worked:
+
+      pwd ; git rev-parse --show-toplevel ; git status --short
+
+  and the parent compares that path with what it asked for before reading the diff. A child that
+  reports edits in a directory the parent did not name has not done the task, whatever the diff says.
 - **The project map.** The child's reference is `AGENTS.md` (the engineering constitution, in
   Arabic) and `config/brain_query.py <project dir>`, which answers "what touches this file" without
   re-reading everything. There is no DECISIONS.md in this repo, so do not cite one. Name the path
@@ -101,10 +114,12 @@ report is worth nothing to a reviewer who cannot tell a regression from a pre-ex
 
     python3 config/check_workflow.py ; echo "exit=$?"
 
-Baseline on main, 2026-12-13, after the router extraction: exit 0, largest run block 18,669 chars
-against the 20,000 guard. Before that fix the same command exited 1 with "run block at line 175 is
-20,139 chars, over the 20,000 guard", which was pre-existing and unrelated to any child's change.
-Measure and quote your own numbers, not these, and label which failures were already there.
+The baseline moves, so measure it every time. On 2026-12-13 it moved twice inside one working
+session: 20,139 chars (red, pre-existing) before the router extraction, 18,669 after it, and 19,623
+after the session relay gained the queued-task payload - all three with exit 0 once the extraction
+landed. A brief that quoted the stale 18,669 would have made a correct 19,623 look like a regression,
+which is exactly what happened that day. Quote the numbers you measured on the base sha you are
+dispatching from, and label which failures were already there.
 
 ## One task per brief
 
