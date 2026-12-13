@@ -338,6 +338,32 @@ def load_seed():
         return {}
 
 
+def _registry_filter_valid(valid):
+    """Drop withdrawn models from a list of (provider, model, env_key, key_value).
+
+    The probe cache is up to 20 hours old, and a cache-hit boot never pings anything, so a
+    model withdrawn since the last verify would otherwise be seated on every boot after it.
+    Same rule as seeded(): the registry's dead list wins, and a failure here keeps the pool.
+    """
+    try:
+        import model_registry as _R
+        by_prov = {}
+        for row in valid:
+            by_prov.setdefault(row[0], []).append(row)
+        kept = []
+        for prov, rows in by_prov.items():
+            allowed = set(_R.filter_listed(prov, [r[1] for r in rows]))
+            for row in rows:
+                if row[1] in allowed:
+                    kept.append(row)
+                else:
+                    print("router: not seating %s on %s (withdrawn)" % (row[1], prov))
+        return kept or list(valid)
+    except Exception as _e:
+        print("router: registry filter skipped (%r)" % (_e,))
+        return list(valid)
+
+
 def discover_all():
     seed = load_seed()
     candidates = []
@@ -469,6 +495,10 @@ def discover_all():
             if val:
                 valid.append((provider, model, env_key, val))
         age_min = int((time.time() - cached.get("ts", 0)) / 60)
+        _before = len(valid)
+        valid = _registry_filter_valid(valid)
+        if len(valid) != _before:
+            print(f"router: cache filtered {_before} -> {len(valid)} (withdrawn models dropped)")
         print(f"model cache hit: reusing {len(valid)} verified models "
               f"({age_min} min old), skipping live pings")
     # verifier 2026-12-03: this was `if not cached or not valid` with `valid`
