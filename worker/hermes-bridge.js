@@ -165,6 +165,34 @@ async function ledgerSweep(ghRepoApi, ghHeaders, timeoutMin) {
   }
 }
 
+// A voice note or a photo arriving while the bot is dark used to be dispatched with the
+// placeholder "(رسالة صوتية أو مرفق)" and nothing else, so the woken session had no way to find
+// the file and the message was lost. The payload now names the media precisely: kind, file_id,
+// size and mime, which is what the Telegram getFile API needs to fetch it.
+export function mediaHint(message) {
+  if (!message || typeof message !== "object") return "";
+  const v = message.voice || message.audio || message.video_note || message.video;
+  if (v && v.file_id) {
+    const kind = message.voice ? "voice" : message.audio ? "audio" : message.video_note ? "video_note" : "video";
+    return "[media] kind=" + kind + " file_id=" + v.file_id +
+      " duration=" + (v.duration || 0) + " mime=" + (v.mime_type || "?") +
+      " - fetch it with the Telegram getFile API before answering, then reply in the same chat.";
+  }
+  const photos = Array.isArray(message.photo) ? message.photo : [];
+  const p = photos[photos.length - 1];
+  if (p && p.file_id) {
+    return "[media] kind=photo file_id=" + p.file_id +
+      " - fetch it with the Telegram getFile API before answering, then reply in the same chat.";
+  }
+  const d = message.document;
+  if (d && d.file_id) {
+    return "[media] kind=document file_id=" + d.file_id + " name=" + (d.file_name || "?") +
+      " mime=" + (d.mime_type || "?") +
+      " - fetch it with the Telegram getFile API before answering, then reply in the same chat.";
+  }
+  return "";
+}
+
 async function dispatchSession(ghRepoApi, ghHeaders, text, reason) {
   try {
     const r = await fetch(ghRepoApi + "/dispatches", {
@@ -514,7 +542,7 @@ export default {
       }
     } catch (e) { /* not paused or repo unreachable - dispatch anyway */ }
 
-    const firstText = message.text || "(رسالة صوتية أو مرفق)";
+    const firstText = message.text || mediaHint(message) || "(رسالة بدون نص)";
     await fetch(ghRepoApi + "/dispatches", {
       method: "POST",
       headers: ghHeaders,
