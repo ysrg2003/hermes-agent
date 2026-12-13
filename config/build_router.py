@@ -345,6 +345,18 @@ def discover_all():
                    "NOTEBOOKLM", "FREE_LLM", "GH_TOKEN", "MY_CHAT_ID", "CLOUDFLARE_ACCOUNT")
 
     def seeded(provider, listed):
+        # Withdrawn models never become candidates (config/model_registry.py). A provider
+        # keeps listing a model for weeks after it stops answering - that is how
+        # gemini-2.5-pro sat at the head of the chain - so the listing alone is not trusted.
+        try:
+            import model_registry as _R
+            _before = list(listed)
+            listed = _R.filter_listed(provider, _before)
+            for _m in _before:
+                if _m not in listed:
+                    print("router: not seating %s on %s (withdrawn)" % (_m, provider))
+        except Exception as _e:
+            print("router: registry filter skipped (%r)" % (_e,))
         order = seed.get(provider, [])
         return [m for m in order if m in listed] + [m for m in listed if m not in order]
 
