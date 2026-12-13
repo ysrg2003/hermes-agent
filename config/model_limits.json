@@ -1,0 +1,6 @@
+{
+  "_note": "Published limits only, each with the source it came from. A provider or model absent here prints 'limit not published' and never a remaining figure. Do not fill a number from memory: cite the page it came from.",
+  "groq": {},
+  "openrouter": {},
+  "gemini": {}
+}
