@@ -16,7 +16,7 @@ jobs:
           NOTEBOOKLM_CLIENT_SECRET: ${{ secrets.NOTEBOOKLM_CLIENT_SECRET }}
           NOTEBOOKLM_REFRESH_TOKEN: ${{ secrets.NOTEBOOKLM_REFRESH_TOKEN }}
         run: |
-          python3 - <<'PY'
+          python3 - <<'PY' 2>&1 | tee /tmp/who.txt
           import json, os, base64, urllib.parse, urllib.request
 
           cid = os.environ.get("NOTEBOOKLM_CLIENT_ID", "")
@@ -75,3 +75,4 @@ jobs:
           except Exception as e:
               print("tokeninfo failed:", type(e).__name__, str(e)[:160])
           PY
+          { echo '### google identity behind the stored token'; echo '```'; cat /tmp/who.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
