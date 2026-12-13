@@ -13,6 +13,8 @@ PATTERNS = [
     r"github_pat_[a-zA-Z0-9_]{30,}",           # GitHub PAT (fine-grained)
     r"sbp_[a-zA-Z0-9]{30,}",                   # Supabase
     r"fllm-[a-zA-Z0-9]{20,}",                  # Free-LLM router key
+    r"hf_[a-zA-Z0-9]{20,}",                    # HuggingFace token
+    r"nvapi-[a-zA-Z0-9\-_]{20,}",              # NVIDIA NIM API key
     r"\d{8,10}:[a-zA-Z0-9_-]{35}",             # Telegram bot token
 ]
 
