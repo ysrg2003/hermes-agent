@@ -266,6 +266,79 @@ async function nudgeChain(ghRepoApi, ghHeaders) {
   }
 }
 
+// --- edge fast path ---------------------------------------------------------
+// An ordinary plain-text message can be answered here, at the edge, with no dispatch, no
+// checkout and no install, so the floor is the model's own latency instead of a job's boot.
+// Quality is kept by giving the worker the same context the thin job has: a memory summary
+// and the last few turns, written to KV by the session on every save.
+//
+// Every piece of that is optional on purpose. With no KV binding, no model key, or a snapshot
+// that cannot prove continuity, this path does not activate at all and the message takes the
+// path it takes today. A missing binding must never be an error and must never be a blind
+// answer: it is a hand-off.
+const EDGE_KEY_PREFIX = "ctx:";
+const EDGE_ALLOWED_FIELDS = ["chat_id", "summary", "turns", "last_inbound_msg_id", "written_at"];
+
+function edgeEnabled(env) {
+  return Boolean(env.HERMES_CONTEXT && env.EDGE_MODEL_KEY && env.EDGE_MODEL);
+}
+
+// Decide, without answering and without side effects, whether the edge may speak.
+// Reasons are short and safe to log: they name a condition, never user content.
+async function edgePlan(env, chatId, messageId, text) {
+  if (!env.HERMES_CONTEXT) return { ok: false, reason: "no_context_binding" };
+  if (!env.EDGE_MODEL_KEY || !env.EDGE_MODEL) return { ok: false, reason: "no_model_key" };
+  if (typeof text !== "string" || !text.trim()) return { ok: false, reason: "empty_text" };
+  if (text.length > 600) return { ok: false, reason: "long_text" };
+  if (text.startsWith("/")) return { ok: false, reason: "command" };
+  let raw;
+  try {
+    raw = await env.HERMES_CONTEXT.get(EDGE_KEY_PREFIX + chatId);
+  } catch (e) {
+    return { ok: false, reason: "kv_read_failed" };
+  }
+  if (!raw) return { ok: false, reason: "no_snapshot" };
+  let snap;
+  try {
+    snap = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, reason: "snapshot_unreadable" };
+  }
+  if (!snap || typeof snap !== "object") return { ok: false, reason: "snapshot_unreadable" };
+  // Chat-scoped: a snapshot that names another chat is not this chat's context.
+  if (String(snap.chat_id) !== String(chatId)) return { ok: false, reason: "chat_mismatch" };
+  // Continuity is proved by the watermark, not by a clock: KV can serve a value that is a
+  // minute stale in another colo, so a fresh written_at would prove nothing. The snapshot
+  // must be exactly one turn behind this message, which is the only case where the model
+  // sees the same conversation the thin job would.
+  const last = Number(snap.last_inbound_msg_id);
+  if (!Number.isFinite(last) || last !== Number(messageId) - 1) {
+    return { ok: false, reason: "watermark_gap" };
+  }
+  const ctx = {};
+  for (const f of EDGE_ALLOWED_FIELDS) if (snap[f] !== undefined) ctx[f] = snap[f];
+  return { ok: true, context: ctx };
+}
+
+async function edgeAnswer(env, plan, text) {
+  const messages = [];
+  if (plan.context.summary) messages.push({ role: "system", content: String(plan.context.summary).slice(0, 4000) });
+  for (const t of (plan.context.turns || []).slice(-6)) {
+    if (t && t.role && t.text) messages.push({ role: t.role === "assistant" ? "assistant" : "user", content: String(t.text).slice(0, 2000) });
+  }
+  messages.push({ role: "user", content: text });
+  const res = await fetch(env.EDGE_MODEL_URL || "https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + env.EDGE_MODEL_KEY },
+    body: JSON.stringify({ model: env.EDGE_MODEL, messages: messages, max_tokens: 700 })
+  });
+  if (!res.ok) return { ok: false, status: res.status };
+  const data = await res.json();
+  const reply = (((data.choices || [])[0] || {}).message || {}).content || "";
+  if (!reply.trim()) return { ok: false, status: 0 };
+  return { ok: true, reply: reply.trim() };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -286,6 +359,16 @@ export default {
         });
       }
       return new Response("Event Forwarded", { status: 200 });
+    }
+
+    // Routing self-test: reports whether the edge path WOULD answer, with no sends and no
+    // user data. This exists so the degradation can be proved on the deployed worker instead
+    // of inferred from the code.
+    if (url.pathname === "/selftest" && request.method === "GET") {
+      const plan = await edgePlan(env, url.searchParams.get("chat") || "0", url.searchParams.get("msg") || "1", url.searchParams.get("text") || "hello");
+      return new Response(JSON.stringify({ edge_enabled: edgeEnabled(env), would_answer: plan.ok, reason: plan.reason || null }), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      });
     }
 
     if (request.method !== "POST") return new Response("OK");
@@ -309,6 +392,27 @@ export default {
     // The webhook stays here, so the next message routes the same way and no
     // second poller ever exists.
     if (!needsFullSession(message)) {
+      // Edge first: same context as the thin job, no job at all. A reason other than ok is
+      // logged and the message falls through to the path it would have taken anyway.
+      const plan = await edgePlan(env, message.chat.id, message.message_id, message.text);
+      if (plan.ok) {
+        const ans = await edgeAnswer(env, plan, message.text);
+        if (ans.ok) {
+          const sentEdge = await fetch(tgBase + "/sendMessage", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chat_id: message.chat.id, text: ans.reply, reply_to_message_id: message.message_id })
+          });
+          if (sentEdge.ok) {
+            console.log("route=edge reason=answered chat=" + message.chat.id + " len=" + message.text.length + " reply_len=" + ans.reply.length);
+            return new Response("OK");
+          }
+          console.log("route=full reason=edge_send_failed chat=" + message.chat.id);
+        } else {
+          console.log("route=full reason=edge_model_failed status=" + ans.status + " chat=" + message.chat.id);
+        }
+      } else {
+        console.log("route=thin edge_skipped=" + plan.reason + " chat=" + message.chat.id);
+      }
       const healthy = await thinPathIsHealthy(ghRepoApi, ghHeaders);
       const runsRes0 = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=5", { headers: ghHeaders });
       const runsData0 = runsRes0.ok ? await runsRes0.json() : {};
