@@ -121,6 +121,42 @@ check("filter drops a runtime-retired model",
 check("filter never empties the pool", R.filter_listed("gemini", ["gemini-2.5-pro"]) == ["gemini-2.5-pro"])
 check("filter passes an unknown provider through", R.filter_listed("nope", ["a", "b"]) == ["a", "b"])
 
+# 10. Quota state is per KEY, and the two kinds of 429 are treated differently.
+now = 1_800_000_000.0
+d = fresh()
+check("a quota-shaped 429 sidelines the key for the day",
+      R.record_key_failure(d, "gemini", "GEMINI_API_KEY", 429, "quota", now=now) == "daily")
+check("the key is blocked right after", bool(R.key_blocked(d, "gemini", "GEMINI_API_KEY", now=now)))
+check("still blocked an hour later", bool(R.key_blocked(d, "gemini", "GEMINI_API_KEY", now=now + 3600)))
+check("free again after the day", not R.key_blocked(d, "gemini", "GEMINI_API_KEY", now=now + R.QUOTA_DAY_SECONDS + 60))
+
+d2 = fresh()
+check("a plain 429 sidelines the key only briefly",
+      R.record_key_failure(d2, "groq", "GROQ_KEY_1", 429, "", now=now) == "minute")
+check("free again after a minute",
+      not R.key_blocked(d2, "groq", "GROQ_KEY_1", now=now + R.QUOTA_MINUTE_BACKOFF + 1))
+check("a 500 does not sideline a key",
+      R.record_key_failure(d2, "groq", "GROQ_KEY_1", 500, "", now=now) is None)
+
+# 11. Ordering: a sidelined key goes to the tail, nothing is dropped, order inside each group
+#     is untouched. This is the fix for "every message spends its first attempt on a dead key".
+d3 = fresh()
+rows = [("gemini", "gemini-4-hydrogen", "GEMINI_API_KEY", "v1"),
+        ("gemini", "gemini-3.8-flash", "GEMINI_KEY_9", "v9"),
+        ("groq", "openai/gpt-oss-120b", "GROQ_KEY_1", "v2"),
+        ("groq", "openai/gpt-oss-20b", "GROQ_KEY_1", "v3")]
+R.record_key_failure(d3, "gemini", "GEMINI_API_KEY", 429, "quota", now=now)
+ordered = R.order_valid(d3, rows, now=now)
+check("ordering drops nothing", len(ordered) == len(rows))
+check("the sidelined key is not at the head", ordered[0][2] != "GEMINI_API_KEY", ordered[0])
+check("the sidelined rung is last", ordered[-1][2] == "GEMINI_API_KEY", ordered[-1])
+check("usable rows keep their relative order",
+      [r[1] for r in ordered[:-1]] == ["gemini-3.8-flash", "openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+      [r[1] for r in ordered])
+check("the same key's other model moves with it", ordered[-1][1] == "gemini-4-hydrogen")
+check("after the reset the order is untouched",
+      R.order_valid(d3, rows, now=now + R.QUOTA_DAY_SECONDS + 60) == rows)
+
 print()
 if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
