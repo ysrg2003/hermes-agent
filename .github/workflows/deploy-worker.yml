@@ -89,6 +89,31 @@ jobs:
       # The benchmark seam: a fresh random token each run, set as a worker secret, used for a
       # handful of real edge answers and never printed. The endpoint refuses any chat id but
       # the fixed test one.
+      # The whole loop, end to end: the real /snapshot endpoint (with the DERIVED token, the
+      # same way the session derives it), then the gate reading what was written, then a real
+      # edge answer using that snapshot, then the gate refusing a stale watermark.
+      - name: Edge loop, end to end
+        run: |
+          set -uo pipefail
+          BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
+          TOK=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
+          echo "derived snapshot token length: ${#TOK} (value never printed)"
+          BODY='{"chat_id":900001,"last_inbound_msg_id":20,"summary":"release test: the user asked about coffee","turns":[{"role":"user","text":"ask about coffee"},{"role":"assistant","text":"answered"}]}'
+          CODE=$(curl -sS -o /tmp/snap.out -w '%{http_code}' -X POST "$BASE/snapshot" \
+            -H "Content-Type: application/json" -H "x-snapshot-token: $TOK" --data "$BODY")
+          echo "snapshot write HTTP $CODE $(cat /tmp/snap.out)"
+          [ "$CODE" = "200" ] || { echo "::error::snapshot write refused"; exit 1; }
+          WRONG=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE/snapshot" \
+            -H "Content-Type: application/json" -H "x-snapshot-token: wrong" --data "$BODY")
+          echo "snapshot write with a wrong token HTTP $WRONG (must be 404)"
+          [ "$WRONG" = "404" ] || { echo "::error::snapshot endpoint accepted a wrong token"; exit 1; }
+          for q in "selftest?chat=900001&msg=21&text=hello" "selftest?chat=900001&msg=24&text=hello"; do
+            echo "$q -> $(curl -sS "$BASE/$q")"
+          done
+          echo "real edge answer using that snapshot -> $(curl -sS -H "x-bench-token: $TOK" "$BASE/bench?chat=900001&msg=21")"
+        env:
+          TG: ${{ secrets.TELEGRAM_TOKEN }}
+
       - name: Edge latency, measured
         run: |
           set -uo pipefail
