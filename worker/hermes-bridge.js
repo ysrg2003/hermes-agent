@@ -277,6 +277,8 @@ async function nudgeChain(ghRepoApi, ghHeaders) {
 // path it takes today. A missing binding must never be an error and must never be a blind
 // answer: it is a hand-off.
 const EDGE_KEY_PREFIX = "ctx:";
+const BENCH_CHAT_ID = "900001";
+const BENCH_PROMPT = "Write one short sentence about coffee.";
 const EDGE_ALLOWED_FIELDS = ["chat_id", "summary", "turns", "last_inbound_msg_id", "written_at"];
 
 function edgeEnabled(env) {
@@ -369,6 +371,36 @@ export default {
       return new Response(JSON.stringify({ edge_enabled: edgeEnabled(env), would_answer: plan.ok, reason: plan.reason || null }), {
         status: 200, headers: { "Content-Type": "application/json" }
       });
+    }
+
+    // Benchmark seam: runs the REAL edge answer - the same gate, the same snapshot read, the
+    // same model call - for one fixed synthetic chat id, and returns measured timings. It is
+    // dead unless BENCH_TOKEN is set and the caller presents it in x-bench-token, and it
+    // refuses every chat id except the fixed test one, so it can never answer for a person.
+    if (url.pathname === "/bench" && request.method === "GET") {
+      const tok = request.headers.get("x-bench-token") || "";
+      if (!env.BENCH_TOKEN || tok !== env.BENCH_TOKEN) return new Response("Not Found", { status: 404 });
+      const chat = url.searchParams.get("chat") || "";
+      if (chat !== BENCH_CHAT_ID) {
+        return new Response(JSON.stringify({ error: "refused: fixed test chat only" }), {
+          status: 400, headers: { "Content-Type": "application/json" }
+        });
+      }
+      const text = url.searchParams.get("text") || BENCH_PROMPT;
+      const t0 = Date.now();
+      const plan = await edgePlan(env, chat, url.searchParams.get("msg") || "", text);
+      const t1 = Date.now();
+      if (!plan.ok) {
+        return new Response(JSON.stringify({ ok: false, reason: plan.reason, gate_ms: t1 - t0 }), {
+          status: 200, headers: { "Content-Type": "application/json" }
+        });
+      }
+      const ans = await edgeAnswer(env, plan, text);
+      const t2 = Date.now();
+      return new Response(JSON.stringify({
+        ok: ans.ok, status: ans.status || null, gate_ms: t1 - t0, model_ms: t2 - t1,
+        total_ms: t2 - t0, reply_len: (ans.reply || "").length
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
 
     if (request.method !== "POST") return new Response("OK");
