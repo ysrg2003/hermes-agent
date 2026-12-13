@@ -1,6 +1,8 @@
 name: real model proof
 
-# One real completion through the router code we ship, on a real provider key from secrets,
+# One real completion through the router code we ship, on a real provider key from secrets.
+# Groq, not Gemini: the Gemini key behind GEMINI_API_KEY answered 429 quota-exceeded on
+# 2026-12-14 00:14Z, which the router records as transient and does not retire.
 # then the identity handler reading the file that completion wrote. No Telegram, no live
 # session, no stub providers. It fails loudly rather than skipping when no key is available,
 # so a skipped run can never be mistaken for a pass.
@@ -24,32 +26,32 @@ jobs:
 
       - name: Refuse to run without a real key
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
         run: |
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "::error::GEMINI_KEY_1 is empty - refusing to run rather than fake a pass"
+          if [ -z "$GROQ_KEY_1" ]; then
+            echo "::error::GROQ_KEY_1 is empty - refusing to run rather than fake a pass"
             exit 1
           fi
-          echo "key present: ${#GEMINI_API_KEY} chars (value never printed)"
+          echo "key present: ${#GROQ_KEY_1} chars (value never printed)"
 
       - name: Install the router
         run: pip install -q 'litellm[proxy]' 2>&1 | tail -2
 
       - name: One real completion through the shipped hook
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
         run: |
           set -uo pipefail
           cp config/router_hooks.py /tmp/router_hooks.py
           cat > /tmp/router_steps.json <<'JSON'
-          {"build-model": {"provider": "gemini", "model": "gemini-4-hydrogen", "env_key": "GEMINI_API_KEY"}}
+          {"build-model": {"provider": "groq", "model": "openai/gpt-oss-120b", "env_key": "GROQ_KEY_1"}}
           JSON
           cat > /tmp/proof_router.yaml <<'YAML'
           model_list:
             - model_name: build-model
               litellm_params:
-                model: gemini/gemini-4-hydrogen
-                api_key: os.environ/GEMINI_API_KEY
+                model: groq/openai/gpt-oss-120b
+                api_key: os.environ/GROQ_KEY_1
           litellm_settings:
             callbacks: router_hooks.proxy_handler_instance
             request_timeout: 45
