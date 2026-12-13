@@ -8,6 +8,15 @@
 // cancelled a live session at 01:30Z and the bot was dark for 4.5 hours, silently. The
 // watchdog only ever ADDS now: it keeps the webhook armed for the cold-start path and it
 // starts a session when none is active. Both are idempotent and cannot kill anything.
+
+// 2026-12-13: the clock moved here because GitHub honors almost none of this repo's
+// schedules (session_chain.yml on cron */5 has zero scheduled fires in 12 hours;
+// watchdog.yml on */15 fires once or twice a day). Cloudflare does fire this cron. So the
+// tick below is the clock: it decides, and when a run looks wedged it asks
+// session_chain.yml to run by workflow_dispatch instead of cancelling anything itself.
+// The 2026-12-06 rule stands: this file still never cancels a hermes.yml run. The cancel
+// authority stays in session_chain.yml, which only cancels a run whose gateway step has
+// already completed and sat past five minutes.
 const VAULT_API = "https://api.github.com/repos/ysrg2003/hermes-agent-vault/contents/";
 const OUTAGE_PATH = ".hermes-memory/watchdog/worker-state.json";
 
@@ -193,6 +202,41 @@ async function dispatchThin(ghRepoApi, ghHeaders, text, chatId, messageId) {
   }
 }
 
+// Is this run only a tail? The gateway step is the one that answers messages: if it has
+// already completed and the run has sat past the grace period, the run is holding the
+// concurrency group without a bot behind it. Read-only: this returns a verdict, it never
+// cancels. The cancel belongs to session_chain.yml, which is the only actor allowed to do
+// it (2026-12-06 incident: a cancel from here left the bot dark for 4.5 hours).
+async function wedgedVerdict(ghRepoApi, ghHeaders, run, graceSeconds) {
+  try {
+    const jr = await fetch(ghRepoApi + "/actions/runs/" + run.id + "/jobs", { headers: ghHeaders });
+    if (!jr.ok) return { wedged: false, why: "jobs unreadable HTTP " + jr.status };
+    const jobs = (await jr.json()).jobs || [];
+    const steps = (jobs[0] && jobs[0].steps) || [];
+    const gw = steps.find(s => /Run model router and live Hermes gateway/.test(s.name || ""));
+    if (!gw) return { wedged: false, why: "gateway step missing" };
+    if (gw.status !== "completed" || !gw.completed_at) return { wedged: false, why: "gateway step " + gw.status };
+    const sat = Math.round((Date.now() - Date.parse(gw.completed_at)) / 1000);
+    if (sat < graceSeconds) return { wedged: false, why: "gateway finished " + sat + "s ago, inside the " + graceSeconds + "s grace" };
+    return { wedged: true, why: "gateway finished " + sat + "s ago, run still " + run.status };
+  } catch (e) {
+    return { wedged: false, why: "probe failed: " + e };
+  }
+}
+
+async function nudgeChain(ghRepoApi, ghHeaders) {
+  try {
+    const r = await fetch(ghRepoApi + "/actions/workflows/session_chain.yml/dispatches", {
+      method: "POST",
+      headers: ghHeaders,
+      body: JSON.stringify({ ref: "main" })
+    });
+    return r.ok || r.status === 204;
+  } catch (e) {
+    return false;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -339,9 +383,39 @@ export default {
       return;
     }
     const runsData = await runsRes.json();
-    const activeRun = (runsData.workflow_runs || []).find(r => r.status !== "completed");
+    const allRuns = runsData.workflow_runs || [];
+    const activeRun = allRuns.find(r => r.status !== "completed");
+
+    // Wedged tail probe (read-only). A run whose gateway step has completed and sat past
+    // the grace period holds the concurrency slot with no bot behind it; session_chain.yml
+    // is asked to look, and it decides whether to cancel. Nothing is cancelled here.
+    const GRACE = Number(env.WEDGED_GRACE_SECONDS || "300");
+    let wedged = null;
+    for (const r of allRuns.filter(x => x.status === "in_progress")) {
+      const v = await wedgedVerdict(ghRepoApi, ghHeaders, r, GRACE);
+      console.log("tick: run=" + r.id + " wedged=" + v.wedged + " (" + v.why + ")");
+      if (v.wedged) { wedged = r; break; }
+    }
+    if (wedged) {
+      // Never stack nudges: if a session_chain run is already in flight or queued, it is
+      // going to make this decision itself, so this tick only records what it saw.
+      const chainRes = await fetch(ghRepoApi + "/actions/workflows/session_chain.yml/runs?per_page=3", { headers: ghHeaders });
+      let chainBusy = 0;
+      if (chainRes.ok) {
+        const cd = await chainRes.json();
+        chainBusy = (cd.workflow_runs || []).filter(x => ["in_progress", "queued", "pending", "waiting"].includes(x.status)).length;
+      }
+      if (chainBusy > 0) {
+        console.log("tick: verdict=wedged run=" + wedged.id + " session_chain already " + chainBusy + " in flight, not nudging");
+        return;
+      }
+      const asked = await nudgeChain(ghRepoApi, ghHeaders);
+      console.log("tick: verdict=wedged run=" + wedged.id + " asked_session_chain=" + (asked ? "sent" : "FAILED"));
+      return;
+    }
 
     if (activeRun) {
+      console.log("tick: verdict=live run=" + activeRun.id + " status=" + activeRun.status);
       console.log("watchdog: run " + activeRun.id + " is " + activeRun.status + ", nothing to do");
       const { state, sha } = await readOutage(ghHeaders);
       if (state && state.since) {
@@ -357,6 +431,7 @@ export default {
       console.log("watchdog: no active run, webhook armed");
     }
     if (await vaultPaused(ghHeaders)) {
+      console.log("tick: verdict=paused, not dispatching");
       console.log("watchdog: PAUSED set by /stop, not dispatching");
       return;
     }
@@ -366,6 +441,7 @@ export default {
     await ledgerSweep(ghRepoApi, ghHeaders, Number(env.PENDING_TIMEOUT_MINUTES || "8"));
 
     const dispatched = await dispatchSession(ghRepoApi, ghHeaders);
+    console.log("tick: verdict=no_session dispatch=" + (dispatched ? "sent" : "FAILED"));
     console.log("watchdog: no active run, dispatch " + (dispatched ? "sent" : "FAILED"));
 
     // Alarm only when the self-heal is not working: either GitHub refused the dispatch, or
