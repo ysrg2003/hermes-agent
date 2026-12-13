@@ -16,6 +16,7 @@ Usage: python3 config/usage_report.py [YYYY-MM-DD]
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -71,6 +72,35 @@ def last_served(rdir=None):
         return {}
 
 
+def _limit_text(lim, served):
+    """One line of published limits, or the honest 'limit not published'.
+
+    Every figure printed here came from config/model_limits.json, which carries the page it
+    was read from. Nothing is computed, rounded or remembered here.
+    """
+    if not lim:
+        return "limit not published"
+    parts = []
+    rpd = lim.get("requests_per_day")
+    if rpd:
+        parts.append("used %d of %d req/day" % (served, int(rpd)))
+        if served >= int(rpd):
+            parts.append("EXHAUSTED")
+    if lim.get("requests_per_day_with_credits"):
+        parts.append("or %d req/day with %s credits" % (
+            int(lim["requests_per_day_with_credits"]), lim.get("credits_threshold_usd") or 10))
+    for k, label in (("requests_per_minute", "rpm"), ("tokens_per_minute", "tpm"), ("tokens_per_day", "tpd")):
+        if lim.get(k):
+            parts.append("%s %s" % (label, lim[k]))
+    if not parts:
+        return "limit not published"
+    txt = ", ".join(parts)
+    src = lim.get("source")
+    if src:
+        txt += " (%s)" % re.sub(r"^https?://", "", src).rstrip("/")
+    return txt
+
+
 def _limit_for(limits, provider, model, key):
     for table in ((limits.get(provider) or {}), (limits.get("*") or {})):
         if not isinstance(table, dict):
@@ -117,24 +147,23 @@ def render(day, rows, limits, served):
         out.append("")
         out.append("no attempts recorded")
         return "\n".join(out)
+    sources = set()
     out.append("")
     out.append("%-26s %-16s %-18s %8s %8s %14s  %s" % ("model", "key", "provider", "served", "failed", "tokens in/out", "limit"))
     for (prov, model, key), a in sorted(agg.items(), key=lambda kv: -kv[1]["served"]):
         lim = _limit_for(limits, prov, model, key)
-        if lim and lim.get("requests_per_day"):
-            left = max(0, int(lim["requests_per_day"]) - a["served"])
-            limtxt = "used %d of %d req/day" % (a["served"], int(lim["requests_per_day"]))
-            if lim.get("source"):
-                limtxt += " (%s)" % lim["source"]
-            if left == 0:
-                limtxt += " - EXHAUSTED"
-        else:
-            limtxt = "limit not published"
+        limtxt = _limit_text(lim, a["served"])
+        if lim and lim.get("source"):
+            sources.add(lim["source"])
         tok = "%s/%s" % (a["ptok"], a["ctok"])
         if a["unknown_tokens"]:
             tok += " (+%d unmeasured)" % a["unknown_tokens"]
         out.append("%-26s %-16s %-18s %8d %8d %14s  %s" % (
             model[:26], key[:16], prov[:18], a["served"], a["failed"], tok, limtxt))
+    if sources:
+        out.append("")
+        for src in sorted(sources):
+            out.append("limit source: %s" % src)
     out.append("")
     out.append("Counts only what the router saw. A request that failed before the router answered is not here, so these numbers can undercount and never overcount.")
     return "\n".join(out)
