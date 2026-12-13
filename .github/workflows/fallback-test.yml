@@ -23,7 +23,7 @@ jobs:
           { echo '```'; cat /tmp/selftest.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Today's usage, from the ledger the hook just wrote
         run: |
-          F=$(find /tmp "$GITHUB_WORKSPACE" -name 'usage-*.jsonl' -o -name 'last_served.json' 2>/dev/null | head -20)
+          F=$(find /tmp "$GITHUB_WORKSPACE" /opt/data -name 'usage-*.jsonl' -o -name 'last_served.json' 2>/dev/null | head -20)
           echo "ledger files found:"; echo "$F"
           for f in $F; do
             d=$(dirname "$f")
