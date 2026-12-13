@@ -35,8 +35,13 @@ def derived_token(secret):
 
 def push(snapshot, token, url=DEFAULT_URL, timeout=20):
     body = json.dumps(snapshot).encode("utf-8")
+    # A real User-Agent matters: the worker sits behind Cloudflare, which answers a bare
+    # python-urllib POST with 403 before the worker ever sees it. curl was getting through and
+    # urllib was not, which is exactly what the first live run showed.
     req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json", "x-snapshot-token": token})
+        "Content-Type": "application/json",
+        "User-Agent": "hermes-snapshot/1.0 (+https://github.com/ysrg2003/hermes-agent)",
+        "x-snapshot-token": token})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read().decode("utf-8", "replace")[:200]
