@@ -51,6 +51,22 @@ if grep -q '^display:' "$TARGET"; then
 else
   printf '\ndisplay:\n  busy_input_mode: queue\n' >> "$TARGET"
 fi
+# Agent isolation (2026-12-13). The key is delegation.worktree_isolation: with it true the
+# runtime gives every delegated child its own git worktree, so a child cannot edit the live
+# checkout. It was off until today, and the 2026-12-13 run proved the cost - the child edited
+# /opt/data/workspace/config/sanitize.py directly on main. The runtime config is restored from
+# a vault backup at boot, so the setting has to be re-applied here or it disappears on restart.
+if grep -q '^delegation:' "$TARGET"; then
+  if grep -q -E '^[[:space:]]+worktree_isolation:' "$TARGET"; then
+    sed -i -E 's/^[[:space:]]+worktree_isolation:.*/  worktree_isolation: true/' "$TARGET"
+  else
+    sed -i '/^delegation:/a\  worktree_isolation: true' "$TARGET"
+  fi
+else
+  printf '\ndelegation:\n  worktree_isolation: true\n' >> "$TARGET"
+fi
+echo "isolation: $(grep -E '^[[:space:]]+worktree_isolation:' "$TARGET" | head -1 | tr -d ' ')"
+
 ENVF=.hermes-memory/.env
 touch "$ENVF"
 grep -q '^HERMES_GATEWAY_BUSY_TEXT_DEBOUNCE_SECONDS=' "$ENVF" || echo 'HERMES_GATEWAY_BUSY_TEXT_DEBOUNCE_SECONDS=10' >> "$ENVF"
