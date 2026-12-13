@@ -120,6 +120,13 @@ jobs:
           TOK=$(openssl rand -hex 24)
           printf '%s' "$TOK" | npx -y wrangler@latest secret put BENCH_TOKEN
           sleep 10
+          # Seed this step's own snapshot: the loop step above leaves watermark 20 behind, and
+          # a step that depends on another step's leftover state is a test that passes by luck.
+          DER=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
+          curl -sS -o /dev/null -X POST "https://hermes-bridge.yousefghaben2003.workers.dev/snapshot" \
+            -H "Content-Type: application/json" -H "x-snapshot-token: $DER" \
+            --data '{"chat_id":900001,"last_inbound_msg_id":10,"summary":"bench context","turns":[{"role":"user","text":"hi"},{"role":"assistant","text":"hello"}]}'
+          echo "bench snapshot seeded at watermark 10"
           BASE="https://hermes-bridge.yousefghaben2003.workers.dev/bench?chat=900001&msg=11"
           : > /tmp/bench.out
           for i in 1 2 3 4 5 6 7; do
@@ -149,6 +156,7 @@ jobs:
           { echo '```'; cat /tmp/bench.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TG: ${{ secrets.TELEGRAM_TOKEN }}
 
       - name: Edge release tests
         run: |
@@ -156,10 +164,13 @@ jobs:
           ACCT="1ab604f5f1d18d7e37e3d92d06a1f0ec"
           NS="2615b8aac57d4e3b8ff70bca58642719"
           API="https://api.cloudflare.com/client/v4/accounts/$ACCT/storage/kv/namespaces/$NS/values"
-          SNAP='{"chat_id":900001,"summary":"release test context","turns":[{"role":"user","text":"a"},{"role":"assistant","text":"b"}],"last_inbound_msg_id":10,"written_at":'"$(date +%s)"'}'
-          CODE=$(curl -sS -o /tmp/kv.out -w '%{http_code}' -X PUT "$API/ctx:900001" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: text/plain' --data "$SNAP")
-          echo "kv seed HTTP $CODE"
+          # Seed through the REAL endpoint with the derived token, the same way the session
+          # does - not by writing KV behind the worker's back.
+          DER=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
+          CODE=$(curl -sS -o /tmp/kv.out -w '%{http_code}' -X POST "https://hermes-bridge.yousefghaben2003.workers.dev/snapshot" \
+            -H "Content-Type: application/json" -H "x-snapshot-token: $DER" \
+            --data '{"chat_id":900001,"last_inbound_msg_id":10,"summary":"release test context","turns":[{"role":"user","text":"a"},{"role":"assistant","text":"b"}]}')
+          echo "snapshot seed HTTP $CODE $(cat /tmp/kv.out)"
           BASE="https://hermes-bridge.yousefghaben2003.workers.dev/selftest"
           check() { # name expected_answer expected_reason query
             R=$(curl -sS "$BASE?$4")
@@ -176,3 +187,4 @@ jobs:
           echo "all four edge release cases behaved as designed"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TG: ${{ secrets.TELEGRAM_TOKEN }}
