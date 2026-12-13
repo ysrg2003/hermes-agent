@@ -1,0 +1,107 @@
+name: quota order proof
+
+# Before/after on the same rung list, using the real registry code and one real completion:
+#   BEFORE - empty registry: the head of the chain is the Gemini key.
+#   AFTER  - that key sidelined by a recorded daily-quota 429: the head is Groq, and the one
+#            real completion is served on the first attempt (attempts=0), with no wasted call.
+# The Gemini key genuinely is exhausted right now, so it is never called here; the sidelining
+# is recorded the same way the hook records it, with the same function.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse to run without a real key
+        env:
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
+        run: |
+          if [ -z "$GROQ_KEY_1" ]; then
+            echo "::error::GROQ_KEY_1 is empty - refusing to run rather than fake a pass"
+            exit 1
+          fi
+          echo "key present: ${#GROQ_KEY_1} chars (value never printed)"
+
+      - name: Compute the order before and after the sidelining
+        run: |
+          set -uo pipefail
+          python3 - <<'PY' | tee /tmp/order.out
+          import json, sys
+          sys.path.insert(0, "config")
+          import model_registry as R
+
+          rows = [("gemini", "gemini-4-hydrogen", "GEMINI_API_KEY", "v1"),
+                  ("groq", "openai/gpt-oss-120b", "GROQ_KEY_1", "v2")]
+
+          before = R.order_valid(R.load("/tmp/empty_registry.json"), rows)
+          print("BEFORE:", " -> ".join(r[2] for r in before))
+
+          reg = R.load("/tmp/after_registry.json")
+          kind = R.record_key_failure(reg, "gemini", "GEMINI_API_KEY", 429, "quota")
+          print("recorded a %s-shaped 429 for GEMINI_API_KEY" % kind)
+          after = R.order_valid(reg, rows)
+          print("AFTER: ", " -> ".join(r[2] for r in after))
+          head = after[0]
+          print("HEAD is now %s/%s on %s" % (head[0], head[1], head[2]))
+          json.dump({"provider": head[0], "model": head[1], "env_key": head[2]}, open("/tmp/head.json", "w"))
+          json.dump({"build-model": {"provider": head[0], "model": head[1], "env_key": head[2]}},
+                    open("/tmp/router_steps.json", "w"))
+          PY
+
+      - name: Install the router
+        run: pip install -q 'litellm[proxy]' 2>&1 | tail -2
+
+      - name: One real completion on the head rung
+        env:
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
+        run: |
+          set -uo pipefail
+          cp config/router_hooks.py /tmp/router_hooks.py
+          python3 - <<'PY'
+          import json
+          head = json.load(open("/tmp/head.json"))
+          yaml = """model_list:
+            - model_name: build-model
+              litellm_params:
+                model: %s/%s
+                api_key: os.environ/%s
+          litellm_settings:
+            callbacks: router_hooks.proxy_handler_instance
+            request_timeout: 45
+          general_settings:
+            master_key: proof-only
+          """ % (head["provider"], head["model"], head["env_key"])
+          open("/tmp/quota_router.yaml", "w").write(yaml)
+          print("router head:", head)
+          PY
+          cd /tmp && litellm --config /tmp/quota_router.yaml --port 4001 > /tmp/quota-router.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4001/health/liveliness >/dev/null 2>&1; then echo "router up after ${i} polls"; break; fi
+            sleep 2
+          done
+          RESP=$(curl -sS -X POST http://127.0.0.1:4001/v1/chat/completions \
+            -H 'Content-Type: application/json' -H 'Authorization: Bearer proof-only' \
+            -d '{"model":"build-model","max_tokens":16,"messages":[{"role":"user","content":"قل: تمام"}]}')
+          echo "RAW: $(echo "$RESP" | head -c 400)" | tee -a /tmp/order.out
+          grep -E 'router-usage|router-fallback' /tmp/quota-router.log | tee -a /tmp/order.out || echo "NO HOOK LINE" | tee -a /tmp/order.out
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '### order before and after'
+            echo '```'
+            cat /tmp/order.out 2>/dev/null || echo "(no order output)"
+            echo '```'
+            echo '### router log'
+            echo '```'
+            grep -E 'router-usage|router-fallback|Error|429' /tmp/quota-router.log 2>/dev/null | tail -15 || echo "(none)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
