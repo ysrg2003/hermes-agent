@@ -27,6 +27,19 @@ jobs:
           CF_NAME: hermes-context
         run: |
           set -uo pipefail
+          # Diagnose before concluding: which token is this, and which scopes does it carry?
+          echo "=== wrangler whoami ==="
+          npx -y wrangler@latest whoami 2>&1 | sed -e 's/[A-Za-z0-9_-]\{30,\}/<redacted>/g' || true
+          echo "=== endpoint probe (HTTP codes only) ==="
+          for EP in "workers/scripts" "storage/kv/namespaces" "tokens/verify"; do
+            case "$EP" in
+              tokens/verify) URL="https://api.cloudflare.com/client/v4/user/tokens/verify" ;;
+              *) URL="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/${EP}" ;;
+            esac
+            CODE=$(curl -s -o /tmp/probe.json -w "%{http_code}" -H "Authorization: Bearer ${CF_TOKEN}" "$URL")
+            echo "${EP} -> HTTP ${CODE} $(jq -c '{success: .success, errors: [.errors[]?.code]}' /tmp/probe.json 2>/dev/null || head -c 200 /tmp/probe.json)"
+          done
+          echo "=== end probe ==="
           API="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/storage/kv/namespaces"
           LIST=$(curl -s -H "Authorization: Bearer ${CF_TOKEN}" "${API}?per_page=100")
           printf '%s' "$LIST" | jq -c '{success: .success, errors: .errors}' || true
