@@ -153,6 +153,9 @@ def main(argv):
             data = json.load(fh)
         turns = data if isinstance(data, list) else data.get("turns", [])
 
+    if not turns and not summary:
+        print("no turns and no summary: refusing to send an empty snapshot (pass --from-dumps)")
+        return 3
     snap = {"chat_id": int(chat), "last_inbound_msg_id": int(watermark),
             "summary": summary, "turns": turns}
     status, body = push(snap, derived_token(secret), a.url)
