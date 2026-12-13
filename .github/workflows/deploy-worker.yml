@@ -12,6 +12,41 @@ permissions:
   contents: read
 
 jobs:
+  # Edge context cache (2026-12-13): the worker answers a plain-text message from the edge, so
+  # it needs the memory summary and the last few turns without a GitHub round trip. That lives
+  # in one KV namespace with chat-scoped keys, written by the session on every save. This job
+  # creates the namespace once and prints its id; binding it in wrangler.toml is a commit,
+  # because the id is not a secret and has to be visible in review.
+  kv:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure the hermes-context KV namespace exists
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: 1ab604f5f1d18d7e37e3d92d06a1f0ec
+          CF_NAME: hermes-context
+        run: |
+          set -uo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/storage/kv/namespaces"
+          LIST=$(curl -s -H "Authorization: Bearer ${CF_TOKEN}" "${API}?per_page=100")
+          printf '%s' "$LIST" | jq -c '{success: .success, errors: .errors}' || true
+          ID=$(printf '%s' "$LIST" | jq -r --arg n "$CF_NAME" '(.result // [])[] | select(.title == $n) | .id' 2>/dev/null | head -1)
+          if [ -z "$ID" ] || [ "$ID" = "null" ]; then
+            echo "no namespace named ${CF_NAME} yet, creating it"
+            NEW=$(curl -s -X POST "${API}" -H "Authorization: Bearer ${CF_TOKEN}" -H "Content-Type: application/json" -d "{\"title\":\"${CF_NAME}\"}")
+            printf '%s' "$NEW" | jq -c '{success: .success, errors: .errors}' || printf '%s\n' "$NEW" | head -c 400
+            ID=$(printf '%s' "$NEW" | jq -r '.result.id // empty' 2>/dev/null)
+          else
+            echo "namespace ${CF_NAME} already exists"
+          fi
+          if [ -z "$ID" ]; then
+            echo "KV_NAMESPACE_ID=UNRESOLVED" >> "$GITHUB_STEP_SUMMARY"
+            echo "could not resolve the namespace id; see the Cloudflare errors above" >&2
+            exit 1
+          fi
+          echo "KV_NAMESPACE_ID=${ID}"
+          echo "KV_NAMESPACE_ID=${ID}" >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
     runs-on: ubuntu-latest
     steps:
