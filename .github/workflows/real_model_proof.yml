@@ -24,7 +24,7 @@ jobs:
 
       - name: Refuse to run without a real key
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
         run: |
           if [ -z "$GEMINI_API_KEY" ]; then
             echo "::error::GEMINI_API_KEY is empty - refusing to run rather than fake a pass"
@@ -37,7 +37,7 @@ jobs:
 
       - name: One real completion through the shipped hook
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_KEY_1 }}
         run: |
           set -euo pipefail
           cp config/router_hooks.py /tmp/router_hooks.py
