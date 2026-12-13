@@ -154,9 +154,10 @@ def _record(kind, group, status, attempts, kwargs, response_obj, start_time, end
             os.replace(tmp, os.path.join(d, "last_served.json"))
             # One grep-able line per served response, so the proof lives in the run log itself
             # and not only in a file that syncs later. Key NAME only, never a value.
-            print("router-usage: SERVED model=%s provider=%s key=%s group=%s fallback_from=%s tokens=%s/%s" % (
+            print("router-usage: SERVED model=%s provider=%s key=%s group=%s fallback_from=%s tokens=%s/%s ledger=%s" % (
                 rec.get("model"), rec.get("provider"), rec.get("key"), group,
-                rec.get("fallback_from") or "none", ptok, ctok), flush=True)
+                rec.get("fallback_from") or "none", ptok, ctok,
+                os.path.join(d, "last_served.json")), flush=True)
     except Exception as e:
         print("router-usage: hook error %r" % (e,), flush=True)
 
