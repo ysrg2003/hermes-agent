@@ -28,4 +28,8 @@ for p in found:
         lines.append("open failed: %r" % (e,))
 open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print("state_inspect: wrote %s (%d lines, %d db)" % (out, len(lines), len(found)))
+summary = os.environ.get("GITHUB_STEP_SUMMARY")
+if summary:
+    with open(summary, "a", encoding="utf-8") as fh:
+        fh.write("### session state schema (read-only)\n```\n" + "\n".join(lines)[:12000] + "\n```\n")
 PY
