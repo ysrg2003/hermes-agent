@@ -141,6 +141,68 @@ def watermark_from_sent_index(path):
     return int(chat), best[chat][1], best[chat][0]
 
 
+STATE_DB_CANDIDATES = (
+    ".hermes-memory/state.db",
+    ".hermes-memory/.hermes/state.db",
+    os.path.join(os.environ.get("HOME") or "/opt/data", ".hermes", "state.db"),
+    "/opt/data/.hermes/state.db",
+)
+
+
+def db_facts(path, since_ts=0.0):
+    """What a state.db file actually holds, without reading any message text.
+
+    The vault-synced copy and the gateway's live store are not necessarily the same file, and a
+    stale copy looks exactly like a wrong query. These numbers tell them apart: mtime, size,
+    session count, the newest session, and how many turns exist after the watermark.
+    """
+    try:
+        st = os.stat(path)
+    except Exception:
+        return None
+    facts = {"path": path, "size": st.st_size,
+             "mtime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(st.st_mtime)),
+             "sessions": None, "newest_session": None, "newer_messages": None}
+    try:
+        import sqlite3
+        conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=10)
+        conn.row_factory = sqlite3.Row
+        facts["sessions"] = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
+        order = "COALESCE(last_activity_at, started_at)" if "last_activity_at" in cols else "started_at"
+        row = conn.execute("SELECT id FROM sessions ORDER BY %s DESC LIMIT 1" % order).fetchone()
+        facts["newest_session"] = row["id"] if row else None
+        facts["newer_messages"] = conn.execute(
+            "SELECT COUNT(*) FROM messages WHERE timestamp >= ? AND role IN ('user','assistant')",
+            (float(since_ts or 0),)).fetchone()[0]
+        conn.close()
+    except Exception as exc:
+        facts["error"] = type(exc).__name__
+    return facts
+
+
+def choose_state_db(chat_id, since_ts=0.0, candidates=None):
+    """(path, facts) for the store that actually holds the live turns.
+
+    Every candidate is measured and printed, so the choice is evidence rather than an assumption.
+    The winner is the file with the most turns after the watermark, newest mtime breaking a tie.
+    """
+    best, best_key = None, None
+    for path in (candidates or STATE_DB_CANDIDATES):
+        facts = db_facts(path, since_ts)
+        if not facts:
+            print("state.db candidate %s: absent" % path)
+            continue
+        print("state.db candidate %s: mtime=%s size=%s sessions=%s newest=%s newer=%s%s"
+              % (path, facts["mtime"], facts["size"], facts["sessions"],
+                 facts["newest_session"], facts["newer_messages"],
+                 (" error=" + facts["error"]) if facts.get("error") else ""))
+        key = (facts.get("newer_messages") or 0, facts.get("mtime") or "")
+        if best_key is None or key > best_key:
+            best, best_key = path, key
+    return best, None
+
+
 def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=800):
     """(session_id, turns, error) read from the gateway's own session store.
 
@@ -278,8 +340,9 @@ def main(argv):
     ap.add_argument("--sessions-dir", default="sessions")
     ap.add_argument("--from-state-db", action="store_true",
                     help="take the turns from the gateway's state.db instead of request dumps")
-    ap.add_argument("--state-db", default=os.path.join(
-        os.environ.get("HERMES_MEMORY_DIR") or ".hermes-memory", "state.db"))
+    ap.add_argument("--state-db", default="auto",
+                    help="path to state.db, or 'auto' to measure every candidate and pick the "
+                         "one holding the live turns")
     ap.add_argument("--max-turns", type=int, default=8)
     a = ap.parse_args(argv[1:])
 
@@ -312,7 +375,14 @@ def main(argv):
             summary = fh.read()[:4000]
     turns = []
     if a.from_state_db:
-        sid, turns, err = turns_from_state_db(a.state_db, chat, since_ts=wm_ts or 0.0,
+        db_path = a.state_db
+        if db_path == "auto":
+            db_path, _ = choose_state_db(chat, since_ts=wm_ts or 0.0)
+            if not db_path:
+                print("no state.db candidate exists: refusing")
+                return 5
+            print("state.db chosen: %s" % db_path)
+        sid, turns, err = turns_from_state_db(db_path, chat, since_ts=wm_ts or 0.0,
                                               max_turns=a.max_turns)
         if err:
             print(err + ": refusing to send an empty or unproven snapshot")
