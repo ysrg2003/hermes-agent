@@ -49,7 +49,7 @@ printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' '.hermes-memory/sessi
 # when one disappears mid-add, and the whole sync then pushes nothing - which is how the vault
 # stayed frozen at 04:29 while later sessions kept ticking (2026-12-14). Only state.db is state.
 rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
-  --exclude='state.db-shm' --exclude='state.db-wal' \
+  --exclude='state.db' --exclude='state.db-shm' --exclude='state.db-wal' \
   --exclude='sessions/request_dump_*.json' \
   --exclude='browser-profile/' \
   --exclude='.npm/' \
@@ -82,6 +82,13 @@ fi
 # Clear any transient SQLite files an earlier sync already carried in, so git add cannot trip
 # over one that vanished between the copy and the add.
 rm -f "$VAULT_DIR/.hermes-memory/state.db-shm" "$VAULT_DIR/.hermes-memory/state.db-wal" 2>/dev/null || true
+# state.db is NOT copied as a file: in WAL mode a committed transaction can still live in the
+# -wal sidecar, so a plain copy can lose the most recent turns - exactly the ones the snapshot
+# writer is about to read. The online backup API reads through the WAL and writes one consistent
+# file, safe against the live writer and needing no checkpoint.
+timeout 120 python3 "$SRC/config/db_snapshot.py" \
+  --source "$SRC/.hermes-memory/state.db" \
+  --dest "$VAULT_DIR/.hermes-memory/state.db" 2>&1 || echo "vault sync: state.db snapshot FAILED (vault copy left as it was)"
 (cd "$VAULT_DIR" && python3 "$SRC/config/sanitize.py") || true
 cd "$VAULT_DIR"
 git add -A
