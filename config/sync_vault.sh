@@ -40,9 +40,12 @@ git -C "$VAULT_DIR" checkout -q -B main 2>/dev/null || true
 # name the exact directory at that level, never a wildcard on "vault". rm -rf
 # does not follow symlinks, so even a link to the clone loses only the link.
 FILES_BEFORE=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null | wc -l)
-# Belt-and-braces: even in the private repo, never store session/env secrets.
-printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' > "$VAULT_DIR/.gitignore"
+# Belt-and-braces: even in the private repo, never store session/env secrets, and never
+# carry request dumps - they are diagnostics that echo request headers, and the bot does not
+# need them restored. The gitignore line keeps them out of the vault even if a copy lands.
+printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' '.hermes-memory/sessions/request_dump_*.json' > "$VAULT_DIR/.gitignore"
 rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
+  --exclude='sessions/request_dump_*.json' \
   --exclude='browser-profile/' \
   --exclude='.npm/' \
   --exclude='.cache/' \
@@ -64,6 +67,12 @@ if [ -e "$NEST_VAULT" ]; then
     rm -rf "$NEST_VAULT"
     echo "vault sync: pruned nested vault copy from the vault tree (nest levels ${NEST_LEVELS:-1})"
   fi
+fi
+# Clear request dumps an earlier sync already carried in, and say how many went.
+DUMPS=$(find "$VAULT_DIR/.hermes-memory/sessions" -maxdepth 1 -name 'request_dump_*.json' 2>/dev/null | wc -l)
+if [ "${DUMPS:-0}" -gt 0 ]; then
+  find "$VAULT_DIR/.hermes-memory/sessions" -maxdepth 1 -name 'request_dump_*.json' -delete 2>/dev/null || true
+  echo "vault sync: removed $DUMPS request dump(s) from the vault (diagnostics, not state)"
 fi
 (cd "$VAULT_DIR" && python3 "$SRC/config/sanitize.py") || true
 cd "$VAULT_DIR"
