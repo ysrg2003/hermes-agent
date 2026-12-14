@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 LABEL = "hermes-snapshot-v1"
@@ -112,13 +113,25 @@ def main(argv=None):
     url = a.worker_url.rstrip("/") + "/state"
     req = urllib.request.Request(
         url, data=json.dumps(body).encode(), method="POST",
-        headers={"Content-Type": "application/json", "x-snapshot-token": tok})
+        headers={
+            "Content-Type": "application/json",
+            "x-snapshot-token": tok,
+            # A bare urllib user agent is refused at the edge (403) before the worker ever
+            # sees the request; the name is what makes this a known caller rather than a bot.
+            "User-Agent": "hermes-edge-state/1.0",
+        })
     try:
         with urllib.request.urlopen(req, timeout=a.timeout) as r:
             out = r.read().decode("utf-8", "replace")[:200]
             print("edge state: posted chat=%s served=%s ledger=%s HTTP %s %s" % (
                 body["chat_id"], body["last_served"].get("model") or "none",
                 body["ledger"]["total"], r.status, out))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode("utf-8", "replace")[:200]
+        except Exception:
+            detail = ""
+        print("edge state: post refused HTTP %s %s" % (e.code, detail))
     except Exception as e:
         print("edge state: post failed (%s)" % (str(e)[:160],))
     return 0
