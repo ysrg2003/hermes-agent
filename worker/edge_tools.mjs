@@ -321,7 +321,7 @@ export function remindersList(entries, nowMs, cap = 5) {
   if (!arr.length) return "مفيش تذكيرات عندك دلوقتي.";
   const shown = arr.slice(0, cap).map(e => "«" + String(e.text || "تذكير").slice(0, 60) + "» " + formatWhen(Number(e.at), nowMs));
   const more = arr.length > cap ? " و" + (arr.length - cap) + " كمان" : "";
-  return "عندك " + arr.length + " تذكير: " + shown.join("، ") + more + ".";
+  return "عندك " + arr.length + (arr.length === 1 ? " تذكير: " : " تذكيرات: ") + shown.join("، ") + more + ".";
 }
 
 export function notesList(entries, cap = 5) {
@@ -368,7 +368,8 @@ export function cancelDone(noun, entry, nowMs) {
 export function cancelAmbiguous(noun, candidates, term, nowMs) {
   const arr = (Array.isArray(candidates) ? candidates : []).slice(0, 5);
   const shown = arr.map(e => "«" + String(e.text || "").slice(0, 40) + "»" + (e.at ? " " + formatWhen(Number(e.at), nowMs) : ""));
-  const head = term ? "في " + arr.length + " " + noun + " فيهم «" + term + "»: " : "عندك " + arr.length + " " + noun + ": ";
+  const many = arr.length === 1 ? noun : noun + "ات";
+  const head = term ? "في " + arr.length + " " + many + " فيهم «" + term + "»: " : "عندك " + arr.length + " " + many + ": ";
   return head + shown.join("، ") + ". ماألغيتش حاجة، اكتب اسم أوضح عشان ألغي الصح.";
 }
 
