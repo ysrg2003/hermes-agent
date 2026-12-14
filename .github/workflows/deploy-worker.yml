@@ -143,6 +143,10 @@ jobs:
             echo "$q -> $(curl -sS "$BASE/$q")"
           done
           echo "real edge answer using that snapshot -> $(curl -sS -H "x-bench-token: $TOK" "$BASE/bench?chat=900001&msg=21")"
+          # Answer-first: the same edge must also answer with a gap in the watermark, and must
+          # mark that answer unproven with a follow-up owed. msg=23 is not watermark+1 (20+1=21).
+          echo "unproven answer (watermark gap) -> $(curl -sS -H "x-bench-token: $TOK" "$BASE/bench?chat=900001&msg=23&text=hello")"
+          echo "work message with proven context -> $(curl -sS -H "x-bench-token: $TOK" "$BASE/bench?chat=900001&msg=21&text=%D8%A7%D8%A8%D9%86%D9%8A%20%D8%B5%D9%81%D8%AD%D8%A9")"
           { echo '### edge loop, end to end'; echo '```'; cat /tmp/loop.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           TG: ${{ secrets.TELEGRAM_TOKEN }}
