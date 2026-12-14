@@ -100,13 +100,26 @@ jobs:
         run: |
           set -x
           mkdir -p /tmp/wsess /tmp/wstate
-          printf '%s' '{"900002:49": {"t": "old", "ts": 100}, "900002:50": {"t": "newest", "ts": 900}}' > /tmp/wstate/rich_sent_index.json
-          printf '%s' '{"request": {"headers": {"Authorization": "Bearer never-printed"}, "body": {"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]}}}' > /tmp/wsess/request_dump_fixture.json
-          python3 config/kv_snapshot.py --from-sent-index --from-dumps --sessions-dir /tmp/wsess --sent-index /tmp/wstate/rich_sent_index.json 2>&1 | tee /tmp/writer.out
+          printf '%s' '{"agent:main:telegram:dm:900002": {"session_key": "agent:main:telegram:dm:900002", "session_id": "S2"}, "agent:main:telegram:dm:900003": {"session_key": "agent:main:telegram:dm:900003", "session_id": "S3"}}' > /tmp/wsess/sessions.json
+          printf '%s' '{"900002:50": {"t": "old", "ts": 100}, "900002:51": {"t": "newest", "ts": 900}}' > /tmp/wstate/rich_sent_index.json
+          printf '%s' '{"timestamp": "2026-12-14T01:00:00.000000", "session_id": "S2", "request": {"headers": {"Authorization": "Bearer never-printed"}, "body": {"messages": [{"role": "user", "content": "my key is sk-abcdefghijklmnopqrstuvwx1234 by mistake"}, {"role": "assistant", "content": "noted"}]}}}' > /tmp/wsess/request_dump_good.json
+          export EDGE_SNAPSHOT_WRITE=1
+          echo "=== happy path"
+          python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps --sessions-dir /tmp/wsess --sent-index /tmp/wstate/rich_sent_index.json --sessions-index /tmp/wsess/sessions.json 2>&1 | tee /tmp/writer.out
+          echo "=== adversarial: a NEWER dump belonging to another chat"
+          printf '%s' '{"timestamp": "2026-12-14T02:00:00.000000", "session_id": "S3", "request": {"headers": {}, "body": {"messages": [{"role": "user", "content": "another chat private question"}]}}}' > /tmp/wsess/request_dump_zzz.json
+          python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps --sessions-dir /tmp/wsess --sent-index /tmp/wstate/rich_sent_index.json --sessions-index /tmp/wsess/sessions.json 2>&1 | tee /tmp/writer_bad.out
+          echo "=== off by default"
+          env -u EDGE_SNAPSHOT_WRITE python3 config/kv_snapshot.py --from-sent-index --from-dumps --sessions-dir /tmp/wsess --sent-index /tmp/wstate/rich_sent_index.json --sessions-index /tmp/wsess/sessions.json 2>&1 | tee /tmp/writer_off.out
+          rm -f /tmp/wsess/request_dump_zzz.json
           BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
-          A=$(curl -sS "$BASE/selftest?chat=900002&msg=51&text=hello"); echo "A=$A"
-          B=$(curl -sS "$BASE/selftest?chat=900002&msg=52&text=hello"); echo "B=$B"
-          { echo '### edge writer, the real path'; echo '```'; cat /tmp/writer.out; echo "next after watermark: $A"; echo "one further ahead:    $B"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          A=$(curl -sS "$BASE/selftest?chat=900002&msg=52&text=hello"); echo "A=$A"
+          B=$(curl -sS "$BASE/selftest?chat=900002&msg=53&text=hello"); echo "B=$B"
+          { echo '### edge writer, provenance'; echo '```';
+            echo "-- happy path"; cat /tmp/writer.out;
+            echo "-- newer dump from another chat"; cat /tmp/writer_bad.out;
+            echo "-- default"; cat /tmp/writer_off.out;
+            echo "next after watermark: $A"; echo "one further ahead:    $B"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
 
