@@ -83,9 +83,14 @@ while true; do
         # last outgoing message id recorded for this chat in the sent index. Telegram ids are
         # per-chat and monotonic in both directions, so an incoming message one higher is
         # provably the next turn. Best effort: a failure here must never break a save.
-        timeout 60 python3 config/kv_snapshot.py --from-sent-index \
-          --sessions-dir .hermes-memory/sessions \
-          --sent-index .hermes-memory/state/rich_sent_index.json 2>&1 || echo "edge snapshot rc=$?"
+        if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
+          timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
+            --sessions-dir .hermes-memory/sessions \
+            --sent-index .hermes-memory/state/rich_sent_index.json \
+            --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
+        else
+          echo "edge snapshot: off (EDGE_SNAPSHOT_WRITE is not 1)"
+        fi
       ' 2>&1 || echo "tick: git_sync lock busy, save skipped this tick"
       touch "$MARKER"
     fi
