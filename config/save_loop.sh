@@ -66,6 +66,11 @@ while true; do
     for cand in .hermes-memory/sessions .hermes-memory/.hermes/sessions "${HOME:-/opt/data}/.hermes/sessions" "${HOME:-/opt/data}/sessions"; do
       if ls "$cand"/request_dump_*.json >/dev/null 2>&1; then SESS_DIR="$cand"; break; fi
     done
+    # Publish the facts a state question is answered from (model that served the last turn,
+    # today's ledger tally). Deliberately NOT gated by EDGE_SNAPSHOT_WRITE: it carries no
+    # conversation content, only the session's own numbers, and without it the edge can only
+    # say it is checking. A failure here is one log line, never a broken tick.
+    timeout 30 python3 config/edge_state.py 2>&1 || echo "edge state rc=$?"
     if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
       echo "edge snapshot: sessions dir=${SESS_DIR:-none found}"
       if [ -n "$SESS_DIR" ]; then
