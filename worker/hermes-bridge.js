@@ -790,6 +790,11 @@ export default {
         await env.HERMES_CONTEXT.put(key, JSON.stringify(entries.slice(-REMINDER_CAP)));
         const t0 = Date.now();
         const fire = await fireReminders(env, tgBase, { nowMs: Date.now(), dryRun: true });
+        // The dry run proved selection; remove the seeded entry so it cannot leak into the
+        // counts the later cases assert on. A test that leaves state behind makes the next
+        // assertion pass or fail by luck.
+        const cleaned = entries.slice(-REMINDER_CAP).filter(e => e && e.id !== "bench-due");
+        await env.HERMES_CONTEXT.put(key, JSON.stringify(cleaned));
         return new Response(JSON.stringify({
           ok: true, kind: "fire", dry_run: true, ms: Date.now() - t0,
           due: fire.due, checked: fire.checked, items: fire.items.slice(0, 4), version: EDGE_TOOLS_VERSION
