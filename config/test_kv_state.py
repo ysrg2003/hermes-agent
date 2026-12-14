@@ -69,6 +69,16 @@ with tempfile.TemporaryDirectory() as d:
     sid, turns, err = K.turns_from_state_db(os.path.join(d, "missing.db"), 900)
     check("a missing database refuses instead of raising", err is not None, err)
 
+    # A newer session that names the chat only in session_key must still be found.
+    c = sqlite3.connect(db)
+    c.execute("ALTER TABLE sessions ADD COLUMN session_key TEXT")
+    c.execute("INSERT INTO sessions (id, chat_id, started_at, last_activity_at, session_key) "
+              "VALUES ('S-key','telegram:900',400,400,'telegram:900')")
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('S-key','user','keyed turn',401)")
+    c.commit(); c.close()
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=400.5)
+    check("a session naming the chat only in session_key is found", sid == "S-key", (sid, err))
+
     sid, turns, err = K.turns_from_state_db(db, 900, since_ts=200.0, max_turns=1)
     check("max_turns caps the payload", len(turns) == 1, len(turns))
 
