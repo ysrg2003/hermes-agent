@@ -285,6 +285,33 @@ jobs:
           echo "due dry run -> $D"
           want "a due reminder is selected" "$D" '"due":1'
           want "a bench chat would not be messaged" "$D" '"allowed":false'
+          # Show and cancel: the actions have to be inspectable and undoable, and a cancel has
+          # to name what it removed so a wrong match is visible in the one line that comes back.
+          SH=$(act --data-urlencode "msg=108" --data-urlencode "text=قولي التذكيرات")
+          echo "show reminders -> $SH"
+          want "show reminders lists them" "$SH" '"kind":"reminder_show"'
+          want "show reminders names the entry" "$SH" 'مية'
+          SN=$(act --data-urlencode "msg=109" --data-urlencode "text=وريني الملاحظات")
+          echo "show notes -> $SN"
+          want "show notes lists them" "$SN" '"kind":"note_show"'
+          want "show notes counts them" "$SN" '"notes":2'
+          CM=$(act --data-urlencode "msg=110" --data-urlencode "text=الغي تذكير قهوة")
+          echo "cancel miss -> $CM"
+          want "a miss cancels nothing" "$CM" '"reminders":1'
+          want "a miss says what is there" "$CM" 'مفيش'
+          CX=$(act --data-urlencode "msg=111" --data-urlencode "text=الغي تذكير المية")
+          echo "cancel hit -> $CX"
+          want "a hit cancels" "$CX" '"reminders":0'
+          want "a hit names what it removed" "$CX" 'ألغيت تذكير'
+          act --data-urlencode "msg=112" --data-urlencode "text=فكرني بعد 20 دقايق أشرب مية" > /dev/null
+          act --data-urlencode "msg=113" --data-urlencode "text=فكرني بعد 30 دقايق مية باردة" > /dev/null
+          CA=$(act --data-urlencode "msg=114" --data-urlencode "text=الغي تذكير مية")
+          echo "cancel ambiguous -> $CA"
+          want "an ambiguous cancel keeps both" "$CA" '"reminders":2'
+          want "an ambiguous cancel says so" "$CA" 'ماألغيتش'
+          CU=$(act --data-urlencode "msg=115" --data-urlencode "text=الغي تذكير باردة")
+          echo "cancel unique -> $CU"
+          want "a unique term cancels one" "$CU" '"reminders":1'
           if [ "$FAIL" != "0" ]; then echo "::error::edge tools failed"; exit 1; fi
           echo "all edge tool cases behaved as designed"
           { echo '### edge tools, end to end'; echo '```'; cat /tmp/edge_tools.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
