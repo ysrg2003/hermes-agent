@@ -15,6 +15,15 @@ set -u
 # 1. Free-LLM router (last-resort fallback, port 4001).
 #    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
 #    from the environment; extra numbered keys are added explicitly.
+# Catalog filter (owner via main 2026-12-14): the net refetches its model catalog from the
+# network every few hours, so patching its files cannot hold. This filters the catalog, leaves
+# it as the net's own cache with a pinned refresh window, and serves our copy for any manual
+# refresh. One line in the log names the source and the ids it removed; a failure prints
+# NOT FILTERED and the net boots exactly as it did before.
+python3 config/free_llm_catalog.py > /tmp/free-llm-catalog.log 2>&1 &
+echo $! > /tmp/hermes-free-catalog.pid
+sleep 4
+cat /tmp/free-llm-catalog.log
 npx -y github:nejib1/Free-LLM start --port 4001 >/tmp/free-llm.log 2>&1 &
 FREE_ROUTER_PID=$!
 echo "$FREE_ROUTER_PID" > /tmp/hermes-free-llm.pid
