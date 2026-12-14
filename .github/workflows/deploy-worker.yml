@@ -283,8 +283,8 @@ jobs:
           mkdir -p /tmp/st
           printf '%s' '{"model":"gpt-oss-120b","provider":"groq","key":"key_1","group":"default","fallback_from":"gemini"}' > /tmp/st/last_served.json
           printf '%s\n' '{"kind":"turn","provider":"groq","model":"gpt-oss-120b"}' '{"kind":"turn","provider":"gemini","model":"gemini-2.0-flash"}' > "/tmp/st/usage-$(date -u +%F).jsonl"
-          echo "publisher dry run -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id 900001 --dry-run)"
-          echo "publisher -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id 900001)"
+          echo "publisher dry run -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id $CHAT --dry-run)"
+          echo "publisher -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id $CHAT)"
           S1=$(act --data-urlencode "msg=106" --data-urlencode "text=الحالة")
           echo "state with facts -> $S1"
           want "state answers from KV" "$S1" '"kind":"state"'
