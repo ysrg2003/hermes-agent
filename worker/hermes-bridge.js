@@ -17,7 +17,7 @@
 // The 2026-12-06 rule stands: this file still never cancels a hermes.yml run. The cancel
 // authority stays in session_chain.yml, which only cancels a run whose gateway step has
 // already completed and sat past five minutes.
-import { buildMessages, afterFastAnswer, needsWork } from "./answer_first.mjs";
+import { buildMessages, afterFastAnswer, needsWork, deniesMemory, safeUnprovenLine } from "./answer_first.mjs";
 import {
   classifyAction, parseWhen, reminderBody, reminderConfirm, noteConfirm, stateAnswer, splitDue,
   remindersList, notesList, pickCancel, cancelDone, cancelAmbiguous, cancelNone,
@@ -908,18 +908,29 @@ export default {
       if (plan.ok) {
         const ans = await edgeAnswer(env, plan, message.text);
         if (ans.ok) {
+          // The denial guard: an unproven answer that says "I have no information about you",
+          // or calls itself a neutral assistant, is false and cold. Replace it with the honest
+          // additive line and make sure the slow path still delivers the real answer.
+          const base = afterFastAnswer(plan, message.text);
+          let reply = ans.reply;
+          let guarded = false;
+          if (base.claim === "unproven" && deniesMemory(reply)) {
+            reply = safeUnprovenLine();
+            guarded = true;
+          }
           const sentEdge = await fetch(tgBase + "/sendMessage", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chat_id: message.chat.id, text: ans.reply, reply_to_message_id: message.message_id })
+            body: JSON.stringify({ chat_id: message.chat.id, text: reply, reply_to_message_id: message.message_id })
           });
           if (sentEdge.ok) {
             // Answer-first: the reply is out. A proven claim on plain chat ends here; anything
             // else - unproven context, or real work - still goes to the slow path so the
             // authoritative answer follows as a second message.
-            const verdict = afterFastAnswer(plan, message.text);
+            const verdict = { claim: base.claim, dispatchSlow: base.dispatchSlow || guarded };
             answeredFast = true;
             console.log("route=edge reason=answered claim=" + verdict.claim + " follow_up=" + (verdict.dispatchSlow ? "yes" : "no") +
-              " gate=" + plan.reason + " chat=" + message.chat.id + " len=" + message.text.length + " reply_len=" + ans.reply.length);
+              " guarded=" + (guarded ? "yes" : "no") +
+              " gate=" + plan.reason + " chat=" + message.chat.id + " len=" + message.text.length + " reply_len=" + reply.length);
             if (!verdict.dispatchSlow) return new Response("OK");
           } else {
             console.log("route=full reason=edge_send_failed chat=" + message.chat.id);
