@@ -83,6 +83,13 @@ while true; do
         # last outgoing message id recorded for this chat in the sent index. Telegram ids are
         # per-chat and monotonic in both directions, so an incoming message one higher is
         # provably the next turn. Best effort: a failure here must never break a save.
+        # Watch checks every half hour. The goals store lives inside this container, so this is
+        # the only place a check can run - a separate workflow would have no store to read.
+        GSTAMP=/tmp/goals-check.stamp
+        if [ ! -f "$GSTAMP" ] || [ $(( $(date +%s) - $(date -r "$GSTAMP" +%s 2>/dev/null || echo 0) )) -ge 1800 ]; then
+          timeout 120 python3 config/goals.py check 2>&1 || echo "goals check rc=$?"
+          touch "$GSTAMP"
+        fi
         if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
           timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
             --sessions-dir .hermes-memory/sessions \
