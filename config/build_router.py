@@ -592,20 +592,30 @@ def discover_all():
     # the ordered list, so the head of every chain is a rung that can actually answer. Nothing
     # is dropped: the sidelined rungs stay in the ladder, just never at the front, and a key
     # returns to its natural place by itself once its sidelining expires.
+    # This block used to reference `ordered` before it was assigned and then re-order a
+    # variable the chain build below never read: every boot printed "quota ordering skipped
+    # (UnboundLocalError ...)" and the reorder would have been a no-op anyway. It now works on
+    # `valid` itself, and the chain build below applies it through model_registry.order_chain.
+    _R = None
+    _reg = None
     try:
         import model_registry as _R
         _reg = _R.load()
-        _blocked = [c for c in ordered if _R.key_blocked(_reg, c[0], c[2])]
-        if _blocked:
-            ordered = [c for c in ordered if not _R.key_blocked(_reg, c[0], c[2])] + _blocked
-            print("router: quota order - %d rung(s) on sidelined keys moved to the tail" % len(_blocked))
-            for _c in _blocked[:3]:
+        _sidelined = [c for c in valid if _R.key_blocked(_reg, c[0], c[2])]
+        if _sidelined:
+            print("router: quota order - %d rung(s) on sidelined keys moved to the tail"
+                  % len(_sidelined))
+            for _c in _sidelined[:3]:
                 _e = _R.key_blocked(_reg, _c[0], _c[2]) or {}
                 print("router: sidelined %s/%s (%s until %s)" % (
                     _c[0], _c[2], _e.get("evidence", "?"),
                     time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(_e.get("until") or 0))))
+        else:
+            print("router: quota order - no sidelined keys, chain order unchanged")
     except Exception as _e:
         print("router: quota ordering skipped (%r)" % (_e,))
+        _R = None
+        _reg = None
 
     chains = {}
     for t, groups in tier_groups.items():
@@ -614,8 +624,11 @@ def discover_all():
             groups.sort(key=lambda g: (0 if TOOL_OK.get((g[0][0], g[0][1])) else 1, strength_rank(g[0][1])))
         else:
             groups.sort(key=lambda g: strength_rank(g[0][1]))
-        chains[t] = [c for g in groups for c in g]
+        chains[t] = (_R.order_chain(groups, _reg) if _reg is not None
+                     else [c for g in groups for c in g])
     ordered = [c for g in by_pair.values() for c in g]
+    if _reg is not None:
+        ordered = _R.order_chain([[c] for c in ordered], _reg)
 
     lines = ["model_list:"]
     # Canonical ordering (owner 55270380): every division links into ONE
@@ -793,6 +806,14 @@ def discover_all():
     # first live-verified Gemini (seed priority order), walks the rest of
     # today's verified Geminis, then the heavy chain, then the ladder.
     gemini_valid = [c for c in ordered if c[0] == "gemini"]
+    if _reg is not None and gemini_valid:
+        # A head is only worth having if the key behind it can answer. While at least one
+        # Gemini key is usable the owner's Gemini-first rule stands; when every Gemini key is
+        # sidelined the chain starts on the heavy tier instead of burning a dead first hop.
+        _gemini_usable = [c for c in gemini_valid if not _R.key_blocked(_reg, c[0], c[2])]
+        if not _gemini_usable:
+            print("router: build chain - every Gemini key is sidelined, starting on the heavy tier")
+        gemini_valid = _gemini_usable
     gemini_step_names = [step_of[c[:3]] for c in gemini_valid if c[:3] in step_of]
     build_chain = gemini_step_names + steps["heavy"] + steps["fast"] + steps["light"]
     # Fallback-chain bound (owner via main 2026-12-06): the first API steps (Gemini keys
