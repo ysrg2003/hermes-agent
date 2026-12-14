@@ -28,8 +28,10 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p /tmp/browser-profile
-          bash config/browser.sh restore 2>&1 | tail -5
-          echo "profile dir: $(ls -1 /tmp/browser-profile 2>/dev/null | wc -l) entries"
+          bash config/browser.sh restore 2>&1 | tee /tmp/restore.out | tail -5
+          echo "profile dir: $(ls -1 /tmp/browser-profile 2>/dev/null | wc -l) entries" | tee -a /tmp/restore.out
+          echo "cookies file present: $(ls -1 /tmp/browser-profile/Default/Cookies 2>/dev/null | wc -l)" | tee -a /tmp/restore.out
+          { echo '### profile restore'; echo '```'; cat /tmp/restore.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install the driver
         run: |
