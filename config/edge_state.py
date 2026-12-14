@@ -69,6 +69,16 @@ def tally(ledger_path, limit=40):
     return total, models
 
 
+def chat_ids(raw):
+    """MY_CHAT_ID holds a comma-separated list, so one value is not one chat."""
+    out = []
+    for part in str(raw or "").replace(";", ",").split(","):
+        p = part.strip()
+        if p.isdigit() and p not in out:
+            out.append(p)
+    return out or [DEFAULT_CHAT]
+
+
 def payload(chat, served, ledger_path):
     s = served if isinstance(served, dict) else {}
     total, models = tally(ledger_path)
@@ -97,20 +107,28 @@ def main(argv=None):
         "/opt/data/runtime",
     ]
     served, ledger = discover(dirs)
-    body = payload(a.chat_id, served, ledger)
-    if not body["last_served"] and not body["ledger"]["total"]:
+    ids = chat_ids(a.chat_id)
+    bodies = [payload(c, served, ledger) for c in ids]
+    if not any(b["last_served"] or b["ledger"]["total"] for b in bodies):
         print("edge state: nothing to publish (no last_served.json, no ledger rows) dirs=%s"
               % ",".join([d for d in dirs if d]))
         return 0
     if a.dry_run:
-        print("edge state: dry run payload=%s" % json.dumps(body, ensure_ascii=False))
+        for b in bodies:
+            print("edge state: dry run payload=%s" % json.dumps(b, ensure_ascii=False))
         return 0
     secret = os.environ.get(a.token_env) or ""
     if not secret:
         print("edge state: %s not set, not publishing" % a.token_env)
         return 0
     tok = hmac.new(secret.encode(), LABEL.encode(), hashlib.sha256).hexdigest()
-    url = a.worker_url.rstrip("/") + "/state"
+    for b in bodies:
+        post(a.worker_url, tok, b, a.timeout)
+    return 0
+
+
+def post(worker_url, tok, body, timeout):
+    url = worker_url.rstrip("/") + "/state"
     req = urllib.request.Request(
         url, data=json.dumps(body).encode(), method="POST",
         headers={
@@ -121,7 +139,7 @@ def main(argv=None):
             "User-Agent": "hermes-edge-state/1.0",
         })
     try:
-        with urllib.request.urlopen(req, timeout=a.timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             out = r.read().decode("utf-8", "replace")[:200]
             print("edge state: posted chat=%s served=%s ledger=%s HTTP %s %s" % (
                 body["chat_id"], body["last_served"].get("model") or "none",
@@ -134,7 +152,6 @@ def main(argv=None):
         print("edge state: post refused HTTP %s %s" % (e.code, detail))
     except Exception as e:
         print("edge state: post failed (%s)" % (str(e)[:160],))
-    return 0
 
 
 if __name__ == "__main__":
