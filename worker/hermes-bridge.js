@@ -18,6 +18,10 @@
 // authority stays in session_chain.yml, which only cancels a run whose gateway step has
 // already completed and sat past five minutes.
 import { buildMessages, afterFastAnswer, needsWork } from "./answer_first.mjs";
+import {
+  classifyAction, parseWhen, reminderBody, reminderConfirm, noteConfirm, stateAnswer, splitDue,
+  EDGE_TOOLS_VERSION
+} from "./edge_tools.mjs";
 
 const VAULT_API = "https://api.github.com/repos/ysrg2003/hermes-agent-vault/contents/";
 const OUTAGE_PATH = ".hermes-memory/watchdog/worker-state.json";
@@ -373,6 +377,157 @@ async function edgeAnswer(env, plan, text) {
   return { ok: true, reply: reply.trim() };
 }
 
+// --- edge tools: three bounded actions --------------------------------------
+// A reminder, a note, and a question about the bot's own state. Small on purpose: no
+// free-form code, no file access, no external HTTP, no money, and no message to anyone but the
+// chats in ALLOWED_CHAT_ID. Anything that does not match one of the three exactly returns
+// handled:false, and the message then takes the path it takes today.
+const REM_KEY_PREFIX = "rem:";
+const NOTE_KEY_PREFIX = "notes:";
+const STATE_KEY_PREFIX = "state:";
+const HEALTH_KEY = "health:tick";
+const REMINDER_CAP = 20;
+const NOTE_CAP = 50;
+
+async function kvReadJson(env, key) {
+  try {
+    const raw = await env.HERMES_CONTEXT.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (e) { return null; }
+}
+
+async function kvReadList(env, key) {
+  const v = await kvReadJson(env, key);
+  return Array.isArray(v) ? v : [];
+}
+
+async function tgSend(tgBase, chatId, text, replyTo) {
+  const body = { chat_id: chatId, text: String(text || "").slice(0, 4000) };
+  if (replyTo) body.reply_to_message_id = replyTo;
+  try {
+    const r = await fetch(tgBase + "/sendMessage", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    return r.ok;
+  } catch (e) { return false; }
+}
+
+// One decision point for all three actions: {handled:true, kind, reply} when the edge did the
+// thing, {handled:false, reason} when it did not. A message id already stored is a Telegram
+// retry, not a second action, so it is answered without storing again.
+async function runEdgeAction(env, chatId, messageId, text) {
+  const kind = classifyAction(text);
+  if (!kind) return { handled: false };
+  if (!env.HERMES_CONTEXT) return { handled: false, reason: "no_context_binding" };
+  const chat = String(chatId);
+  const id = String(messageId || "");
+
+  if (kind.kind === "state") {
+    const state = await kvReadJson(env, STATE_KEY_PREFIX + chat);
+    const ans = stateAnswer(state, Date.now());
+    // Unproven facts are NOT turned into a status line: the message goes on to the normal
+    // path, which answers additively and says it is checking.
+    if (!ans.fresh) return { handled: false, reason: "state_unproven" };
+    return { handled: true, kind: "state", reply: ans.text };
+  }
+
+  if (kind.kind === "note") {
+    const key = NOTE_KEY_PREFIX + chat;
+    const list = await kvReadList(env, key);
+    if (id && list.some(e => e && e.id === id)) {
+      return { handled: true, kind: "note", reply: noteConfirm(list.length), duplicate: true };
+    }
+    list.push({ id: id, ts: Date.now(), text: String(kind.rest).slice(0, 500) });
+    const capped = list.slice(-NOTE_CAP);
+    await env.HERMES_CONTEXT.put(key, JSON.stringify(capped));
+    return { handled: true, kind: "note", reply: noteConfirm(capped.length), stored: true };
+  }
+
+  const when = parseWhen(kind.rest, Date.now());
+  if (!when.ok && when.ambiguous) {
+    // Ask one question and store nothing: a reminder at the wrong hour is worse than a question.
+    return { handled: true, kind: "reminder", reply: when.question, asked: true };
+  }
+  if (!when.ok) return { handled: false, reason: "reminder_" + (when.reason || "unparsed") };
+  const key = REM_KEY_PREFIX + chat;
+  const list = await kvReadList(env, key);
+  if (id && list.some(e => e && e.id === id)) {
+    return { handled: true, kind: "reminder", reply: reminderConfirm(when, Date.now()), duplicate: true, at: when.atMs };
+  }
+  list.push({ id: id, at: when.atMs, text: reminderBody(kind.rest, when.matched), created: Date.now() });
+  await env.HERMES_CONTEXT.put(key, JSON.stringify(list.slice(-REMINDER_CAP)));
+  return { handled: true, kind: "reminder", reply: reminderConfirm(when, Date.now()), stored: true, at: when.atMs };
+}
+
+// The cron half: due reminders go out here, before anything else in the tick, because the rest
+// of scheduled() can return early. Only chats in ALLOWED_CHAT_ID are ever messaged; a due
+// reminder for any other chat is dropped instead of sent, so a test chat can never reach a
+// person. dryRun reports what would happen and sends nothing.
+async function fireReminders(env, tgBase, opts) {
+  const nowMs = Number(opts && opts.nowMs) || Date.now();
+  const dryRun = Boolean(opts && opts.dryRun);
+  const res = { checked: 0, due: 0, fired: 0, skipped: 0, items: [] };
+  if (!env.HERMES_CONTEXT) return res;
+  const allowed = String(env.ALLOWED_CHAT_ID || "").split(",").map(x => x.trim()).filter(Boolean);
+  let cursor = undefined;
+  for (let page = 0; page < 20; page++) {
+    const listed = await env.HERMES_CONTEXT.list({ prefix: REM_KEY_PREFIX, cursor: cursor });
+    for (const k of listed.keys || []) {
+      res.checked++;
+      const chat = k.name.slice(REM_KEY_PREFIX.length);
+      const entries = await kvReadList(env, k.name);
+      const split = splitDue(entries, nowMs);
+      if (!split.due.length) continue;
+      res.due += split.due.length;
+      if (dryRun) {
+        for (const e of split.due) res.items.push({ chat: chat, id: e.id, text: e.text, allowed: allowed.includes(chat) });
+        continue;
+      }
+      if (!allowed.includes(chat)) {
+        res.skipped += split.due.length;
+        await env.HERMES_CONTEXT.put(k.name, JSON.stringify(split.keep));
+        continue;
+      }
+      const retry = [];
+      for (const e of split.due) {
+        const ok = await tgSend(tgBase, chat, "\u23f0 \u062a\u0630\u0643\u064a\u0631: " + String(e.text || "\u062a\u0630\u0643\u064a\u0631"));
+        if (ok) res.fired++; else { res.skipped++; retry.push(e); }
+      }
+      await env.HERMES_CONTEXT.put(k.name, JSON.stringify(split.keep.concat(retry).slice(-REMINDER_CAP)));
+    }
+    cursor = listed.list_complete ? null : listed.cursor;
+    if (!cursor) break;
+  }
+  return res;
+}
+
+// Facts published by the session (config/edge_state.py). Validated here so a malformed or
+// oversized body can never become a state answer.
+export function statePlan(body) {
+  if (!body || typeof body !== "object") return { ok: false, reason: "bad_body" };
+  const chat = String(body.chat_id === undefined ? "" : body.chat_id);
+  if (!/^[0-9]{1,20}$/.test(chat)) return { ok: false, reason: "bad_chat_id" };
+  const served = body.last_served && typeof body.last_served === "object" ? body.last_served : {};
+  const ledger = body.ledger && typeof body.ledger === "object" ? body.ledger : {};
+  const pick = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const models = (Array.isArray(ledger.models) ? ledger.models : [])
+    .filter(x => x && typeof x === "object")
+    .slice(0, 5)
+    .map(x => ({ model: pick(x.model, 60), n: Number(x.n) || 0 }));
+  const total = Number(ledger.total) || 0;
+  if (!served.model && !total) return { ok: false, reason: "empty_state" };
+  return { ok: true, value: {
+    chat_id: Number(chat),
+    last_served: {
+      model: pick(served.model, 80), provider: pick(served.provider, 40),
+      key: pick(served.key, 40), group: pick(served.group, 40), fallback_from: pick(served.fallback_from, 80)
+    },
+    ledger: { total: total, models: models },
+    written_at: Math.floor(Date.now() / 1000)
+  } };
+}
+
 // SNAPSHOT auth is DERIVED, not a second stored secret: HMAC-SHA256 of a fixed label keyed by
 // the webhook secret both sides already hold. The derived value is never stored anywhere, it
 // is recomputed on each side, and it does not equal the webhook secret - so leaking it hands
@@ -505,6 +660,101 @@ export default {
       });
     }
 
+    // Edge tools seam: runs the REAL action path for the fixed bench chat - the same matcher,
+    // the same KV keys, the same reply text a person would get. It refuses every chat id except
+    // the bench one, so it can never act for a person.
+    if (url.pathname === "/bench_action" && request.method === "GET") {
+      const tok = request.headers.get("x-bench-token") || "";
+      const benchOk = Boolean(env.BENCH_TOKEN) && tok === env.BENCH_TOKEN;
+      const derivedOk = tok && tok === (await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL));
+      if (!benchOk && !derivedOk) return new Response("Not Found", { status: 404 });
+      const chat = url.searchParams.get("chat") || "";
+      if (chat !== BENCH_CHAT_ID) {
+        return new Response(JSON.stringify({ error: "refused: fixed test chat only" }), {
+          status: 400, headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (!env.HERMES_CONTEXT) {
+        return new Response(JSON.stringify({ ok: false, reason: "no_context_binding" }), {
+          status: 503, headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (url.searchParams.get("reset") === "1") {
+        await env.HERMES_CONTEXT.delete(REM_KEY_PREFIX + chat);
+        await env.HERMES_CONTEXT.delete(NOTE_KEY_PREFIX + chat);
+        await env.HERMES_CONTEXT.delete(STATE_KEY_PREFIX + chat);
+        return new Response(JSON.stringify({ ok: true, reset: true, version: EDGE_TOOLS_VERSION }), {
+          status: 200, headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (url.searchParams.get("due") === "1") {
+        // Seed one already-due reminder for the bench chat, then run the SAME firing code the
+        // cron runs, in dry-run: nothing is sent anywhere.
+        const key = REM_KEY_PREFIX + chat;
+        const entries = await kvReadList(env, key);
+        entries.push({ id: "bench-due", at: Date.now() - 1000, text: "bench due reminder", created: Date.now() });
+        await env.HERMES_CONTEXT.put(key, JSON.stringify(entries.slice(-REMINDER_CAP)));
+        const t0 = Date.now();
+        const fire = await fireReminders(env, tgBase, { nowMs: Date.now(), dryRun: true });
+        return new Response(JSON.stringify({
+          ok: true, kind: "fire", dry_run: true, ms: Date.now() - t0,
+          due: fire.due, checked: fire.checked, items: fire.items.slice(0, 4), version: EDGE_TOOLS_VERSION
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      const text = url.searchParams.get("text") || "";
+      const t0 = Date.now();
+      const act = await runEdgeAction(env, chat, url.searchParams.get("msg") || "", text);
+      const ms = Date.now() - t0;
+      const notes = await kvReadList(env, NOTE_KEY_PREFIX + chat);
+      const rems = await kvReadList(env, REM_KEY_PREFIX + chat);
+      return new Response(JSON.stringify({
+        ok: true, kind: act.kind || null, handled: Boolean(act.handled), reason: act.reason || null,
+        asked: Boolean(act.asked), stored: Boolean(act.stored), duplicate: Boolean(act.duplicate),
+        reply: String(act.reply || "").slice(0, 300), reply_len: String(act.reply || "").length,
+        notes: notes.length, reminders: rems.length, at: act.at || null, ms: ms, version: EDGE_TOOLS_VERSION
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    // What the deployed code is, and whether its cron has run since this build: this is how
+    // "the reminder clock is wired" gets proved instead of inferred.
+    if (url.pathname === "/edge_health" && request.method === "GET") {
+      const tok = request.headers.get("x-bench-token") || "";
+      const benchOk = Boolean(env.BENCH_TOKEN) && tok === env.BENCH_TOKEN;
+      const derivedOk = tok && tok === (await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL));
+      if (!benchOk && !derivedOk) return new Response("Not Found", { status: 404 });
+      const tick = await kvReadJson(env, HEALTH_KEY);
+      return new Response(JSON.stringify({
+        version: EDGE_TOOLS_VERSION, kv: Boolean(env.HERMES_CONTEXT), tick: tick
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    // State facts from the session (see statePlan above). Same derived token as /snapshot.
+    if (url.pathname === "/state" && request.method === "POST") {
+      const tok = request.headers.get("x-snapshot-token") || "";
+      const expect = await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL);
+      if (!expect || tok !== expect) return new Response("Not Found", { status: 404 });
+      if (!env.HERMES_CONTEXT) {
+        return new Response(JSON.stringify({ ok: false, reason: "no_context_binding" }), {
+          status: 503, headers: { "Content-Type": "application/json" }
+        });
+      }
+      let body = null;
+      try { body = await request.json(); } catch (e) { body = null; }
+      const plan = statePlan(body);
+      if (!plan.ok) {
+        return new Response(JSON.stringify({ ok: false, reason: plan.reason }), {
+          status: 400, headers: { "Content-Type": "application/json" }
+        });
+      }
+      await env.HERMES_CONTEXT.put(STATE_KEY_PREFIX + plan.value.chat_id, JSON.stringify(plan.value));
+      console.log("state: wrote state:" + plan.value.chat_id + " served=" + (plan.value.last_served.model || "none") +
+        " ledger=" + plan.value.ledger.total);
+      return new Response(JSON.stringify({
+        ok: true, chat_id: plan.value.chat_id, served: plan.value.last_served.model || null,
+        ledger: plan.value.ledger.total
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
     if (request.method !== "POST") return new Response("OK");
     const update = await request.json();
     const message = update.message;
@@ -527,6 +777,23 @@ export default {
     // second poller ever exists.
     let answeredFast = false;
     if (!needsFullSession(message)) {
+      // Edge tools first: a reminder, a note, or a question about the bot's own state is done
+      // here in a few milliseconds, with no dispatch and no model call. Anything that does not
+      // match one of the three falls through to the paths below exactly as before.
+      const action = await runEdgeAction(env, message.chat.id, message.message_id, message.text);
+      if (action.handled) {
+        const sentAction = await tgSend(tgBase, message.chat.id, action.reply, message.message_id);
+        if (sentAction) {
+          console.log("route=edge action=" + action.kind + (action.asked ? " asked=yes" : "") +
+            (action.stored ? " stored=yes" : "") + (action.duplicate ? " duplicate=yes" : "") +
+            " chat=" + message.chat.id + " len=" + message.text.length +
+            " reply_len=" + String(action.reply || "").length);
+          return new Response("OK");
+        }
+        console.log("route=full reason=edge_action_send_failed kind=" + action.kind + " chat=" + message.chat.id);
+      } else if (action.reason) {
+        console.log("edge action: skipped reason=" + action.reason + " chat=" + message.chat.id);
+      }
       // Edge first: same context as the thin job, no job at all. A reason other than ok is
       // logged and the message falls through to the path it would have taken anyway.
       const plan = await edgePlan(env, message.chat.id, message.message_id, message.text);
@@ -653,6 +920,25 @@ export default {
       "User-Agent": "Hermes-Watchdog"
     };
     const tgBase = "https://api.telegram.org/bot" + env.TELEGRAM_TOKEN;
+
+    // Edge tools clock, first: the rest of this tick can return early, and a due reminder must
+    // not depend on GitHub being reachable.
+    let rem = { checked: 0, due: 0, fired: 0, skipped: 0 };
+    try {
+      rem = await fireReminders(env, tgBase, { nowMs: Date.now(), dryRun: false });
+      console.log("reminders: checked=" + rem.checked + " due=" + rem.due + " fired=" + rem.fired + " skipped=" + rem.skipped);
+    } catch (e) {
+      console.log("reminders: FAILED " + ((e && e.message) || "error"));
+    }
+    try {
+      if (env.HERMES_CONTEXT) {
+        const prev = await kvReadJson(env, HEALTH_KEY);
+        await env.HERMES_CONTEXT.put(HEALTH_KEY, JSON.stringify({
+          v: EDGE_TOOLS_VERSION, at: Date.now(), ticks: (Number(prev && prev.ticks) || 0) + 1,
+          due: rem.due, fired: rem.fired
+        }));
+      }
+    } catch (e) { /* the health marker is evidence, never a reason to skip the tick */ }
 
     // Only the session workflow matters here: a run held by the concurrency group sits at
     // "pending", and the repo-wide last-3 window used to hide the live session behind pages
