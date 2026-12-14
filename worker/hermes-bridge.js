@@ -17,7 +17,7 @@
 // The 2026-12-06 rule stands: this file still never cancels a hermes.yml run. The cancel
 // authority stays in session_chain.yml, which only cancels a run whose gateway step has
 // already completed and sat past five minutes.
-import { buildMessages, afterFastAnswer, needsWork, deniesMemory, safeUnprovenLine } from "./answer_first.mjs";
+import { buildMessages, afterFastAnswer, needsWork, deniesMemory, safeUnprovenLine, systemPromptFor } from "./answer_first.mjs";
 import {
   classifyAction, parseWhen, reminderBody, reminderConfirm, noteConfirm, stateAnswer, splitDue,
   remindersList, notesList, pickCancel, cancelDone, cancelAmbiguous, cancelNone,
@@ -687,6 +687,19 @@ export default {
     // user data. This exists so the degradation can be proved on the deployed worker instead
     // of inferred from the code.
     if (url.pathname === "/selftest" && request.method === "GET") {
+      // The denial guard, read off the DEPLOYED code: the unproven prompt must ban the
+      // "I have no information about you" answer in words, and the replacement line must not
+      // itself deny memory. Booleans only, no user data, no model call.
+      if (url.searchParams.get("denial") === "1") {
+        const up = systemPromptFor(false, "").map(m => m.content).join("\n");
+        return new Response(JSON.stringify({
+          prompt_bans_denial: /ما عندكش معلومات|مساعد محايد/.test(up),
+          prompt_says_memory: /عندك ذاكرة/.test(up),
+          safe_line_ok: deniesMemory(safeUnprovenLine()) === false,
+          catches_real_bad: deniesMemory("أنا مساعد ذكاء اصطناعي محايد، وما عندي أي معلومات شخصية عنك."),
+          passes_good: deniesMemory("عندي سياق عنك، بستأكد من الجلسة الكاملة قبل ما أجاوب.")
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
       const plan = await edgePlan(env, url.searchParams.get("chat") || "0", url.searchParams.get("msg") || "1", url.searchParams.get("text") || "hello");
       const verdict = plan.ok ? afterFastAnswer(plan, url.searchParams.get("text") || "hello") : null;
       return new Response(JSON.stringify({
