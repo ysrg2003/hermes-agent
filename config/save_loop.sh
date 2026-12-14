@@ -85,7 +85,7 @@ while true; do
         # rules: the session must belong to this chat and carry a turn newer than the watermark.
         echo "edge snapshot: no dump found; reading turns from state.db"
         timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-state-db \
-          --state-db .hermes-memory/state.db \
+          --state-db auto \
           --sent-index .hermes-memory/state/rich_sent_index.json \
           --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
       fi
