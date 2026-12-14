@@ -20,6 +20,7 @@
 import { buildMessages, afterFastAnswer, needsWork } from "./answer_first.mjs";
 import {
   classifyAction, parseWhen, reminderBody, reminderConfirm, noteConfirm, stateAnswer, splitDue,
+  remindersList, notesList, pickCancel, cancelDone, cancelAmbiguous, cancelNone,
   EDGE_TOOLS_VERSION
 } from "./edge_tools.mjs";
 
@@ -457,6 +458,56 @@ async function runEdgeAction(env, chatId, messageId, text) {
     // path, which answers additively and says it is checking.
     if (!ans.fresh) return { handled: false, reason: "state_unproven" };
     return { handled: true, kind: "state", reply: ans.text };
+  }
+
+  if (kind.kind === "reminder_show") {
+    const list = await kvReadList(env, REM_KEY_PREFIX + chat);
+    return { handled: true, kind: "reminder_show", reply: remindersList(list, Date.now()), count: list.length };
+  }
+
+  if (kind.kind === "note_show") {
+    const list = await kvReadList(env, NOTE_KEY_PREFIX + chat);
+    return { handled: true, kind: "note_show", reply: notesList(list), count: list.length };
+  }
+
+  if (kind.kind === "reminder_cancel") {
+    const key = REM_KEY_PREFIX + chat;
+    const list = await kvReadList(env, key);
+    const pick = pickCancel(list, kind.rest);
+    const only = pick.ok ? pick.entry : (pick.reason === "single" ? pick.candidates[0] : null);
+    if (only) {
+      const idx = list.indexOf(only);
+      if (idx >= 0) list.splice(idx, 1);
+      await env.HERMES_CONTEXT.put(key, JSON.stringify(list));
+      if (!list.length) await remIndexRemove(env, chat);
+      // Names exactly what it removed: a wrong match is visible in this one line.
+      return { handled: true, kind: "reminder_cancel", reply: cancelDone("تذكير", only, Date.now()), cancelled: 1 };
+    }
+    if (pick.reason === "many") {
+      return { handled: true, kind: "reminder_cancel", cancelled: 0,
+        reply: cancelAmbiguous("تذكير", pick.candidates, pick.term || kind.rest, Date.now()) };
+    }
+    return { handled: true, kind: "reminder_cancel", cancelled: 0,
+      reply: cancelNone("تذكير", pick.candidates, kind.rest, Date.now()) };
+  }
+
+  if (kind.kind === "note_cancel") {
+    const key = NOTE_KEY_PREFIX + chat;
+    const list = await kvReadList(env, key);
+    const pick = pickCancel(list, kind.rest);
+    const only = pick.ok ? pick.entry : (pick.reason === "single" ? pick.candidates[0] : null);
+    if (only) {
+      const idx = list.indexOf(only);
+      if (idx >= 0) list.splice(idx, 1);
+      await env.HERMES_CONTEXT.put(key, JSON.stringify(list));
+      return { handled: true, kind: "note_cancel", reply: cancelDone("ملاحظة", only, Date.now()), cancelled: 1 };
+    }
+    if (pick.reason === "many") {
+      return { handled: true, kind: "note_cancel", cancelled: 0,
+        reply: cancelAmbiguous("ملاحظة", pick.candidates, pick.term || kind.rest, Date.now()) };
+    }
+    return { handled: true, kind: "note_cancel", cancelled: 0,
+      reply: cancelNone("ملاحظة", pick.candidates, kind.rest, Date.now()) };
   }
 
   if (kind.kind === "note") {
