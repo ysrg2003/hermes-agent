@@ -1,0 +1,153 @@
+"""Rewrite a stored per-chat model that names a withdrawn model, before the gateway starts.
+
+Why: the gateway remembers the model a chat last switched to (/model), and that memory outlives
+every boot. When it names a model the provider has withdrawn, the first thing every ordinary
+message does is call it, get a 404, and print a fallback notice into the chat - which is exactly
+what he saw twice on 2026-12-15 while our router config no longer contained the id at all.
+
+This runs inside the container, before `hermes gateway run`, and rewrites such a value to the
+router alias. It is idempotent and it always says what it did:
+  chat model rewrite: <n> stored model(s) replaced -> build-model (ids: ...)
+  chat model rewrite: none found (scanned <files> files, <databases> databases)
+"""
+import argparse
+import json
+import os
+import sqlite3
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+TARGET = os.environ.get("HERMES_CHAT_MODEL_TARGET", "build-model")
+
+
+def dead_ids():
+    """Bare model ids the registry calls withdrawn, provider ignored."""
+    try:
+        import model_registry as R
+    except Exception:
+        return set()
+    ids = set()
+    for prov, seed in (getattr(R, "SEED", {}) or {}).items():
+        for m in (seed.get("dead") or []):
+            ids.add(str(m))
+    try:
+        data = R.load()
+        for key in (data.get("dead") or {}):
+            ids.add(str(key).split("|")[-1])
+        for prov, entry in (data.get("providers") or {}).items():
+            for m in (entry.get("models") or []):
+                if R.is_dead(data, prov, m):
+                    ids.add(str(m))
+    except Exception:
+        pass
+    return ids
+
+
+def roots():
+    out = []
+    for base in (os.environ.get("HERMES_HOME"), os.path.expanduser("~"), "/opt/data"):
+        if base and os.path.isdir(base):
+            for sub in (os.path.join(base, ".hermes"), base):
+                if os.path.isdir(sub) and sub not in out:
+                    out.append(sub)
+    return out
+
+
+def rewrite_json(path, ids, hits):
+    try:
+        if os.path.getsize(path) > 4_000_000:
+            return
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return
+    changed = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            return {k: walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        if isinstance(node, str) and node.split("/")[-1] in ids:
+            changed.append(node)
+            return TARGET
+        return node
+
+    out = walk(data)
+    if not changed:
+        return
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+        hits.append((path, changed))
+    except Exception:
+        pass
+
+
+def rewrite_db(path, ids, hits):
+    try:
+        con = sqlite3.connect(path, timeout=5)
+        con.execute("PRAGMA busy_timeout=5000")
+    except Exception:
+        return
+    try:
+        tables = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        for table in tables:
+            try:
+                cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % table)]
+            except Exception:
+                continue
+            for col in cols:
+                if "model" not in col.lower():
+                    continue
+                for mid in ids:
+                    try:
+                        cur = con.execute(
+                            'UPDATE "%s" SET "%s"=? WHERE "%s"=?' % (table, col, col),
+                            (TARGET, mid))
+                    except Exception:
+                        continue
+                    if cur.rowcount:
+                        hits.append(("%s:%s.%s" % (path, table, col), [mid] * cur.rowcount))
+        con.commit()
+    finally:
+        con.close()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", action="append", default=None)
+    args = ap.parse_args(argv)
+    ids = dead_ids()
+    if not ids:
+        print("chat model rewrite: no dead-id list available, nothing scanned")
+        return 0
+    hits, files, dbs = [], 0, 0
+    for root in (args.root or roots()):
+        for base, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in (".git", "workspace", "node_modules")]
+            for name in names:
+                path = os.path.join(base, name)
+                if name.endswith(".json"):
+                    files += 1
+                    rewrite_json(path, ids, hits)
+                elif name.endswith(".db") or name.endswith(".sqlite"):
+                    dbs += 1
+                    rewrite_db(path, ids, hits)
+    if not hits:
+        print("chat model rewrite: none found (scanned %d files, %d databases)" % (files, dbs))
+        return 0
+    replaced = []
+    for where, ids_hit in hits:
+        replaced.extend(ids_hit)
+    print("chat model rewrite: %d stored model(s) replaced -> %s (ids: %s; in %s)"
+          % (len(replaced), TARGET, ", ".join(sorted(set(replaced))),
+             ", ".join(sorted(set(w for w, _ in hits)))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
