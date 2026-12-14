@@ -22,7 +22,9 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
+import time
 import urllib.request
 
 LABEL = b"hermes-snapshot-v1"
@@ -49,6 +51,71 @@ def push(snapshot, token, url=DEFAULT_URL, timeout=20):
         return 0, repr(e)[:200]
 
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+try:
+    sys.path.insert(0, _HERE)
+    from sanitize import PATTERNS as _SECRET_PATTERNS  # the same redaction the save loop uses
+except Exception:  # a missing sanitizer must never stop redaction, so keep a local copy
+    _SECRET_PATTERNS = [r"sk-[a-zA-Z0-9\-_]{20,}", r"AIza[0-9A-Za-z\-_]{30,}", r"gsk_[a-zA-Z0-9]{20,}",
+                        r"ghp_[a-zA-Z0-9]{30,}", r"github_pat_[a-zA-Z0-9_]{30,}", r"hf_[a-zA-Z0-9]{20,}",
+                        r"nvapi-[a-zA-Z0-9\-_]{20,}", r"\d{8,10}:[a-zA-Z0-9_-]{35}"]
+
+
+def redact(text):
+    """Strip anything shaped like a credential out of a turn before it can leave the session.
+
+    The dump is a credential-bearing file by nature, but a person can also paste a key into a
+    message body. Either way it must not reach the snapshot: the edge would then hold it in KV.
+    """
+    out = text or ""
+    for pat in _SECRET_PATTERNS:
+        out = re.sub(pat, "[REDACTED_SECRET]", out)
+    return out
+
+
+def session_for_chat(sessions_path, chat_id):
+    """The session id the gateway itself records for this chat, or None.
+
+    sessions.json maps "agent:main:telegram:dm:<chat>" to a session id. That is the only
+    trustworthy link between a chat and a dump, and without it the dump's turns could belong
+    to anybody.
+    """
+    try:
+        with open(sessions_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return None
+    for key, val in (data or {}).items():
+        if not isinstance(val, dict):
+            continue
+        if str(key).endswith(":dm:%s" % chat_id) or str(val.get("session_key", "")).endswith(":dm:%s" % chat_id):
+            sid = val.get("session_id")
+            if sid:
+                return str(sid)
+    return None
+
+
+def dump_meta(path):
+    """(session_id, timestamp_string) from a dump - metadata only, never the messages."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return None, None
+    return data.get("session_id"), data.get("timestamp")
+
+
+def _dump_epoch(ts):
+    if not ts:
+        return 0.0
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return time.mktime(time.strptime(ts[:26], fmt))
+        except Exception:
+            continue
+    return 0.0
+
+
 def watermark_from_sent_index(path):
     """(chat_id, watermark) from the gateway's own record of what it sent.
 
@@ -69,9 +136,9 @@ def watermark_from_sent_index(path):
         if cur is None or ts > cur[0]:
             best[chat] = (ts, int(mid))
     if not best:
-        return None, None
+        return None, None, None
     chat = max(best, key=lambda c: best[c][0])
-    return int(chat), best[chat][1]
+    return int(chat), best[chat][1], best[chat][0]
 
 
 def newest_dump(sessions_dir):
@@ -112,6 +179,9 @@ def main(argv):
     ap.add_argument("--from-sent-index", action="store_true",
                     help="take chat and watermark from state/rich_sent_index.json (the bot's own last outgoing id)")
     ap.add_argument("--sent-index", default="state/rich_sent_index.json")
+    ap.add_argument("--sessions-index", default="sessions/sessions.json")
+    ap.add_argument("--enable-write", action="store_true",
+                    help="required: the writer is off by default so a boot cannot switch it on")
     ap.add_argument("--summary-file")
     ap.add_argument("--turns-file")
     ap.add_argument("--url", default=DEFAULT_URL)
@@ -125,13 +195,20 @@ def main(argv):
         print("no secret in the environment (TELEGRAM_TOKEN/TG_TOKEN): refusing to send")
         return 2
 
+    # Off by default. A session boot cannot enable this by accident: it takes the explicit
+    # flag, and the save loop only passes it when EDGE_SNAPSHOT_WRITE=1 is set in the env.
+    if not a.enable_write or os.environ.get("EDGE_SNAPSHOT_WRITE") != "1":
+        print("writer disabled: pass --enable-write with EDGE_SNAPSHOT_WRITE=1 (off by default)")
+        return 4
+
     chat, watermark = a.chat, a.watermark
+    wm_ts = None
     if a.from_sent_index:
-        chat, watermark = watermark_from_sent_index(a.sent_index)
+        chat, watermark, wm_ts = watermark_from_sent_index(a.sent_index)
         if chat is None:
             print("sent index empty or unreadable at %s: refusing to send" % a.sent_index)
             return 3
-        print("watermark from sent index: chat=%s id=%s" % (chat, watermark))
+        print("watermark from sent index: chat=%s id=%s ts=%s" % (chat, watermark, wm_ts))
     if not chat or watermark is None:
         print("need --chat and --watermark, or --from-sent-index")
         return 2
@@ -146,12 +223,38 @@ def main(argv):
         if not path:
             print("no request dump found in %s: refusing to send an empty snapshot" % a.sessions_dir)
             return 3
+        a._dump_path = path
         turns = turns_from_dump(path)
         print("dump read: %s (%d turns)" % (os.path.basename(path), len(turns)))
     if a.turns_file:
         with open(a.turns_file, encoding="utf-8") as fh:
             data = json.load(fh)
         turns = data if isinstance(data, list) else data.get("turns", [])
+
+    # Provenance, fail closed. The watermark came from the sent index; the turns came from a
+    # dump. Unless the dump names the same session the gateway records for THIS chat, and was
+    # written at or after the outgoing message the watermark came from, those turns are not
+    # provably this conversation and nothing is written. A missing snapshot costs a hand-off;
+    # a wrong one costs another conversation's content on the edge.
+    if a.from_dumps:
+        sid, ts = dump_meta(a._dump_path)
+        want = session_for_chat(a.sessions_index, chat)
+        if not want:
+            print("no session recorded for chat %s in %s: refusing (cannot prove provenance)"
+                  % (chat, a.sessions_index))
+            return 5
+        if not sid or str(sid) != str(want):
+            print("dump session %r does not match session %r for chat %s: refusing"
+                  % (sid, want, chat))
+            return 5
+        dep = _dump_epoch(ts)
+        if wm_ts and dep and dep + 1 < float(wm_ts):
+            print("dump is older (%s) than the outgoing message (%s): refusing" % (ts, wm_ts))
+            return 5
+        print("provenance ok: dump session=%s matches chat=%s" % (sid, chat))
+
+    turns = [{"role": t["role"], "text": redact(t["text"])} for t in turns]
+    summary = redact(summary)
 
     if not turns and not summary:
         print("no turns and no summary: refusing to send an empty snapshot (pass --from-dumps)")
