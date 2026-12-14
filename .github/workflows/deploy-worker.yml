@@ -231,3 +231,79 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TG: ${{ secrets.TELEGRAM_TOKEN }}
+
+      # The three edge tools, on the deployed worker, through the REAL action path: the same
+      # matcher, the same KV keys and the same reply text a person would get. The bench chat is
+      # a fixed test id that is not in ALLOWED_CHAT_ID, so nothing here can reach a person.
+      - name: Edge tools, end to end
+        run: |
+          set -uo pipefail
+          exec > >(tee -a /tmp/edge_tools.out) 2>&1
+          BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
+          DER=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
+          H="x-bench-token: $DER"
+          FAIL=0
+          act() { curl -sS -H "$H" -G "$BASE/bench_action" --data-urlencode "chat=900001" "$@"; }
+          want() { echo "$2" | grep -q -- "$3" || { echo "::error::$1 expected $3"; FAIL=1; }; }
+          echo "reset -> $(curl -sS -H "$H" "$BASE/bench_action?chat=900001&reset=1")"
+          N1=$(act --data-urlencode "msg=101" --data-urlencode "text=احفظ ملاحظة: اشتري لبن")
+          echo "note 1 -> $N1"
+          want "note 1 kind" "$N1" '"kind":"note"'
+          want "note 1 stored" "$N1" '"notes":1'
+          N2=$(act --data-urlencode "msg=102" --data-urlencode "text=احفظ ملاحظة: كلمت محمد")
+          echo "note 2 -> $N2"
+          want "note 2 counted" "$N2" '"notes":2'
+          R1=$(act --data-urlencode "msg=103" --data-urlencode "text=فكرني بعد 10 دقايق أشرب مية")
+          echo "reminder -> $R1"
+          want "reminder kind" "$R1" '"kind":"reminder"'
+          want "reminder stored" "$R1" '"reminders":1'
+          want "reminder names the Cairo time" "$R1" 'بتوقيت القاهرة'
+          R2=$(act --data-urlencode "msg=104" --data-urlencode "text=فكرني الساعة 7")
+          echo "ambiguous -> $R2"
+          want "ambiguous asks" "$R2" '"asked":true'
+          want "ambiguous stores nothing" "$R2" '"reminders":1'
+          want "the question names both readings" "$R2" 'الصبح'
+          S0=$(act --data-urlencode "msg=105" --data-urlencode "text=الحالة")
+          echo "state without facts -> $S0"
+          want "state without facts falls through" "$S0" '"handled":false'
+          mkdir -p /tmp/st
+          printf '%s' '{"model":"gpt-oss-120b","provider":"groq","key":"key_1","group":"default","fallback_from":"gemini"}' > /tmp/st/last_served.json
+          printf '%s\n' '{"kind":"turn","provider":"groq","model":"gpt-oss-120b"}' '{"kind":"turn","provider":"gemini","model":"gemini-2.0-flash"}' > "/tmp/st/usage-$(date -u +%F).jsonl"
+          echo "publisher dry run -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id 900001 --dry-run)"
+          echo "publisher -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id 900001)"
+          S1=$(act --data-urlencode "msg=106" --data-urlencode "text=الحالة")
+          echo "state with facts -> $S1"
+          want "state answers from KV" "$S1" '"kind":"state"'
+          want "state names the model" "$S1" 'gpt-oss-120b'
+          F=$(act --data-urlencode "msg=107" --data-urlencode "text=ابني لي صفحة هبوط")
+          echo "unmatched -> $F"
+          want "unmatched falls through" "$F" '"handled":false'
+          D=$(curl -sS -H "$H" "$BASE/bench_action?chat=900001&due=1")
+          echo "due dry run -> $D"
+          want "a due reminder is selected" "$D" '"due":1'
+          want "a bench chat would not be messaged" "$D" '"allowed":false'
+          if [ "$FAIL" != "0" ]; then echo "::error::edge tools failed"; exit 1; fi
+          echo "all edge tool cases behaved as designed"
+          { echo '### edge tools, end to end'; echo '```'; cat /tmp/edge_tools.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TG: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+
+      # The reminder clock lives in scheduled(). This proves the DEPLOYED cron runs this build
+      # rather than inferring it from the source.
+      - name: Cron runs this build
+        run: |
+          set -uo pipefail
+          BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
+          DER=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
+          OK=0
+          for i in $(seq 1 40); do
+            H=$(curl -sS -H "x-bench-token: $DER" "$BASE/edge_health")
+            echo "$i $H"
+            echo "$H" | grep -q '"v":"edge-tools-1"' && { OK=1; break; }
+            sleep 10
+          done
+          [ "$OK" = "1" ] || { echo "::error::the deployed cron has not run this build within 400s"; exit 1; }
+          echo "the deployed cron ran edge-tools-1"
+        env:
+          TG: ${{ secrets.TELEGRAM_TOKEN }}
