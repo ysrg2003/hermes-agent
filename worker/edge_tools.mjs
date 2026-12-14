@@ -42,6 +42,24 @@ function stripTail(s) {
 // Each cue is anchored at the start and requires the cue word itself, so an ordinary sentence
 // that happens to contain "ملاحظة" or "فكرني" in the middle is not hijacked.
 
+// Show and cancel. Checked BEFORE the plain cues, because "امسح ملاحظة: ..." would otherwise
+// look like a note being saved. A cancel that matches more than one entry cancels nothing and
+// names the candidates, so a wrong match is visible in the one line that comes back.
+const SHOW_REMINDERS = [
+  /^(?:قولي|قولى|وريني|ورينى|اعرض|اعرضي|ايه|إيه|فين)\s*(?:ال)?تذكيرات(?:ي)?(?:\s+اللي\s+عندي)?$/,
+  /^(?:ال)?تذكيرات(?:ي)?$/,
+  /^(?:show|list|what\s+are)\s+(?:me\s+)?(?:my\s+)?reminders?$/i,
+  /^(?:my\s+)?reminders?$/i
+];
+const SHOW_NOTES = [
+  /^(?:قولي|قولى|وريني|ورينى|اعرض|اعرضي|ايه|إيه|فين)\s*(?:ال)?(?:ملاحظات|نوتس)(?:ي)?(?:\s+اللي\s+عندي)?$/,
+  /^(?:ال)?ملاحظات(?:ي)?$/,
+  /^(?:show|list|what\s+are)\s+(?:me\s+)?(?:my\s+)?notes?$/i,
+  /^(?:my\s+)?notes?$/i
+];
+const CANCEL_REMINDER = /^(?:الغي|ألغي|الغى|امسح|امسحي|شيل|شيله|احذف|احذفي|cancel|delete|remove)\s+(?:تذكير|التذكير|reminder|the\s+reminder)(?=[\s:：]|$)[\s:：]*(.*)$/i;
+const CANCEL_NOTE = /^(?:الغي|ألغي|الغى|امسح|امسحي|شيل|شيله|احذف|احذفي|cancel|delete|remove)\s+(?:ملاحظة|الملاحظة|ملاحظه|note|the\s+note)(?=[\s:：]|$)[\s:：]*(.*)$/i;
+
 const NOTE_CUES = [
   /^(?:احفظ|احفظي|سجّل|سجل|سجلي|اكتب|اكتبي|خد|خدي)\s+(?:ملاحظة|ملاحظه|نوته|نوتة)(?=[\s:：\-\u2013]|$)[\s:：\-\u2013]*(.*)$/i,
   /^(?:ملاحظة|ملاحظه|note)\s*[:：]\s*(.+)$/i
@@ -71,6 +89,13 @@ export function classifyAction(text) {
   const t = clean(text);
   if (!t || t.length > 600) return null;
   if (t.startsWith("/")) return null;
+  const bare0 = stripTail(t);
+  for (const re of SHOW_REMINDERS) if (re.test(bare0)) return { kind: "reminder_show", rest: "" };
+  for (const re of SHOW_NOTES) if (re.test(bare0)) return { kind: "note_show", rest: "" };
+  let cm = t.match(CANCEL_REMINDER);
+  if (cm) return { kind: "reminder_cancel", rest: stripTail(cm[1] || "") };
+  cm = t.match(CANCEL_NOTE);
+  if (cm) return { kind: "note_cancel", rest: stripTail(cm[1] || "") };
   for (const re of NOTE_CUES) {
     const m = t.match(re);
     if (m && stripTail(m[1] || "")) return { kind: "note", rest: stripTail(m[1]) };
@@ -273,4 +298,84 @@ export function splitDue(list, nowMs) {
     if (e && Number(e.at) <= now) due.push(e); else if (e) keep.push(e);
   }
   return { due: due, keep: keep };
+}
+
+// --- show and cancel ---------------------------------------------------------
+// Both lists are rendered in one line, soonest-first for reminders and newest-first for notes,
+// with the time each reminder is set for. A cancel names exactly what it removed; when the
+// match is not unique it removes nothing and shows the candidates instead.
+
+export function formatWhen(atMs, nowMs) {
+  const now = Number(nowMs) || Date.now();
+  const at = Number(atMs);
+  const p = localParts(at, cairoOffsetMinutes(at));
+  const today = localParts(now, cairoOffsetMinutes(now));
+  const dayWord = (p.d !== today.d || p.mo !== today.mo) ? "بكرة " : "";
+  return dayWord + formatLocal(at);
+}
+
+export function remindersList(entries, nowMs, cap = 5) {
+  const arr = (Array.isArray(entries) ? entries : [])
+    .filter(e => e && Number(e.at) > 0)
+    .sort((a, b) => Number(a.at) - Number(b.at));
+  if (!arr.length) return "مفيش تذكيرات عندك دلوقتي.";
+  const shown = arr.slice(0, cap).map(e => "«" + String(e.text || "تذكير").slice(0, 60) + "» " + formatWhen(Number(e.at), nowMs));
+  const more = arr.length > cap ? " و" + (arr.length - cap) + " كمان" : "";
+  return "عندك " + arr.length + " تذكير: " + shown.join("، ") + more + ".";
+}
+
+export function notesList(entries, cap = 5) {
+  const arr = (Array.isArray(entries) ? entries : []).filter(e => e && e.text).slice(-cap).reverse();
+  if (!arr.length) return "مفيش ملاحظات محفوظة.";
+  const shown = arr.map((e, i) => (i + 1) + ") " + dateShort(e.ts) + " " + String(e.text).slice(0, 80));
+  return "آخر ملاحظاتك: " + shown.join("؛ ") + ".";
+}
+
+function dateShort(ms) {
+  const t = Number(ms) || 0;
+  const p = localParts(t, cairoOffsetMinutes(t));
+  return String(p.d).padStart(2, "0") + "/" + String(p.mo + 1).padStart(2, "0");
+}
+
+// "المية" has to match a stored "مية": compare word by word with the Arabic article stripped
+// and the diacritics dropped, so a small spelling difference does not cancel the wrong thing.
+function normWords(text) {
+  return clean(text)
+    .toLowerCase()
+    .replace(/[\u064b-\u0652\u0670\u0640]/g, "")
+    .split(/[^0-9a-z\u0600-\u06ff]+/)
+    .map(w => w.replace(/^ال/, "").replace(/^و/, ""))
+    .filter(w => w.length > 1);
+}
+
+export function pickCancel(entries, term) {
+  const arr = Array.isArray(entries) ? entries.filter(e => e) : [];
+  const words = normWords(term);
+  if (!words.length) return { ok: false, reason: arr.length === 1 ? "single" : (arr.length ? "many" : "none"), candidates: arr };
+  const hits = arr.filter(e => {
+    const hay = normWords(e.text || "");
+    return words.some(w => hay.includes(w));
+  });
+  if (hits.length === 1) return { ok: true, entry: hits[0] };
+  return { ok: false, reason: hits.length ? "many" : "none", candidates: hits.length ? hits : arr, term: clean(term) };
+}
+
+export function cancelDone(noun, entry, nowMs) {
+  const when = entry && entry.at ? " كان معاد " + formatWhen(Number(entry.at), nowMs) : "";
+  return "ألغيت " + noun + ": «" + String((entry && entry.text) || "").slice(0, 60) + "»" + when + ".";
+}
+
+export function cancelAmbiguous(noun, candidates, term, nowMs) {
+  const arr = (Array.isArray(candidates) ? candidates : []).slice(0, 5);
+  const shown = arr.map(e => "«" + String(e.text || "").slice(0, 40) + "»" + (e.at ? " " + formatWhen(Number(e.at), nowMs) : ""));
+  const head = term ? "في " + arr.length + " " + noun + " فيهم «" + term + "»: " : "عندك " + arr.length + " " + noun + ": ";
+  return head + shown.join("، ") + ". ماألغيتش حاجة، اكتب اسم أوضح عشان ألغي الصح.";
+}
+
+export function cancelNone(noun, entries, term, nowMs) {
+  const arr = (Array.isArray(entries) ? entries : []).filter(e => e).slice(0, 5);
+  const head = term ? "مفيش " + noun + " فيه «" + term + "»." : "مفيش " + noun + " بالاسم ده.";
+  if (!arr.length) return head + " ومفيش أي " + noun + " محفوظ دلوقتي.";
+  const shown = arr.map(e => "«" + String(e.text || "").slice(0, 40) + "»" + (e.at ? " " + formatWhen(Number(e.at), nowMs) : ""));
+  return head + " اللي عندك: " + shown.join("، ") + ".";
 }
