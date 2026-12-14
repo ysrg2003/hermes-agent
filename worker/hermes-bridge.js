@@ -313,6 +313,12 @@ async function nudgeChain(ghRepoApi, ghHeaders) {
 // answer: it is a hand-off.
 const EDGE_KEY_PREFIX = "ctx:";
 const BENCH_CHAT_ID = "900001";
+
+// Bench chats 900001-900009: one per deploy run, so two runs that overlap cannot reset each
+// other's fixtures mid-sequence. Nothing outside this range is ever accepted here.
+function isBenchChat(chat) {
+  return /^90000[1-9]$/.test(String(chat || ""));
+}
 const BENCH_PROMPT = "قول جملة قصيرة ودودة عن القهوة.";  // chat, not work: no action verb
 const EDGE_ALLOWED_FIELDS = ["chat_id", "summary", "turns", "last_inbound_msg_id", "written_at"];
 
@@ -703,7 +709,7 @@ export default {
       const derivedOk = tok && tok === (await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL));
       if (!benchOk && !derivedOk) return new Response("Not Found", { status: 404 });
       const chat = url.searchParams.get("chat") || "";
-      if (chat !== BENCH_CHAT_ID) {
+      if (!isBenchChat(chat)) {
         return new Response(JSON.stringify({ error: "refused: fixed test chat only" }), {
           status: 400, headers: { "Content-Type": "application/json" }
         });
@@ -762,7 +768,7 @@ export default {
       const derivedOk = tok && tok === (await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL));
       if (!benchOk && !derivedOk) return new Response("Not Found", { status: 404 });
       const chat = url.searchParams.get("chat") || "";
-      if (chat !== BENCH_CHAT_ID) {
+      if (!isBenchChat(chat)) {
         return new Response(JSON.stringify({ error: "refused: fixed test chat only" }), {
           status: 400, headers: { "Content-Type": "application/json" }
         });
