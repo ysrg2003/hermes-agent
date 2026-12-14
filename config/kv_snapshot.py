@@ -161,13 +161,33 @@ def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=8
         return None, [], "cannot open %s read-only: %s" % (db_path, type(exc).__name__)
     try:
         conn.row_factory = sqlite3.Row
-        row = conn.execute(
-            "SELECT id FROM sessions WHERE chat_id = ? "
-            "ORDER BY COALESCE(last_activity_at, started_at) DESC LIMIT 1",
-            (str(chat_id),)).fetchone()
-        if not row:
+        # The chat id is stored in more than one shape across the gateway's history (bare digits
+        # in older rows, prefixed or suffixed in newer ones), and matching only the bare form
+        # picked a session from 2026-12-03 while the live one was invisible. Match any column
+        # that names the chat, take the newest, and say what matched so the next surprise is
+        # visible instead of silent.
+        needle = str(chat_id)
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
+        # Only the columns this database actually has: the schema has changed over time, and a
+        # query naming a column that is not there would fail closed for the wrong reason.
+        name_cols = [c for c in ("chat_id", "session_key", "display_name") if c in cols]
+        if not name_cols:
+            return None, [], "sessions table names no chat column in %s" % db_path
+        where = " OR ".join("%s = ? OR %s LIKE ?" % (c, c) for c in name_cols)
+        params = []
+        for _ in name_cols:
+            params.extend([needle, "%" + needle + "%"])
+        order = "COALESCE(last_activity_at, started_at)" if "last_activity_at" in cols else "started_at"
+        rows = conn.execute(
+            "SELECT id%s FROM sessions WHERE %s ORDER BY %s DESC LIMIT 3"
+            % ("".join(", " + c for c in name_cols), where, order), params).fetchall()
+        if not rows:
             return None, [], "no session for chat %s in %s" % (chat_id, db_path)
+        row = rows[0]
         sid = row["id"]
+        print("state.db: %d session(s) name chat %s; newest=%s by %s"
+              % (len(rows), chat_id, sid,
+                 " ".join("%s=%r" % (c, row[c]) for c in name_cols)))
         rows = conn.execute(
             "SELECT role, content, timestamp FROM messages "
             "WHERE session_id = ? AND active = 1 AND compacted = 0 "
