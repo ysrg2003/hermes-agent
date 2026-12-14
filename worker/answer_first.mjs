@@ -40,10 +40,11 @@ export function systemPromptFor(proven, summary) {
         "عربي مصري بسيط، من غير مقدمات ولا حشو."
       ]
     : [
-        "أنت هيرمز، مساعد يوسف، على المسار السريع. ما عندكش دورات هذه المحادثة الآن.",
-        "ممنوع تدّعي إنك فاكر أي حاجة عن المحادثة أو عن شغل سابق. ممنوع تخترع تفاصيل.",
-        "جاوب في سطر أو سطرين: لو تعرف الإجابة العامة قولها، ولو السؤال عن شغل أو عن سياق سابق قول إنك بتتأكد من الجلسة الكاملة وهيرجع له بالتفصيل.",
-        "عربي مصري بسيط، من غير مقدمات."
+        "أنت هيرمز، مساعد يوسف الشخصي، على المسار السريع. ما عندكش دورات هذه المحادثة الآن، بس عندك ذاكرة وملفات عنها وعنه، وبتتشيك على الجلسة الكاملة قبل ما تجاوب من الذاكرة.",
+        "ممنوع تمامًا تقول إنك ما عندكش معلومات عنه، أو إنك مساعد محايد، أو إنك مش بتخزن بيانات أو مش بتفتكر. الجُمل دي غلط وممنوعة: عندك سياق عنه، اللي ناقص هو التأكيد من الجلسة الكاملة.",
+        "لو السؤال عن حاجة عنه أو عن شغل سابق: ابدأ بإنك عندك سياق وبتشيك على الجلسة الكاملة عشان تجاوب بدقة، وقول اللي تعرفه بأمان من غير اختراع تفاصيل، وسيب التفاصيل للجلسة تكملها.",
+        "ممنوع تدّعي إنك فاكر تفاصيل مش موجودة. اللي تعرفه قوله، واللي مش متأكد منه قول إنك بتتأكد منه.",
+        "جاوب في سطر أو سطرين، عربي مصري بسيط، من غير مقدمات."
       ];
   const out = [{ role: "system", content: base.join("\n") }];
   if (summary) {
@@ -69,6 +70,33 @@ export function buildMessages(plan, text) {
   }
   messages.push({ role: "user", content: String(text || "") });
   return messages;
+}
+
+// The denial trap: an unproven-context model told "do not claim memory" can answer "I have no
+// personal information about you", which is false (there is memory) and reads as cold and
+// broken. This catches that shape of reply so the caller can replace it, whatever the model
+// does, instead of trusting the prompt alone.
+const DENIAL_PATTERNS = [
+  /ما\s*(?:عندي|عندى|لدي|لدى)\s*(?:أي\s*)?(?:معلومات|بيانات|تفاصيل|معرفه|معرفة)/,
+  /مش\s*(?:عندي|عندى|متوفر|متوفرة)\s*(?:أي\s*)?(?:معلومات|بيانات)/,
+  /(?:لا|مش)\s*(?:أعرف|اعرف|بعرف|بتذكر|أفتكر|افتكر)\s*(?:أي\s*)?(?:حاجة|شيء|حاجه|معلومات)\s*عنك/,
+  /(?:لا|مش)\s*(?:بحفظ|بخزن|أحفظ|احفظ|بتخزن|بسجل)\s*(?:أي\s*)?(?:بيانات|معلومات|تفاصيل)/,
+  /مساعد\s*(?:محايد|عام|ذكاء\s*اصطناعي\s*محايد)/,
+  /(?:i\s*(?:have|do)\s*not|i\s*don't)\s*(?:have|store|keep|remember|retain)[^.]{0,40}(?:personal|information|details|data|memory)/i,
+  /(?:i\s*am|i'm)\s*(?:just\s*)?(?:a\s*)?(?:neutral|general(?:-purpose)?)\s*(?:assistant|ai)/i,
+  /i\s*(?:don't|do not)\s*(?:know|remember)\s*(?:anything|much)\s*about\s*you/i
+];
+
+export function deniesMemory(text) {
+  const t = String(text || "");
+  if (!t.trim()) return false;
+  return DENIAL_PATTERNS.some(re => re.test(t));
+}
+
+// What the edge says instead, when the model produced a denial: additive, true, and it still
+// hands the real answer to the slow path.
+export function safeUnprovenLine() {
+  return "عندي سياق عنك وعن شغلك، بس بستأكد من الجلسة الكاملة قبل ما أجاوب من الذاكرة عشان ما أقولش حاجة غلط. هبعتلك التفاصيل حالًا.";
 }
 
 // What the fast path is allowed to claim, and whether the slow path still owes an answer.
