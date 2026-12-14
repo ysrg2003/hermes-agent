@@ -293,6 +293,27 @@ def order_valid(data, valid, now=None):
     return free + blocked
 
 
+def order_chain(groups, data, now=None):
+    """Flatten one tier's model groups into a chain, sidelined keys last.
+
+    `groups` is a list of lists of (provider, model, env_key, ...) rows, one list per model,
+    already in the owner's strength order. The result keeps that order inside two classes:
+    models with at least one usable key come first, models whose every key is sidelined come
+    after them, and inside a model its usable keys come before its sidelined ones. Nothing is
+    dropped, so a sidelined rung comes back by itself when its sidelining expires.
+    """
+    now = now or time.time()
+
+    def sid(c):
+        return key_blocked(data, c[0], c[2], now)
+
+    ordered_groups = sorted(groups, key=lambda g: 0 if any(not sid(c) for c in g) else 1)
+    out = []
+    for g in ordered_groups:
+        out.extend(sorted(g, key=lambda c: 1 if sid(c) else 0))
+    return out
+
+
 def candidates(data, provider, now=None):
     """Model ids the router may try for this provider, in preference order, dead ones removed."""
     now = now or time.time()
