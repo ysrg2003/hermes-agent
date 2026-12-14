@@ -54,6 +54,10 @@ while true; do
     # the boot report - so the report shows the results of those steps, not their absence.
     MROOT="${HERMES_MEMORY_ROOT:-$(pwd)/.hermes-memory}"
     timeout 60 python3 config/memory_index.py build --root "$MROOT" 2>&1 || echo "memory index rc=$?"
+    # The honest wait for a message: the gap between a user turn and the assistant turn that
+    # followed it, read from the gateway's own store. With a session live this is the whole
+    # wait - no boot, no dispatch. Measured, never a target.
+    timeout 60 python3 config/turn_timing.py 2>&1 || echo "turn timing rc=$?"
     GSTAMP=/tmp/goals-check.stamp
     if [ ! -f "$GSTAMP" ] || [ $(( $(date +%s) - $(date -r "$GSTAMP" +%s 2>/dev/null || echo 0) )) -ge 1800 ]; then
       timeout 120 python3 config/goals.py check 2>&1 || echo "goals check rc=$?"
