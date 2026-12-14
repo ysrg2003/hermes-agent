@@ -106,15 +106,40 @@ def tail(path, n):
         return []
 
 
+TICK_RE = re.compile(r"=== save-loop tick (\S+) ===")
+
+
 def error_lines(mem):
+    """Errors with the tick they happened in.
+
+    Without the tick an old failure reads as a current one, which is the same lie as a clean
+    line covering a broken step. Each message is deduped with a count and the tick it was last
+    seen in, and the newest tick is printed so a stale error is obvious at a glance.
+    """
     path = os.path.join(mem, "session-logs", "save_loop.log")
     lines = tail(path, 400)
     if not lines:
         return ["- no save_loop.log yet (nothing to judge)"]
-    hits = [l.strip() for l in lines if ERROR_RE.search(l)]
-    if not hits:
+    tick, entries = "unknown", []
+    for line in lines:
+        m = TICK_RE.search(line)
+        if m:
+            tick = m.group(1)
+            continue
+        if ERROR_RE.search(line):
+            entries.append((tick, line.strip()))
+    if not entries:
         return ["- none in the last 400 save-loop lines"]
-    return ["- " + h[:200] for h in hits[-8:]]
+    agg = {}
+    for t, msg in entries:
+        key = re.sub(r"\d+", "N", msg)[:120]
+        rec = agg.setdefault(key, {"msg": msg, "ticks": [], "n": 0})
+        rec["n"] += 1
+        rec["ticks"].append(t)
+    out = ["- x%d, last seen in tick %s: %s" % (v["n"], v["ticks"][-1], v["msg"][:180])
+           for v in list(agg.values())[-6:]]
+    out.append("- newest tick in the log: %s" % entries[-1][0])
+    return out
 
 
 def router_lines(mem):
