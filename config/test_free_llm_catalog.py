@@ -28,6 +28,15 @@ class FilterTest(unittest.TestCase):
         ids = [m["id"] for p in out["providers"] for m in p["models"]]
         self.assertEqual(ids, ["gemini-3-pro-preview", "example-model-1"])
 
+    def test_dead_id_under_another_provider_slug_is_dropped(self):
+        # gemini-2.5-pro sits under `vertex-ai-express` in the real catalog, not under `gemini`,
+        # which is why the first boot removed nothing.
+        raw = {"providers": [{"slug": "vertex-ai-express",
+                              "models": [{"id": "gemini-2.5-pro"}, {"id": "gemini-3-pro-preview"}]}]}
+        out, removed = C.filter_catalog(raw, C.dead_ids())
+        self.assertEqual(removed, ["vertex-ai-express/gemini-2.5-pro"])
+        self.assertEqual([m["id"] for m in out["providers"][0]["models"]], ["gemini-3-pro-preview"])
+
     def test_prefixed_ids_match_on_the_bare_name(self):
         raw = {"providers": [{"slug": "openrouter", "models": [{"id": "google/gemini-2.5-pro"}]}]}
         _out, removed = C.filter_catalog(raw, {("openrouter", "gemini-2.5-pro")})
@@ -81,6 +90,21 @@ class MainTest(unittest.TestCase):
         cache = json.load(open(os.path.join(home, "catalog.json")))
         ids = [m["id"] for p in cache["providers"] for m in p["models"]]
         self.assertNotIn("gemini-2.5-flash", ids)
+
+    def test_mirror_is_used_when_the_live_catalog_fails(self):
+        calls = []
+
+        def two_sources(url, timeout=20):
+            calls.append(url)
+            if url == C.LIVE_URL:
+                raise OSError("HTTP Error 403: Forbidden")
+            return fixture()
+
+        rc, out, home = self.run_main(two_sources)
+        self.assertEqual(rc, 0)
+        self.assertIn("models_removed=2", out)
+        self.assertIn(C.MIRROR_URL, out)
+        self.assertEqual(calls, [C.LIVE_URL, C.MIRROR_URL])
 
     def test_no_source_at_all_says_so_and_writes_nothing(self):
         def boom(url, timeout=20):
