@@ -308,7 +308,7 @@ async function nudgeChain(ghRepoApi, ghHeaders) {
 // answer: it is a hand-off.
 const EDGE_KEY_PREFIX = "ctx:";
 const BENCH_CHAT_ID = "900001";
-const BENCH_PROMPT = "Write one short sentence about coffee.";
+const BENCH_PROMPT = "قول جملة قصيرة ودودة عن القهوة.";  // chat, not work: no action verb
 const EDGE_ALLOWED_FIELDS = ["chat_id", "summary", "turns", "last_inbound_msg_id", "written_at"];
 
 function edgeEnabled(env) {
