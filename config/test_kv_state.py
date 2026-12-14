@@ -111,8 +111,31 @@ with tempfile.TemporaryDirectory() as d:
     chosen, _ = K.choose_state_db(900, since_ts=400.0, candidates=[os.path.join(d, "nope.db")])
     check("no candidate at all chooses nothing", chosen is None, chosen)
 
+# --- the gateway index names a session that carries no chat column ---------------------------
+with tempfile.TemporaryDirectory() as d:
+    db = os.path.join(d, "state.db")
+    make_db(db)
+    c = sqlite3.connect(db)
+    # A live "local-" session with no chat_id at all, exactly like production.
+    c.execute("INSERT INTO sessions (id, chat_id, started_at, last_activity_at) VALUES ('local-abc',NULL,900,900)")
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('local-abc','user','live local turn',901)")
+    c.commit(); c.close()
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=900.5)
+    check("without the index the local session is invisible (the production bug)",
+          err is not None and not turns, (sid, err))
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=900.5, preferred_session="local-abc")
+    check("the index-named session is used even with no chat column", sid == "local-abc" and not err, (sid, err))
+    check("its turns are the ones returned",
+          turns and "live local turn" in turns[0]["text"], turns)
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=0.0, preferred_session="not-in-db")
+    check("an index naming a session this store lacks falls back and still proves chat",
+          sid in ("S-new", "S-key"), (sid, err))
+
 print()
 if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
     sys.exit(1)
-print("all cases pass (with candidate selection)")
+print("all cases pass (with candidate selection and index binding)")
