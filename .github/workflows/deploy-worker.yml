@@ -299,16 +299,21 @@ jobs:
           set -uo pipefail
           BASE="https://hermes-bridge.yousefghaben2003.workers.dev"
           DER=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
-          SHORT=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
-          echo "this build is edge-tools-1:$SHORT"
+          # The tick must be AFTER this step started: that is what makes it this build's cron
+          # rather than a tick left behind by the previous deploy. The sha is not compared,
+          # because two deploys can race for the EDGE_BUILD secret.
+          START=$(date +%s%3N)
+          echo "watching for a cron tick newer than $START"
           OK=0
           for i in $(seq 1 40); do
             H=$(curl -sS -H "x-bench-token: $DER" "$BASE/edge_health")
             echo "$i $H"
-            echo "$H" | grep -q "\"v\":\"edge-tools-1:$SHORT\"" && { OK=1; break; }
+            AT=$(printf '%s' "$H" | sed -nE 's/.*"at":([0-9]{13}).*/\1/p')
+            V=$(printf '%s' "$H" | sed -nE 's/.*"v":"([^"]+)".*/\1/p')
+            if [ -n "$AT" ] && [ "$AT" -gt "$START" ] && [ "${V%%:*}" = "edge-tools-1" ]; then OK=1; break; fi
             sleep 10
           done
-          [ "$OK" = "1" ] || { echo "::error::the deployed cron has not run this build within 400s"; exit 1; }
-          echo "the deployed cron ran this build (edge-tools-1:$SHORT)"
+          [ "$OK" = "1" ] || { echo "::error::no cron tick from this build within 400s"; exit 1; }
+          echo "the deployed cron ran this build: tick v=$V at=$AT (step started $START)"
         env:
           TG: ${{ secrets.TELEGRAM_TOKEN }}
