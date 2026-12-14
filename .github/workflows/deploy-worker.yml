@@ -11,6 +11,14 @@ on:
 permissions:
   contents: read
 
+# One deploy at a time (2026-12-14). Two runs executing together share the single bench chat
+# id, so one run's reset wiped the other run's fixtures mid-sequence and the cases failed on
+# state, not on behaviour. The newest push is the one that matters, so a newer run cancels the
+# older one instead of queueing behind it.
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: true
+
 jobs:
   # Edge context cache (2026-12-13): the worker answers a plain-text message from the edge, so
   # it needs the memory summary and the last few turns without a GitHub round trip. That lives
