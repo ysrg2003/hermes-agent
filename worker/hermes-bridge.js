@@ -387,6 +387,14 @@ const NOTE_KEY_PREFIX = "notes:";
 const STATE_KEY_PREFIX = "state:";
 const HEALTH_KEY = "health:tick";
 const REM_INDEX_KEY = "rem:index";
+
+// The version alone cannot tell two deploys apart, so the deployed commit is stamped in by the
+// deploy workflow (EDGE_BUILD). The health marker records both: that is what lets "the cron ran
+// this build" be a fact instead of an inference.
+function edgeBuild(env) {
+  const sha = env && env.EDGE_BUILD ? String(env.EDGE_BUILD).slice(0, 12) : "dev";
+  return EDGE_TOOLS_VERSION + ":" + sha;
+}
 const REMINDER_CAP = 20;
 const NOTE_CAP = 50;
 
@@ -759,7 +767,7 @@ export default {
       if (!benchOk && !derivedOk) return new Response("Not Found", { status: 404 });
       const tick = await kvReadJson(env, HEALTH_KEY);
       return new Response(JSON.stringify({
-        version: EDGE_TOOLS_VERSION, kv: Boolean(env.HERMES_CONTEXT), tick: tick
+        version: edgeBuild(env), kv: Boolean(env.HERMES_CONTEXT), tick: tick
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
 
@@ -972,7 +980,7 @@ export default {
       if (env.HERMES_CONTEXT) {
         const prev = await kvReadJson(env, HEALTH_KEY);
         await env.HERMES_CONTEXT.put(HEALTH_KEY, JSON.stringify({
-          v: EDGE_TOOLS_VERSION, at: Date.now(), ticks: (Number(prev && prev.ticks) || 0) + 1,
+          v: edgeBuild(env), at: Date.now(), ticks: (Number(prev && prev.ticks) || 0) + 1,
           due: rem.due, fired: rem.fired
         }));
       }
