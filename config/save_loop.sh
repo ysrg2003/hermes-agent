@@ -75,6 +75,10 @@ while true; do
     else
       timeout 60 python3 config/boot_report.py write 2>&1 || echo "boot report rc=$?"
       touch /tmp/boot-report.stamp
+      # First tick: push the boot evidence straight away instead of waiting for the next
+      # change-driven sync. Boot evidence that reaches the vault an hour late is not evidence
+      # anyone can act on - and the save log rides along with it.
+      timeout 240 bash config/sync_vault.sh 2>&1 || echo "boot sync rc=$?"
     fi
     CHANGED="$(git status --porcelain -- . ':(exclude).hermes-memory' ':(exclude)outbox' 2>/dev/null
       find .hermes-memory -type f -newer "$MARKER" \
