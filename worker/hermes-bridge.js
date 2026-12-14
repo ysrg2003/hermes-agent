@@ -386,6 +386,7 @@ const REM_KEY_PREFIX = "rem:";
 const NOTE_KEY_PREFIX = "notes:";
 const STATE_KEY_PREFIX = "state:";
 const HEALTH_KEY = "health:tick";
+const REM_INDEX_KEY = "rem:index";
 const REMINDER_CAP = 20;
 const NOTE_CAP = 50;
 
@@ -411,6 +412,24 @@ async function tgSend(tgBase, chatId, text, replyTo) {
     });
     return r.ok;
   } catch (e) { return false; }
+}
+
+// KV list() is eventually consistent, so a chat whose reminder was just written can be missing
+// from it for up to a minute - which is exactly how a due reminder gets skipped. The index is a
+// plain key listing the chats that hold reminders: it is written in the same handler as the
+// reminder itself and read back with a get, so the tick does not depend on list() at all.
+async function remIndexAdd(env, chat) {
+  const idx = await kvReadList(env, REM_INDEX_KEY);
+  if (!idx.includes(chat)) {
+    idx.push(chat);
+    await env.HERMES_CONTEXT.put(REM_INDEX_KEY, JSON.stringify(idx.slice(-200)));
+  }
+}
+
+async function remIndexRemove(env, chat) {
+  const idx = await kvReadList(env, REM_INDEX_KEY);
+  const next = idx.filter(x => x !== chat);
+  if (next.length !== idx.length) await env.HERMES_CONTEXT.put(REM_INDEX_KEY, JSON.stringify(next));
 }
 
 // One decision point for all three actions: {handled:true, kind, reply} when the edge did the
@@ -457,6 +476,7 @@ async function runEdgeAction(env, chatId, messageId, text) {
   }
   list.push({ id: id, at: when.atMs, text: reminderBody(kind.rest, when.matched), created: Date.now() });
   await env.HERMES_CONTEXT.put(key, JSON.stringify(list.slice(-REMINDER_CAP)));
+  await remIndexAdd(env, chat);
   return { handled: true, kind: "reminder", reply: reminderConfirm(when, Date.now()), stored: true, at: when.atMs };
 }
 
@@ -467,37 +487,51 @@ async function runEdgeAction(env, chatId, messageId, text) {
 async function fireReminders(env, tgBase, opts) {
   const nowMs = Number(opts && opts.nowMs) || Date.now();
   const dryRun = Boolean(opts && opts.dryRun);
-  const res = { checked: 0, due: 0, fired: 0, skipped: 0, items: [] };
+  const res = { checked: 0, due: 0, fired: 0, skipped: 0, chats: 0, items: [] };
   if (!env.HERMES_CONTEXT) return res;
   const allowed = String(env.ALLOWED_CHAT_ID || "").split(",").map(x => x.trim()).filter(Boolean);
-  let cursor = undefined;
-  for (let page = 0; page < 20; page++) {
-    const listed = await env.HERMES_CONTEXT.list({ prefix: REM_KEY_PREFIX, cursor: cursor });
-    for (const k of listed.keys || []) {
-      res.checked++;
-      const chat = k.name.slice(REM_KEY_PREFIX.length);
-      const entries = await kvReadList(env, k.name);
-      const split = splitDue(entries, nowMs);
-      if (!split.due.length) continue;
-      res.due += split.due.length;
-      if (dryRun) {
-        for (const e of split.due) res.items.push({ chat: chat, id: e.id, text: e.text, allowed: allowed.includes(chat) });
-        continue;
+  let chats = (await kvReadList(env, REM_INDEX_KEY)).filter(x => typeof x === "string" && /^[0-9]{1,20}$/.test(x));
+  // Discovery is best effort only: a reminder written before the index existed is still found.
+  try {
+    let cursor = undefined;
+    for (let page = 0; page < 5; page++) {
+      const listed = await env.HERMES_CONTEXT.list({ prefix: REM_KEY_PREFIX, cursor: cursor });
+      for (const k of listed.keys || []) {
+        const chat = k.name.slice(REM_KEY_PREFIX.length);
+        if (/^[0-9]{1,20}$/.test(chat) && !chats.includes(chat)) chats.push(chat);
       }
-      if (!allowed.includes(chat)) {
-        res.skipped += split.due.length;
-        await env.HERMES_CONTEXT.put(k.name, JSON.stringify(split.keep));
-        continue;
-      }
-      const retry = [];
-      for (const e of split.due) {
-        const ok = await tgSend(tgBase, chat, "\u23f0 \u062a\u0630\u0643\u064a\u0631: " + String(e.text || "\u062a\u0630\u0643\u064a\u0631"));
-        if (ok) res.fired++; else { res.skipped++; retry.push(e); }
-      }
-      await env.HERMES_CONTEXT.put(k.name, JSON.stringify(split.keep.concat(retry).slice(-REMINDER_CAP)));
+      cursor = listed.list_complete ? null : listed.cursor;
+      if (!cursor) break;
     }
-    cursor = listed.list_complete ? null : listed.cursor;
-    if (!cursor) break;
+  } catch (e) { /* the index alone is enough to fire reminders */ }
+  res.chats = chats.length;
+  for (const chat of chats) {
+    const name = REM_KEY_PREFIX + chat;
+    const entries = await kvReadList(env, name);
+    res.checked++;
+    if (!entries.length) { if (!dryRun) await remIndexRemove(env, chat); continue; }
+    const split = splitDue(entries, nowMs);
+    if (!split.due.length) continue;
+    res.due += split.due.length;
+    if (dryRun) {
+      for (const e of split.due) res.items.push({ chat: chat, id: e.id, text: e.text, allowed: allowed.includes(chat) });
+      continue;
+    }
+    if (!allowed.includes(chat)) {
+      // Not a chat this bot may message. Drop it instead of retrying forever.
+      res.skipped += split.due.length;
+      await env.HERMES_CONTEXT.put(name, JSON.stringify(split.keep));
+      if (!split.keep.length) await remIndexRemove(env, chat);
+      continue;
+    }
+    const retry = [];
+    for (const e of split.due) {
+      const ok = await tgSend(tgBase, chat, "\u23f0 \u062a\u0630\u0643\u064a\u0631: " + String(e.text || "\u062a\u0630\u0643\u064a\u0631"));
+      if (ok) res.fired++; else { res.skipped++; retry.push(e); }
+    }
+    const next = split.keep.concat(retry).slice(-REMINDER_CAP);
+    await env.HERMES_CONTEXT.put(name, JSON.stringify(next));
+    if (!next.length) await remIndexRemove(env, chat);
   }
   return res;
 }
@@ -683,6 +717,7 @@ export default {
         await env.HERMES_CONTEXT.delete(REM_KEY_PREFIX + chat);
         await env.HERMES_CONTEXT.delete(NOTE_KEY_PREFIX + chat);
         await env.HERMES_CONTEXT.delete(STATE_KEY_PREFIX + chat);
+        await remIndexRemove(env, chat);
         return new Response(JSON.stringify({ ok: true, reset: true, version: EDGE_TOOLS_VERSION }), {
           status: 200, headers: { "Content-Type": "application/json" }
         });
@@ -929,7 +964,7 @@ export default {
     let rem = { checked: 0, due: 0, fired: 0, skipped: 0 };
     try {
       rem = await fireReminders(env, tgBase, { nowMs: Date.now(), dryRun: false });
-      console.log("reminders: checked=" + rem.checked + " due=" + rem.due + " fired=" + rem.fired + " skipped=" + rem.skipped);
+      console.log("reminders: chats=" + rem.chats + " checked=" + rem.checked + " due=" + rem.due + " fired=" + rem.fired + " skipped=" + rem.skipped);
     } catch (e) {
       console.log("reminders: FAILED " + ((e && e.message) || "error"));
     }
