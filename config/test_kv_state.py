@@ -87,3 +87,32 @@ if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
     sys.exit(1)
 print("all cases pass")
+
+# --- candidate measurement: the live store must win over a stale synced copy -----------------
+with tempfile.TemporaryDirectory() as d:
+    live = os.path.join(d, "live.db")
+    stale = os.path.join(d, "stale.db")
+    make_db(live)
+    make_db(stale)
+    c = sqlite3.connect(live)
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('S-new','user','live turn one',500)")
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('S-new','assistant','live turn two',501)")
+    c.commit(); c.close()
+
+    f_live = K.db_facts(live, since_ts=400.0)
+    f_stale = K.db_facts(stale, since_ts=400.0)
+    check("facts report size and mtime", f_live["size"] > 0 and f_live["mtime"].endswith("Z"), f_live)
+    check("facts count the turns after the watermark", f_live["newer_messages"] == 2, f_live)
+    check("a stale copy shows zero newer turns", f_stale["newer_messages"] == 0, f_stale)
+    check("a missing file returns None instead of raising", K.db_facts(os.path.join(d, "nope.db")) is None)
+
+    chosen, _ = K.choose_state_db(900, since_ts=400.0, candidates=[stale, live])
+    check("the store with live turns wins", chosen == live, chosen)
+    chosen, _ = K.choose_state_db(900, since_ts=400.0, candidates=[os.path.join(d, "nope.db")])
+    check("no candidate at all chooses nothing", chosen is None, chosen)
+
+print()
+if FAILS:
+    print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
+    sys.exit(1)
+print("all cases pass (with candidate selection)")
