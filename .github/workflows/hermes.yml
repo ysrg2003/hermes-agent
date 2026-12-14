@@ -306,6 +306,7 @@ jobs:
             --env-file "$(pwd)/.hermes-memory/.env" \
             -e HOME=/opt/data \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME -e BRIEFING_MODE \
+            -e EDGE_SNAPSHOT_WRITE \
             -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
             -v "$(pwd)/.hermes-memory:/opt/data" \
             -v "$(pwd)/outbox:/opt/data/outbox" \
