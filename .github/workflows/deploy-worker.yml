@@ -209,21 +209,25 @@ jobs:
             --data '{"chat_id":900001,"last_inbound_msg_id":10,"summary":"release test context","turns":[{"role":"user","text":"a"},{"role":"assistant","text":"b"}]}')
           echo "snapshot seed HTTP $CODE $(cat /tmp/kv.out)"
           BASE="https://hermes-bridge.yousefghaben2003.workers.dev/selftest"
-          check() { # name expected_answer expected_reason query
+          # Answer-first contract (2026-12-14): the edge ALWAYS answers ordinary text, and the
+          # gate decides only what that answer may claim. So every case below must answer, and
+          # the difference is proven vs unproven and whether a follow-up is owed.
+          check() { # name expected_claim expected_follow query
             R=$(curl -sS "$BASE?$4")
             echo "$1 -> $R"
-            echo "$R" | grep -q "\"would_answer\":$2" || { echo "::error::$1 expected would_answer=$2"; FAIL=1; }
-            if [ -n "$3" ]; then echo "$R" | grep -q "\"reason\":\"$3\"" || { echo "::error::$1 expected reason=$3"; FAIL=1; }; fi
+            echo "$R" | grep -q "\"would_answer\":true" || { echo "::error::$1 must answer: the edge always answers now"; FAIL=1; }
+            echo "$R" | grep -q "\"claim\":\"$2\"" || { echo "::error::$1 expected claim=$2"; FAIL=1; }
+            echo "$R" | grep -q "\"follow_up\":$3" || { echo "::error::$1 expected follow_up=$3"; FAIL=1; }
           }
           FAIL=0
-          check "1 recent-but-stale snapshot" false watermark_gap "chat=900001&msg=12&text=hello"
-          check "2 correction (same message id again)" false watermark_gap "chat=900001&msg=10&text=hello"
+          check "1 recent-but-stale snapshot" unproven true "chat=900001&msg=12&text=hello"
+          check "2 correction (same message id again)" unproven true "chat=900001&msg=10&text=hello"
           # 900003 and not 900002: the writer step above creates a snapshot for 900002, so a
           # chat id that nothing else touches is the only honest "no snapshot" case.
-          check "3 second chat id, no snapshot" false no_snapshot "chat=900003&msg=11&text=hello"
-          check "4 control: continuity proven" true "" "chat=900001&msg=11&text=hello"
+          check "3 second chat id, no snapshot" unproven true "chat=900003&msg=11&text=hello"
+          check "4 control: continuity proven, plain chat" proven false "chat=900001&msg=11&text=hello"
           if [ "$FAIL" != "0" ]; then echo "::error::edge release tests failed"; exit 1; fi
-          echo "all four edge release cases behaved as designed"
+          echo "all four answer-first cases behaved as designed"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TG: ${{ secrets.TELEGRAM_TOKEN }}
