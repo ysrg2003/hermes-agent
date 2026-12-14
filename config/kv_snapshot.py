@@ -203,7 +203,27 @@ def choose_state_db(chat_id, since_ts=0.0, candidates=None):
     return best, None
 
 
-def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=800):
+def _turns_for(conn, sid, since_ts, max_turns, max_chars, quiet=False):
+    """(turns, error) for one session id, shared by both binding paths."""
+    rows = conn.execute(
+        "SELECT role, content, timestamp FROM messages "
+        "WHERE session_id = ? AND active = 1 AND compacted = 0 "
+        "AND role IN ('user', 'assistant') AND content IS NOT NULL AND content != '' "
+        "AND timestamp >= ? ORDER BY timestamp ASC",
+        (sid, float(since_ts or 0))).fetchall()
+    turns = []
+    for r in rows[-max_turns:]:
+        text = (r["content"] or "").strip()
+        if not text:
+            continue
+        turns.append({"role": r["role"], "text": redact(text[:max_chars])})
+    if not turns:
+        return [], "session %s has no turn newer than %s: refusing" % (sid, since_ts)
+    return turns, None
+
+
+def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=800,
+                        preferred_session=None):
     """(session_id, turns, error) read from the gateway's own session store.
 
     Request dumps are a debugging feature the agent does not write in production: on 2026-12-14
@@ -228,6 +248,19 @@ def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=8
         # picked a session from 2026-12-03 while the live one was invisible. Match any column
         # that names the chat, take the newest, and say what matched so the next surprise is
         # visible instead of silent.
+        if preferred_session:
+            # The gateway's own session index names the session that serves this chat. That is a
+            # stronger binding than a name search: the live session in state.db is often a
+            # "local-..." row that carries no chat column at all, so matching on chat_id alone
+            # finds an old Telegram session and misses the conversation entirely.
+            hit = conn.execute("SELECT id FROM sessions WHERE id = ?", (str(preferred_session),)).fetchone()
+            if hit:
+                print("state.db: session %s named by the gateway index for chat %s"
+                      % (preferred_session, chat_id))
+                turns, err = _turns_for(conn, str(preferred_session), since_ts, max_turns, max_chars)
+                return str(preferred_session), turns, err
+            print("state.db: the gateway index names session %s for chat %s but this store has no "
+                  "such session" % (preferred_session, chat_id))
         needle = str(chat_id)
         cols = [r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()]
         # Only the columns this database actually has: the schema has changed over time, and a
@@ -250,18 +283,9 @@ def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=8
         print("state.db: %d session(s) name chat %s; newest=%s by %s"
               % (len(rows), chat_id, sid,
                  " ".join("%s=%r" % (c, row[c]) for c in name_cols)))
-        rows = conn.execute(
-            "SELECT role, content, timestamp FROM messages "
-            "WHERE session_id = ? AND active = 1 AND compacted = 0 "
-            "AND role IN ('user', 'assistant') AND content IS NOT NULL AND content != '' "
-            "AND timestamp >= ? ORDER BY timestamp ASC",
-            (sid, float(since_ts or 0))).fetchall()
-        turns = []
-        for r in rows[-max_turns:]:
-            text = (r["content"] or "").strip()
-            if not text:
-                continue
-            turns.append({"role": r["role"], "text": redact(text[:max_chars])})
+        turns, err = _turns_for(conn, sid, since_ts, max_turns, max_chars, quiet=True)
+        if err is None:
+            return sid, turns, None
         if not turns:
             # Say where the turns actually are, so a wrong session is diagnosable from the log
             # instead of by guesswork. Ids, counts and timestamps only - never message text.
@@ -382,8 +406,11 @@ def main(argv):
                 print("no state.db candidate exists: refusing")
                 return 5
             print("state.db chosen: %s" % db_path)
+        named = session_for_chat(a.sessions_index, chat) if a.sessions_index else None
+        if named:
+            print("gateway index names session %s for chat %s" % (named, chat))
         sid, turns, err = turns_from_state_db(db_path, chat, since_ts=wm_ts or 0.0,
-                                              max_turns=a.max_turns)
+                                              max_turns=a.max_turns, preferred_session=named)
         if err:
             print(err + ": refusing to send an empty or unproven snapshot")
             return 5
