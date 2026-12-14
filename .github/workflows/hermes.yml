@@ -185,11 +185,8 @@ jobs:
         run: |
           set -a && source .hermes-memory/.env && set +a
           TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
-          # Morning briefing (06:00 UTC cron) runs one-shot chat; every other
-          # event (dispatch, wake_hermes chain, 6-hourly backup cron) runs the
-          # gateway session. Owner 2026-12-04: the 06:00 fire is identified by
-          # its own cron string and the test is date-based, so a queued fire that
-          # starts hours later still briefs instead of booting a dark gateway.
+          # Morning briefing (06:00 UTC cron) runs one-shot chat; every other event
+          # (dispatch, wake chain, 6-hourly backup) runs the gateway session.
           BRIEFING_MODE=0
           EVENT_CRON=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("schedule",""))' 2>/dev/null || true)
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$EVENT_CRON" = "0 6 * * *" ]; then
@@ -310,6 +307,9 @@ jobs:
             -e HOME=/opt/data \
             -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME -e BRIEFING_MODE \
             -e EDGE_SNAPSHOT_WRITE \
+            -e PYTHONPATH=/opt/data/workspace/config/guard \
+            -e REPO_DIR=/opt/data/workspace \
+            -e GUARD_STDOUT=1 \
             -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
             -v "$(pwd)/.hermes-memory:/opt/data" \
             -v "$(pwd)/outbox:/opt/data/outbox" \
