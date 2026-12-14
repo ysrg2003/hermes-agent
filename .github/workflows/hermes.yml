@@ -11,6 +11,10 @@ on:
         description: "Model tier to pin: heavy (default), fast (everyday chain) or light (cheapest chain)"
         required: false
         default: "heavy"
+      snapshot_write:
+        description: "Edge snapshot writer for THIS run only: 1 to let the session write the KV snapshot (default off)"
+        required: false
+        default: "0"
   repository_dispatch:
     types: [wake_hermes]
   schedule:
@@ -31,6 +35,9 @@ env:
   HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
   GITHUB_REPO: ${{ github.repository }}
   INITIAL_PROMPT: ${{ github.event.client_payload.initial_prompt || github.event.inputs.initial_prompt }}
+  # Off unless a run is dispatched with snapshot_write=1. The writer itself also refuses
+  # without EDGE_SNAPSHOT_WRITE=1, so an unset input cannot leave the writer armed.
+  SNAPSHOT_WRITE: ${{ github.event.inputs.snapshot_write }}
   FREE_LLM_API_KEY: fllm-hermes-static-router-key
   FREE_LLM_PORT: "4001"
   # Proxy binds 127.0.0.1 on an ephemeral runner; no auth needed.
@@ -287,6 +294,10 @@ jobs:
           # 2026-12-06). It used to be launched after `docker run` returned, so it only ever
           # ran during shutdown and never saved anything mid-session. Interval 10 minutes,
           # change-driven: a tick with no change in .hermes-memory commits and syncs nothing.
+          # One deliberate session with the edge writer armed, then back off by default:
+          # the flag comes from the dispatch input, never from the repo state.
+          export EDGE_SNAPSHOT_WRITE="${SNAPSHOT_WRITE:-0}"
+          echo "edge snapshot writer: EDGE_SNAPSHOT_WRITE=$EDGE_SNAPSHOT_WRITE (input=${SNAPSHOT_WRITE:-unset})"
           SAVELOG=.hermes-memory/session-logs/save_loop.log bash config/save_loop.sh &
           BACKUP_PID=$!
           docker run --rm --name hermes-live \
