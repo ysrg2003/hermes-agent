@@ -28,6 +28,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 LIVE_URL = "https://free-llm.com/catalog.json"
+# Second source: the project's own published snapshot. free-llm.com answers 403 to a plain
+# client on a CI runner (seen on the first boot), so this is the fresh-ish path that still
+# works; the copy inside the npx package is the last resort.
+MIRROR_URL = "https://raw.githubusercontent.com/nejib1/Free-LLM/main/router/catalog.snapshot.json"
 UA = "hermes-agent/1.0 (catalog filter)"
 
 
@@ -72,8 +76,24 @@ def dead_ids():
     return pairs
 
 
-def filter_catalog(raw, pairs):
-    """Drop every (provider, model) the registry calls dead. Returns (catalog, removed list)."""
+def dead_model_ids(pairs=None):
+    """Bare model ids the registry calls dead, with the provider ignored.
+
+    The catalog lists a withdrawn model under whatever slug resells it - gemini-2.5-pro sits
+    under `vertex-ai-express`, not `gemini` - so a provider-scoped match removes nothing. The
+    model itself is withdrawn wherever it is fronted, so the id is the rule.
+    """
+    pairs = dead_ids() if pairs is None else pairs
+    ids = set()
+    for _prov, model in pairs:
+        ids.add(model)
+        ids.add(str(model).split("/")[-1])
+    return ids
+
+
+def filter_catalog(raw, pairs, ids=None):
+    """Drop every model the registry calls dead. Returns (catalog, removed list)."""
+    ids = dead_model_ids(pairs) if ids is None else ids
     removed = []
     for prov in raw.get("providers") or []:
         slug = prov.get("slug")
@@ -82,7 +102,8 @@ def filter_catalog(raw, pairs):
             mid = m.get("id")
             if not mid:
                 continue
-            if (slug, mid) in pairs or (slug, mid.split("/")[-1]) in pairs:
+            bare = str(mid).split("/")[-1]
+            if (slug, mid) in pairs or (slug, bare) in pairs or mid in ids or bare in ids:
                 removed.append("%s/%s" % (slug, mid))
                 continue
             keep.append(m)
@@ -101,17 +122,24 @@ def main(argv=None):
     os.makedirs(home, exist_ok=True)
     pairs = dead_ids()
 
-    source = "live %s" % LIVE_URL
-    try:
-        raw = fetch(LIVE_URL)
-    except Exception as e:  # noqa: BLE001 - any network failure falls back, never aborts
+    raw = None
+    source = None
+    errors = []
+    for url in (LIVE_URL, MIRROR_URL):
+        try:
+            raw = fetch(url)
+            source = "live %s" % url
+            break
+        except Exception as e:  # noqa: BLE001 - try the next source, never abort
+            errors.append("%s: %s" % (url, e))
+    if raw is None:
         snap = bundled_snapshot()
         if not snap:
-            print("free-llm catalog: NOT FILTERED (live fetch failed: %s, no bundled snapshot)" % e)
+            print("free-llm catalog: NOT FILTERED (no source: %s)" % "; ".join(errors))
             return 0
         with open(snap, encoding="utf-8") as f:
             raw = json.load(f)
-        source = "bundled %s (live fetch failed: %s)" % (snap, e)
+        source = "bundled %s (network failed: %s)" % (snap, "; ".join(errors))
 
     raw, removed = filter_catalog(raw, pairs)
     cache = os.path.join(home, "catalog.json")
