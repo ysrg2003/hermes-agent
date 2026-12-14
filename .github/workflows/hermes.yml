@@ -341,10 +341,7 @@ jobs:
               # 54320162) - zero runtime installs. On the upstream fallback
               # image, extra tools are simply unavailable (degraded, not fatal).
               set -o pipefail
-              # Run-11 lesson: the gateway died with a bare exit code and no
-              # captured output. Tee the console and copy HERMES_HOME logs into
-              # session-logs (allowlisted, pushed by the flush) so a failed boot
-              # always leaves its reason behind.
+              # Tee the console into session-logs so a failed boot leaves its reason.
               GWLOG="$HOME/workspace/.hermes-memory/session-logs/gateway-console.log"
               # Language guard: place it before the first outbound message; its
               # GUARD_PLACED / guard-boot lines go to this log as live proof.
@@ -353,6 +350,8 @@ jobs:
                 hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
                 TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
               else
+                # A chat's remembered /model can name a withdrawn id; rewrite it before boot.
+                python3 config/rewrite_chat_models.py 2>&1 | tee -a "$GWLOG" || true
                 hermes gateway run 2>&1 | tee "$GWLOG"
               fi
               rc=$?
