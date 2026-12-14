@@ -254,9 +254,12 @@ jobs:
           DER=$(python3 -c "import hmac,hashlib,os;print(hmac.new(os.environ['TG'].encode(),b'hermes-snapshot-v1',hashlib.sha256).hexdigest())")
           H="x-bench-token: $DER"
           FAIL=0
-          act() { curl -sS -H "$H" -G "$BASE/bench_action" --data-urlencode "chat=900001" "$@"; }
+          # A bench chat per run: two deploys that overlap must not reset each other's fixtures.
+          CHAT="90000$(( (GITHUB_RUN_NUMBER % 8) + 1 ))"
+          echo "bench chat for this run: $CHAT"
+          act() { curl -sS -H "$H" -G "$BASE/bench_action" --data-urlencode "chat=$CHAT" "$@"; }
           want() { echo "$2" | grep -q -- "$3" || { echo "::error::$1 expected $3"; FAIL=1; }; }
-          echo "reset -> $(curl -sS -H "$H" "$BASE/bench_action?chat=900001&reset=1")"
+          echo "reset -> $(curl -sS -H "$H" "$BASE/bench_action?chat=$CHAT&reset=1")"
           N1=$(act --data-urlencode "msg=101" --data-urlencode "text=احفظ ملاحظة: اشتري لبن")
           echo "note 1 -> $N1"
           want "note 1 kind" "$N1" '"kind":"note"'
@@ -289,7 +292,7 @@ jobs:
           F=$(act --data-urlencode "msg=107" --data-urlencode "text=ابني لي صفحة هبوط")
           echo "unmatched -> $F"
           want "unmatched falls through" "$F" '"handled":false'
-          D=$(curl -sS -H "$H" "$BASE/bench_action?chat=900001&due=1")
+          D=$(curl -sS -H "$H" "$BASE/bench_action?chat=$CHAT&due=1")
           echo "due dry run -> $D"
           want "a due reminder is selected" "$D" '"due":1'
           want "a bench chat would not be messaged" "$D" '"allowed":false'
