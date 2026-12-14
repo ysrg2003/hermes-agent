@@ -12,9 +12,9 @@ on:
         required: false
         default: "heavy"
       snapshot_write:
-        description: "Edge snapshot writer for THIS run only: 1 to let the session write the KV snapshot (default off)"
+        description: "Edge snapshot writer: 1 (default) lets the session write the KV snapshot; 0 switches it off for this run"
         required: false
-        default: "0"
+        default: "1"
   repository_dispatch:
     types: [wake_hermes]
   schedule:
@@ -35,9 +35,12 @@ env:
   HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
   GITHUB_REPO: ${{ github.repository }}
   INITIAL_PROMPT: ${{ github.event.client_payload.initial_prompt || github.event.inputs.initial_prompt }}
-  # Off unless a run is dispatched with snapshot_write=1. The writer itself also refuses
-  # without EDGE_SNAPSHOT_WRITE=1, so an unset input cannot leave the writer armed.
-  SNAPSHOT_WRITE: ${{ github.event.inputs.snapshot_write }}
+  # Armed by default (2026-12-14, owner via main). The flag existed to keep an unproven writer
+  # off real data, and the writer now fails closed on its own: it refuses unless the session
+  # binds to this chat and carries a turn newer than the watermark. Leaving it off cost the one
+  # test that matters, because a session that was never armed cannot even try. An explicit
+  # snapshot_write=0 still switches it off for a single run.
+  SNAPSHOT_WRITE: ${{ github.event.inputs.snapshot_write || '1' }}
   FREE_LLM_API_KEY: fllm-hermes-static-router-key
   FREE_LLM_PORT: "4001"
   # Proxy binds 127.0.0.1 on an ephemeral runner; no auth needed.
