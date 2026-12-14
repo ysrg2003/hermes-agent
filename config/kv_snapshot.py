@@ -141,6 +141,57 @@ def watermark_from_sent_index(path):
     return int(chat), best[chat][1], best[chat][0]
 
 
+def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=800):
+    """(session_id, turns, error) read from the gateway's own session store.
+
+    Request dumps are a debugging feature the agent does not write in production: on 2026-12-14
+    the writer found none in any candidate directory, so the edge path could never have a real
+    snapshot. state.db is the store the gateway itself uses, and it carries the binding that
+    matters: sessions.chat_id names the chat, messages.session_id names the session. So the
+    turns for THIS chat are provable without a dump file.
+
+    Fail closed, exactly like the dump path: no session for the chat, or no message newer than
+    the outgoing message the watermark came from, means nothing is written. Only ids and counts
+    are ever printed; message text goes into the snapshot only after redaction.
+    """
+    try:
+        import sqlite3
+        conn = sqlite3.connect("file:%s?mode=ro" % db_path, uri=True, timeout=10)
+    except Exception as exc:
+        return None, [], "cannot open %s read-only: %s" % (db_path, type(exc).__name__)
+    try:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT id FROM sessions WHERE chat_id = ? "
+            "ORDER BY COALESCE(last_activity_at, started_at) DESC LIMIT 1",
+            (str(chat_id),)).fetchone()
+        if not row:
+            return None, [], "no session for chat %s in %s" % (chat_id, db_path)
+        sid = row["id"]
+        rows = conn.execute(
+            "SELECT role, content, timestamp FROM messages "
+            "WHERE session_id = ? AND active = 1 AND compacted = 0 "
+            "AND role IN ('user', 'assistant') AND content IS NOT NULL AND content != '' "
+            "AND timestamp >= ? ORDER BY timestamp ASC",
+            (sid, float(since_ts or 0))).fetchall()
+        turns = []
+        for r in rows[-max_turns:]:
+            text = (r["content"] or "").strip()
+            if not text:
+                continue
+            turns.append({"role": r["role"], "text": redact(text[:max_chars])})
+        if not turns:
+            return sid, [], "session %s has no turn newer than %s: refusing" % (sid, since_ts)
+        return sid, turns, None
+    except Exception as exc:
+        return None, [], "state.db read failed: %s" % type(exc).__name__
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def newest_dump(sessions_dir):
     files = glob.glob(os.path.join(sessions_dir, "request_dump_*.json"))
     if not files:
@@ -188,6 +239,11 @@ def main(argv):
     ap.add_argument("--from-dumps", action="store_true",
                     help="take the last turns from the newest request dump in --sessions-dir")
     ap.add_argument("--sessions-dir", default="sessions")
+    ap.add_argument("--from-state-db", action="store_true",
+                    help="take the turns from the gateway's state.db instead of request dumps")
+    ap.add_argument("--state-db", default=os.path.join(
+        os.environ.get("HERMES_MEMORY_DIR") or ".hermes-memory", "state.db"))
+    ap.add_argument("--max-turns", type=int, default=8)
     a = ap.parse_args(argv[1:])
 
     secret = os.environ.get("TELEGRAM_TOKEN") or os.environ.get("TG_TOKEN") or ""
@@ -218,6 +274,13 @@ def main(argv):
         with open(a.summary_file, encoding="utf-8") as fh:
             summary = fh.read()[:4000]
     turns = []
+    if a.from_state_db:
+        sid, turns, err = turns_from_state_db(a.state_db, chat, since_ts=wm_ts or 0.0,
+                                              max_turns=a.max_turns)
+        if err:
+            print(err + ": refusing to send an empty or unproven snapshot")
+            return 5
+        print("provenance ok: state.db session=%s chat=%s turns=%d" % (sid, chat, len(turns)))
     if a.from_dumps:
         path = newest_dump(a.sessions_dir)
         if not path:
