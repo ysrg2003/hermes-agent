@@ -201,6 +201,23 @@ def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=8
                 continue
             turns.append({"role": r["role"], "text": redact(text[:max_chars])})
         if not turns:
+            # Say where the turns actually are, so a wrong session is diagnosable from the log
+            # instead of by guesswork. Ids, counts and timestamps only - never message text.
+            try:
+                total = conn.execute(
+                    "SELECT COUNT(*) FROM messages WHERE timestamp >= ? AND role IN ('user','assistant')",
+                    (float(since_ts or 0),)).fetchone()[0]
+                recent = conn.execute(
+                    "SELECT s.id, s.chat_id, COUNT(m.id) AS n FROM sessions s "
+                    "LEFT JOIN messages m ON m.session_id = s.id AND m.timestamp >= ? "
+                    "GROUP BY s.id ORDER BY COALESCE(s.last_activity_at, s.started_at) DESC LIMIT 3",
+                    (float(since_ts or 0),)).fetchall()
+                print("state.db: %d message(s) newer than the watermark across all sessions" % total)
+                for r in recent:
+                    print("state.db: newest session %s chat_id=%r turns_after_watermark=%d"
+                          % (r["id"], r["chat_id"], r["n"]))
+            except Exception as exc:
+                print("state.db: diagnostic failed: %s" % type(exc).__name__)
             return sid, [], "session %s has no turn newer than %s: refusing" % (sid, since_ts)
         return sid, turns, None
     except Exception as exc:
