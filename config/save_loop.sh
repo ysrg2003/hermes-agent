@@ -34,6 +34,15 @@ while true; do
     echo "=== save-loop tick $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
     # Local liveness marker, never a reason to commit.
     date -u +%Y-%m-%dT%H:%M:%SZ > "$HEARTBEAT"
+    # Boot report: the boot path's own evidence in a file anyone can read, because the run log
+    # viewer does not hand it out. First tick writes it, later ticks refresh it in place so the
+    # served-model line fills in once a turn lands. Best effort: it must never cost a save.
+    if [ -f /tmp/boot-report.stamp ]; then
+      timeout 60 python3 config/boot_report.py write --refresh 2>&1 || echo "boot report rc=$?"
+    else
+      timeout 60 python3 config/boot_report.py write 2>&1 || echo "boot report rc=$?"
+      touch /tmp/boot-report.stamp
+    fi
     CHANGED="$(git status --porcelain -- . ':(exclude).hermes-memory' ':(exclude)outbox' 2>/dev/null
       find .hermes-memory -type f -newer "$MARKER" \
         ! -path "$HEARTBEAT" ! -path "$MARKER" ! -path '*browser-profile*' ! -name '*.log' \
