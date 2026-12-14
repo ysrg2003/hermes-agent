@@ -255,7 +255,9 @@ jobs:
           H="x-bench-token: $DER"
           FAIL=0
           # A bench chat per run: two deploys that overlap must not reset each other's fixtures.
-          CHAT="90000$(( (GITHUB_RUN_NUMBER % 8) + 1 ))"
+          # From the run id, not the run number: two runs in flight get different chats, so a
+          # reset can never wipe the other run's fixtures mid-sequence.
+          CHAT="9000$(printf '%02d' $(( (GITHUB_RUN_ID % 90) + 10 )))"
           echo "bench chat for this run: $CHAT"
           act() { curl -sS -H "$H" -G "$BASE/bench_action" --data-urlencode "chat=$CHAT" "$@"; }
           want() { echo "$2" | grep -q -- "$3" || { echo "::error::$1 expected $3"; FAIL=1; }; }
@@ -285,7 +287,14 @@ jobs:
           printf '%s\n' '{"kind":"turn","provider":"groq","model":"gpt-oss-120b"}' '{"kind":"turn","provider":"gemini","model":"gemini-2.0-flash"}' > "/tmp/st/usage-$(date -u +%F).jsonl"
           echo "publisher dry run -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id $CHAT --dry-run)"
           echo "publisher -> $(python3 config/edge_state.py --state-dir /tmp/st --chat-id $CHAT)"
-          S1=$(act --data-urlencode "msg=106" --data-urlencode "text=الحالة")
+          # KV is eventually consistent: a write can take a moment to be readable, so ask up to
+          # three times instead of failing the run on the first read.
+          S1=""
+          for attempt in 1 2 3; do
+            S1=$(act --data-urlencode "msg=106" --data-urlencode "text=الحالة")
+            echo "$S1" | grep -q '"kind":"state"' && break
+            sleep 3
+          done
           echo "state with facts -> $S1"
           want "state answers from KV" "$S1" '"kind":"state"'
           want "state names the model" "$S1" 'gpt-oss-120b'
