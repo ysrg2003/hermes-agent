@@ -1100,6 +1100,23 @@ export default {
       return;
     }
 
+    // Permanent session: keep ONE successor queued behind the live session, so the handoff
+    // costs a boot instead of a boot plus a cron wait. This lives here, not in
+    // session_chain.yml, because that workflow's cron has fired three times in two days while
+    // this tick runs every five minutes. A paused bot gets no successor: /stop must mean stop.
+    const running = allRuns.filter(r => r.status === "in_progress");
+    const queued = allRuns.filter(r => r.status === "pending" || r.status === "queued" || r.status === "waiting");
+    if (running.length === 1 && queued.length === 0) {
+      if (await vaultPaused(ghHeaders)) {
+        console.log("successor: paused, not arming");
+      } else {
+        const armed = await dispatchSession(ghRepoApi, ghHeaders, "", "chain_successor");
+        console.log("successor: running=" + running.length + " queued=0 dispatched=" + (armed ? "sent" : "FAILED"));
+      }
+    } else {
+      console.log("successor: running=" + running.length + " queued=" + queued.length + " nothing to do");
+    }
+
     if (activeRun) {
       console.log("tick: verdict=live run=" + activeRun.id + " status=" + activeRun.status);
       console.log("watchdog: run " + activeRun.id + " is " + activeRun.status + ", nothing to do");
