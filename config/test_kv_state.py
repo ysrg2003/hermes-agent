@@ -134,8 +134,38 @@ with tempfile.TemporaryDirectory() as d:
     check("an index naming a session this store lacks falls back and still proves chat",
           sid in ("S-new", "S-key"), (sid, err))
 
+# --- binding by the bot's own last outgoing message -------------------------------------------
+with tempfile.TemporaryDirectory() as d:
+    db = os.path.join(d, "state.db")
+    make_db(db)
+    c = sqlite3.connect(db)
+    c.execute("ALTER TABLE messages ADD COLUMN platform_message_id TEXT")
+    # The reply the bot actually sent, recorded in a session the index does not name.
+    c.execute("INSERT INTO sessions (id, chat_id, started_at, last_activity_at) VALUES ('local-reply',NULL,1000,1000)")
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp, platform_message_id) "
+              "VALUES ('local-reply','assistant','the reply the bot sent',1000,1198)")
+    c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('local-reply','user','his next message',1100)")
+    c.commit(); c.close()
+
+    conn = sqlite3.connect("file:%s?mode=ro" % db, uri=True)
+    conn.row_factory = sqlite3.Row
+    sid, how = K.session_by_outgoing(conn, 1198, 1000.0)
+    conn.close()
+    check("the session that wrote the outgoing message is found by its id", sid == "local-reply", (sid, how))
+    check("the binding names how it was made", "message id" in (how or ""), how)
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=1000.0, outgoing_msg_id=1198)
+    check("the outgoing-message binding is used before the chat match",
+          sid == "local-reply" and not err, (sid, err))
+    check("its later turns come back", turns and any("his next message" in t["text"] for t in turns), turns)
+
+    # A message id the store does not know falls back to the assistant turn near the timestamp.
+    sid2, how2 = K.session_by_outgoing(
+        sqlite3.connect("file:%s?mode=ro" % db, uri=True), 424242, 1000.0)
+    check("an unknown id falls back to the assistant turn at that moment", sid2 == "local-reply", (sid2, how2))
+
 print()
 if FAILS:
     print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
     sys.exit(1)
-print("all cases pass (with candidate selection and index binding)")
+print("all cases pass (with candidate selection, index binding and outgoing-message binding)")
