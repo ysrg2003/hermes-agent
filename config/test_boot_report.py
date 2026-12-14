@@ -38,7 +38,10 @@ with tempfile.TemporaryDirectory() as mem:
         {"id": "g3", "title": "Closed", "status": "done", "watch": {"kind": "http_ok"}},
     ]}, open(os.path.join(mem, "goals.json"), "w"))
     with open(os.path.join(mem, "session-logs", "save_loop.log"), "w") as fh:
+        fh.write("=== save-loop tick 2026-12-14T01:00:00Z ===\n")
         fh.write("tick: ok\nedge snapshot: off (EDGE_SNAPSHOT_WRITE is not 1)\n")
+        fh.write("profile save rc=1\n")
+        fh.write("=== save-loop tick 2026-12-14T02:00:00Z ===\n")
         fh.write("goals check rc=1\n")
     os.environ.pop("EDGE_SNAPSHOT_WRITE", None)
     text = B.build(mem)
@@ -49,6 +52,11 @@ with tempfile.TemporaryDirectory() as mem:
     check("writer off is stated", "writer is off" in text)
     check("the save loop's own line is quoted", "edge snapshot: off" in text)
     check("an error line is surfaced", "goals check rc=1" in text)
+    check("each error carries the tick it happened in",
+          "last seen in tick 2026-12-14T02:00:00Z: goals check rc=1" in text, text)
+    check("an older error keeps its own tick, so it cannot read as current",
+          "last seen in tick 2026-12-14T01:00:00Z: profile save rc=1" in text)
+    check("the newest tick is printed", "newest tick in the log: 2026-12-14T02:00:00Z" in text)
 
     os.environ["EDGE_SNAPSHOT_WRITE"] = "1"
     check("writer on is stated", "writer is on" in text or "writer is on" in B.build(mem))
