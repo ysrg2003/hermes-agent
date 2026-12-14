@@ -302,7 +302,12 @@ def candidates(data, provider, now=None):
     else:
         seed = SEED.get(provider) or {}
         pool = list(seed.get("models") or [])
-    return [m for m in pool if not is_dead(data, provider, m, now)]
+    # The seed's dead list is a hard rule, not a hint: a stored pool can still name a model the
+    # provider withdrew (the pool was written before the withdrawal, and is_dead only knows about
+    # failures recorded at runtime). filter_listed applies the same rule to fresh listings, so a
+    # model withdrawn last week could not come back through a stale stored pool - except here.
+    seed_dead = set((SEED.get(provider) or {}).get("dead") or [])
+    return [m for m in pool if m not in seed_dead and not is_dead(data, provider, m, now)]
 
 
 def filter_listed(provider, listed):
