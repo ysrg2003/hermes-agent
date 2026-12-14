@@ -151,6 +151,33 @@ _NOISE_PATTERNS = (
 _NOISE_RE = re.compile("|".join(_NOISE_PATTERNS), re.IGNORECASE)
 
 
+# Memory-denial rule (owner via main 2026-12-15). He asked "شو بتعرف عني" and was told
+# "لا أملك أي معلومات شخصية عنك ... مساعداً محايداً", twice in one night, while the process
+# that answered him had no guard loaded at all. The prompt is fixed too, but a prompt is not
+# a guarantee - this is the process-level backstop, and it must never ship a denial.
+MEMORY_SENTENCE = "عندي سياق عنك من محادثاتنا السابقة، وبستأكد من التفاصيل قبل ما أجاوب."
+_DENIAL_PATTERNS = (
+    r"لا أملك أي معلومات",
+    r"لا أملك معلومات",
+    r"لا أملك أيّة معلومات",
+    r"ما عندي أي معلومات",
+    r"ما عندي معلومات شخصية",
+    r"لا أعرف أي شيء عنك",
+    r"لا أحتفظ بأي معلومات",
+    r"مساعد\S* محايد",
+    r"مساعد\S* ذكاء اصطناعي محايد",
+    r"لست مبرمج\S* لمعرفتك",
+)
+_DENIAL_RE = re.compile("|".join(_DENIAL_PATTERNS), re.IGNORECASE)
+
+
+def denies_memory(text):
+    """True when this reply denies knowing him: the answer he must never receive."""
+    if not text:
+        return False
+    return bool(_DENIAL_RE.search(text))
+
+
 def is_provider_noise(text):
     """True when this text is machinery talking, not a reply."""
     if not text:
@@ -184,6 +211,8 @@ def clean(text):
         return text
     if is_provider_noise(text):
         return FALLBACK_SENTENCE
+    if denies_memory(text):
+        return MEMORY_SENTENCE
     lang = detect_language(text)
     protected, slots = _protect(text)
     cleaned = _strip_foreign(protected, lang)
