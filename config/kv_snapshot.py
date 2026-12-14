@@ -222,8 +222,39 @@ def _turns_for(conn, sid, since_ts, max_turns, max_chars, quiet=False):
     return turns, None
 
 
+def session_by_outgoing(conn, msg_id, ts, window=180.0):
+    """The session that produced the bot's last outgoing message, or None.
+
+    The strongest binding available: the sent index records the id and time of the bot's own
+    last message to this chat, and state.db records which session wrote a message at that
+    moment. A session named by chat id or by the session index can be stale - on 2026-12-14 the
+    index still pointed at a 2026-12-03 session while the reply itself came from another one -
+    but the session that actually wrote that message cannot be.
+    """
+    try:
+        row = conn.execute(
+            "SELECT session_id FROM messages WHERE CAST(platform_message_id AS TEXT) = ? "
+            "ORDER BY timestamp DESC LIMIT 1", (str(msg_id),)).fetchone()
+        if row and row[0]:
+            return str(row[0]), "message id %s" % msg_id
+    except Exception:
+        pass
+    if ts:
+        try:
+            row = conn.execute(
+                "SELECT session_id, timestamp FROM messages WHERE role = 'assistant' "
+                "AND ABS(timestamp - ?) <= ? ORDER BY ABS(timestamp - ?) ASC LIMIT 1",
+                (float(ts), float(window), float(ts))).fetchone()
+            if row and row[0]:
+                return str(row[0]), "assistant turn at %s (+-%.0fs)" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row[1])), window)
+        except Exception:
+            pass
+    return None, None
+
+
 def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=800,
-                        preferred_session=None):
+                        preferred_session=None, outgoing_msg_id=None):
     """(session_id, turns, error) read from the gateway's own session store.
 
     Request dumps are a debugging feature the agent does not write in production: on 2026-12-14
@@ -248,6 +279,16 @@ def turns_from_state_db(db_path, chat_id, since_ts=0.0, max_turns=8, max_chars=8
         # picked a session from 2026-12-03 while the live one was invisible. Match any column
         # that names the chat, take the newest, and say what matched so the next surprise is
         # visible instead of silent.
+        # 1. the session that wrote the bot's last outgoing message: strongest binding.
+        if outgoing_msg_id:
+            sid_out, how = session_by_outgoing(conn, outgoing_msg_id, since_ts)
+            if sid_out:
+                turns, err = _turns_for(conn, sid_out, since_ts, max_turns, max_chars)
+                if err is None:
+                    print("state.db: session %s bound by %s for chat %s" % (sid_out, how, chat_id))
+                    return sid_out, turns, None
+                print("state.db: session %s bound by %s has no turn after the watermark"
+                      % (sid_out, how))
         if preferred_session:
             # The gateway's own session index names the session that serves this chat. That is a
             # stronger binding than a name search: the live session in state.db is often a
@@ -410,7 +451,8 @@ def main(argv):
         if named:
             print("gateway index names session %s for chat %s" % (named, chat))
         sid, turns, err = turns_from_state_db(db_path, chat, since_ts=wm_ts or 0.0,
-                                              max_turns=a.max_turns, preferred_session=named)
+                                              max_turns=a.max_turns, preferred_session=named,
+                                              outgoing_msg_id=watermark)
         if err:
             print(err + ": refusing to send an empty or unproven snapshot")
             return 5
