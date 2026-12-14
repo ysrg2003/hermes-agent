@@ -26,6 +26,15 @@ touch "$MARKER"
 # config, plugins) counts, so an unknown new file fails SAFE (it is saved). The first paths
 # detected are logged so the rule can be audited. Every 6th tick (hourly) the logs are synced
 # even with no change so session-logs reach the vault; that is labelled in the log.
+# One loop per host. A tick log from 2026-12-14 shows two loops running at once - one from
+# inside the container ("indexed 10 file(s) under /opt/data/workspace/...") and one from the
+# runner ("... under /home/runner/work/...") - both appending to the same save log. Whichever
+# starts second exits instead of duplicating every save.
+exec 9>/tmp/save_loop.instance.lock
+if ! flock -n 9; then
+  echo "save loop already running on this host; this one exits"
+  exit 0
+fi
 TICKN=0
 while true; do
   sleep 600
@@ -45,9 +54,17 @@ while true; do
       timeout 120 python3 config/goals.py check 2>&1 || echo "goals check rc=$?"
       touch "$GSTAMP"
     fi
+    # The agent writes its request dumps under its own HOME, which is not always
+    # .hermes-memory/sessions. Pick the first candidate that actually holds a dump, and say
+    # which one was used, so "no dump found" can never again be a path mistake.
+    SESS_DIR=""
+    for cand in .hermes-memory/sessions .hermes-memory/.hermes/sessions "${HOME:-/opt/data}/.hermes/sessions" "${HOME:-/opt/data}/sessions"; do
+      if ls "$cand"/request_dump_*.json >/dev/null 2>&1; then SESS_DIR="$cand"; break; fi
+    done
     if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
+      echo "edge snapshot: sessions dir=${SESS_DIR:-none found}"
       timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
-        --sessions-dir .hermes-memory/sessions \
+        --sessions-dir "${SESS_DIR:-.hermes-memory/sessions}" \
         --sent-index .hermes-memory/state/rich_sent_index.json \
         --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
     else
@@ -108,7 +125,12 @@ while true; do
       touch "$MARKER"
     fi
     # Browser profile save outside the lock: a slow chrome profile dump must never hold the
-    # lock the flush needs.
+    # lock the flush needs. The default profile path (/opt/data/browser-profile) only exists
+    # inside the container; on the runner the same profile is .hermes-memory/browser-profile.
+    # Without this the runner-side loop failed every tick with "no profile dir".
+    if [ ! -d "${BROWSER_PROFILE_DIR:-/opt/data/browser-profile}" ] && [ -d .hermes-memory/browser-profile ]; then
+      export BROWSER_PROFILE_DIR="$(pwd)/.hermes-memory/browser-profile"
+    fi
     timeout 180 bash config/browser.sh save 2>&1 || echo "profile save rc=$?"
   } >> "$SAVELOG" 2>&1
 done
