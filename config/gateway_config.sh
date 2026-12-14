@@ -28,6 +28,41 @@ cp "$GWCFG" "$TARGET"
 sed -i -E 's/^  default: fast-model/  default: build-model/' "$TARGET"
 sed -i '/^fallback_providers:/a\  - provider: free-router\n    model: build-model' "$TARGET"
 echo "gateway config: restored from $(basename "$GWCFG") ($(wc -c < "$TARGET") bytes)"
+# A restored backup predates any model that was withdrawn after it was saved, and every first
+# turn then pays a 404 before the router falls back (2026-12-14: gemini-2.5-pro, twice in his
+# chat). The restore must not carry a dead id forward: rewrite it to a live one and say so.
+python3 - <<'PYEOF'
+import re
+
+DEAD = {
+    "gemini-2.5-pro": "gemini-4-hydrogen",
+    "gemini-2.5-flash": "gemini-3.8-flash",
+    "gemini-2.0-flash": "gemini-3.8-flash",
+    "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
+}
+path = ".hermes-memory/config.yaml"
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+hits = []
+
+
+def fix(m):
+    val = m.group(2)
+    new = DEAD.get(val)
+    if not new:
+        return m.group(0)
+    hits.append("%s -> %s" % (val, new))
+    return m.group(1) + new
+
+
+fixed = re.sub(r"^(\s*(?:model|default)\s*:\s*)([A-Za-z0-9._/-]+)\s*$", fix, text, flags=re.M)
+if fixed != text:
+    open(path, "w").write(fixed)
+print("gateway config dead-model rewrite: " + (", ".join(sorted(set(hits))) if hits else "none found"))
+PYEOF
+
 echo "gateway config route:"; sed -n '/^model:/,/^providers:/p' "$TARGET"
 echo "gateway config fallbacks:"; sed -n '/^fallback_providers:/,/^$/p' "$TARGET"
 
