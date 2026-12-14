@@ -17,6 +17,8 @@
 // The 2026-12-06 rule stands: this file still never cancels a hermes.yml run. The cancel
 // authority stays in session_chain.yml, which only cancels a run whose gateway step has
 // already completed and sat past five minutes.
+import { buildMessages, afterFastAnswer, needsWork } from "./answer_first.mjs";
+
 const VAULT_API = "https://api.github.com/repos/ysrg2003/hermes-agent-vault/contents/";
 const OUTAGE_PATH = ".hermes-memory/watchdog/worker-state.json";
 
@@ -313,50 +315,52 @@ function edgeEnabled(env) {
   return Boolean(env.HERMES_CONTEXT && env.EDGE_MODEL_KEY && env.EDGE_MODEL);
 }
 
-// Decide, without answering and without side effects, whether the edge may speak.
-// Reasons are short and safe to log: they name a condition, never user content.
+// Decide what the edge may CLAIM, without answering and without side effects. Answering is no
+// longer gated: the edge always answers ordinary text, and this only says whether it can prove
+// it holds this conversation (proven) or must answer additively (unproven). Reasons are short
+// and safe to log: they name a condition, never user content.
 async function edgePlan(env, chatId, messageId, text) {
-  if (!env.HERMES_CONTEXT) return { ok: false, reason: "no_context_binding" };
   if (!env.EDGE_MODEL_KEY || !env.EDGE_MODEL) return { ok: false, reason: "no_model_key" };
   if (typeof text !== "string" || !text.trim()) return { ok: false, reason: "empty_text" };
   if (text.length > 600) return { ok: false, reason: "long_text" };
   if (text.startsWith("/")) return { ok: false, reason: "command" };
+  if (!env.HERMES_CONTEXT) return { ok: true, proven: false, context: {}, reason: "no_context_binding" };
   let raw;
   try {
     raw = await env.HERMES_CONTEXT.get(EDGE_KEY_PREFIX + chatId);
   } catch (e) {
-    return { ok: false, reason: "kv_read_failed" };
+    return { ok: true, proven: false, context: {}, reason: "kv_read_failed" };
   }
-  if (!raw) return { ok: false, reason: "no_snapshot" };
+  if (!raw) return { ok: true, proven: false, context: {}, reason: "no_snapshot" };
   let snap;
   try {
     snap = JSON.parse(raw);
   } catch (e) {
-    return { ok: false, reason: "snapshot_unreadable" };
+    return { ok: true, proven: false, context: {}, reason: "snapshot_unreadable" };
   }
-  if (!snap || typeof snap !== "object") return { ok: false, reason: "snapshot_unreadable" };
+  if (!snap || typeof snap !== "object") return { ok: true, proven: false, context: {}, reason: "snapshot_unreadable" };
   // Chat-scoped: a snapshot that names another chat is not this chat's context.
-  if (String(snap.chat_id) !== String(chatId)) return { ok: false, reason: "chat_mismatch" };
+  if (String(snap.chat_id) !== String(chatId)) return { ok: true, proven: false, context: {}, reason: "chat_mismatch" };
   // Continuity is proved by the watermark, not by a clock: KV can serve a value that is a
   // minute stale in another colo, so a fresh written_at would prove nothing. The snapshot
   // must be exactly one turn behind this message, which is the only case where the model
   // sees the same conversation the thin job would.
   const last = Number(snap.last_inbound_msg_id);
   if (!Number.isFinite(last) || last !== Number(messageId) - 1) {
-    return { ok: false, reason: "watermark_gap" };
+    // A gap means the turns in KV are not provably this conversation's latest state, so only
+    // the summary survives, labelled as possibly stale by the prompt. The answer still goes
+    // out, and the slow path is dispatched to produce the authoritative one.
+    const staleCtx = {};
+    if (snap.summary !== undefined) staleCtx.summary = snap.summary;
+    return { ok: true, proven: false, context: staleCtx, reason: "watermark_gap" };
   }
   const ctx = {};
   for (const f of EDGE_ALLOWED_FIELDS) if (snap[f] !== undefined) ctx[f] = snap[f];
-  return { ok: true, context: ctx };
+  return { ok: true, proven: true, context: ctx, reason: "watermark_match" };
 }
 
 async function edgeAnswer(env, plan, text) {
-  const messages = [];
-  if (plan.context.summary) messages.push({ role: "system", content: String(plan.context.summary).slice(0, 4000) });
-  for (const t of (plan.context.turns || []).slice(-6)) {
-    if (t && t.role && t.text) messages.push({ role: t.role === "assistant" ? "assistant" : "user", content: String(t.text).slice(0, 2000) });
-  }
-  messages.push({ role: "user", content: text });
+  const messages = buildMessages(plan, text);
   const res = await fetch(env.EDGE_MODEL_URL || "https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + env.EDGE_MODEL_KEY },
@@ -430,7 +434,11 @@ export default {
     // of inferred from the code.
     if (url.pathname === "/selftest" && request.method === "GET") {
       const plan = await edgePlan(env, url.searchParams.get("chat") || "0", url.searchParams.get("msg") || "1", url.searchParams.get("text") || "hello");
-      return new Response(JSON.stringify({ edge_enabled: edgeEnabled(env), would_answer: plan.ok, reason: plan.reason || null }), {
+      const verdict = plan.ok ? afterFastAnswer(plan, url.searchParams.get("text") || "hello") : null;
+      return new Response(JSON.stringify({
+        edge_enabled: edgeEnabled(env), would_answer: plan.ok, reason: plan.reason || null,
+        claim: verdict ? verdict.claim : null, follow_up: verdict ? verdict.dispatchSlow : null
+      }), {
         status: 200, headers: { "Content-Type": "application/json" }
       });
     }
@@ -463,9 +471,11 @@ export default {
       }
       const ans = await edgeAnswer(env, plan, text);
       const t2 = Date.now();
+      const verdict = afterFastAnswer(plan, text);
       return new Response(JSON.stringify({
         ok: ans.ok, status: ans.status || null, gate_ms: t1 - t0, model_ms: t2 - t1,
-        total_ms: t2 - t0, reply_len: (ans.reply || "").length
+        total_ms: t2 - t0, reply_len: (ans.reply || "").length,
+        claim: verdict.claim, follow_up: verdict.dispatchSlow, gate_reason: plan.reason
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
 
@@ -515,6 +525,7 @@ export default {
     // that boots in about ten seconds instead of one that pulls a 1.1 GB image.
     // The webhook stays here, so the next message routes the same way and no
     // second poller ever exists.
+    let answeredFast = false;
     if (!needsFullSession(message)) {
       // Edge first: same context as the thin job, no job at all. A reason other than ok is
       // logged and the message falls through to the path it would have taken anyway.
@@ -527,10 +538,17 @@ export default {
             body: JSON.stringify({ chat_id: message.chat.id, text: ans.reply, reply_to_message_id: message.message_id })
           });
           if (sentEdge.ok) {
-            console.log("route=edge reason=answered chat=" + message.chat.id + " len=" + message.text.length + " reply_len=" + ans.reply.length);
-            return new Response("OK");
+            // Answer-first: the reply is out. A proven claim on plain chat ends here; anything
+            // else - unproven context, or real work - still goes to the slow path so the
+            // authoritative answer follows as a second message.
+            const verdict = afterFastAnswer(plan, message.text);
+            answeredFast = true;
+            console.log("route=edge reason=answered claim=" + verdict.claim + " follow_up=" + (verdict.dispatchSlow ? "yes" : "no") +
+              " gate=" + plan.reason + " chat=" + message.chat.id + " len=" + message.text.length + " reply_len=" + ans.reply.length);
+            if (!verdict.dispatchSlow) return new Response("OK");
+          } else {
+            console.log("route=full reason=edge_send_failed chat=" + message.chat.id);
           }
-          console.log("route=full reason=edge_send_failed chat=" + message.chat.id);
         } else {
           console.log("route=full reason=edge_model_failed status=" + ans.status + " chat=" + message.chat.id);
         }
@@ -570,26 +588,31 @@ export default {
 
     if (activeRun) {
       // Session already starting: the gateway will pick the message up from
-      // Telegram's pending queue on cold boot.
+      // Telegram's pending queue on cold boot. If the edge already answered, stay quiet -
+      // a queue notice after a real answer is noise that contradicts it.
+      if (!answeredFast) {
+        await fetch(tgBase + "/sendMessage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: message.chat.id,
+            text: "⏳ خادم Hermes قيد الإقلاع بالفعل... انتظر لحظات وسأرد عليك تلقائياً."
+          })
+        });
+      }
+      return new Response("OK");
+    }
+
+    if (!answeredFast) {
       await fetch(tgBase + "/sendMessage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: message.chat.id,
-          text: "⏳ خادم Hermes قيد الإقلاع بالفعل... انتظر لحظات وسأرد عليك تلقائياً."
+          text: "🌅 جاري إيقاظ خادم Hermes... وصلت رسالتك وسأنفذها فور الإقلاع."
         })
       });
-      return new Response("OK");
     }
-
-    await fetch(tgBase + "/sendMessage", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: message.chat.id,
-        text: "🌅 جاري إيقاظ خادم Hermes... وصلت رسالتك وسأنفذها فور الإقلاع."
-      })
-    });
 
     // Owner 54844382: a user message clears the PAUSED flag in the private
     // vault repo BEFORE dispatching, so the run's pause guard lets it through.
