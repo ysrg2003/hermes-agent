@@ -729,6 +729,9 @@ export default {
     }
 
     // State facts from the session (see statePlan above). Same derived token as /snapshot.
+    // 2026-12-14: a bare urllib user agent is refused with 403 at the edge before this code
+    // runs, so config/edge_state.py names itself (hermes-edge-state/1.0). A 403 here is
+    // therefore not a token problem - check the caller's user agent first.
     if (url.pathname === "/state" && request.method === "POST") {
       const tok = request.headers.get("x-snapshot-token") || "";
       const expect = await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL);
