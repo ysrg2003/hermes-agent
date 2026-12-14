@@ -17,6 +17,15 @@ Everything below is already on the box at 06:00 Cairo, no sign-in and no consent
 - The agent's own mailbox (AGENTMAIL) and anything it already received.
 - The repository: open work, recent commits, and the run that is currently live.
 
+## Public links are the one exception, and they must be labelled
+
+If he shares a public calendar feed or a link-shared doc, the brief may read it with
+`python3 config/google_public.py ics|doc <url>` - no sign-in, no consent, no account. Anything
+that comes from there is said so in the same sentence, every time: "[public link, not his
+account]". A public feed is not his calendar, and a shared doc is not his Drive, and the brief
+must never let the two blur. A link that is dead or no longer public returns a reason and
+nothing else; the brief says the link could not be read rather than filling the gap.
+
 ## What the brief may not claim
 
 It has no access to his Gmail, his Google Calendar, his phone, or any account of his. So it must
