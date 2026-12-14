@@ -1,7 +1,7 @@
 name: Hermes session chain
 
-# Keeps exactly one live Hermes session: as soon as no session is running, start
-# the next one. The single-session rule is the point of this file - two sessions
+# Keeps exactly one live Hermes session AND one successor queued behind it, so the
+# handoff between sessions costs a boot and nothing else. The single-session rule is the point of this file - two sessions
 # competing for hermes.yml's concurrency group is what stalled every deploy
 # earlier today, so this never dispatches while a session exists, queued or
 # running. The only wait is a two minute cool-down after a session ends, which
@@ -82,22 +82,37 @@ jobs:
             exit 0
           fi
           RUNS=$(gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=5")
-          LIVE=$(printf '%s' "$RUNS" | jq '[.workflow_runs[] | select(.status=="in_progress" or .status=="pending" or .status=="queued" or .status=="waiting")] | length')
-          echo "sessions_live_or_queued=$LIVE"
-          if [ "$LIVE" -gt 0 ]; then
-            echo "single-session rule: a session already exists, not starting another"
+          RUNNING=$(printf '%s' "$RUNS" | jq '[.workflow_runs[] | select(.status=="in_progress")] | length')
+          QUEUED=$(printf '%s' "$RUNS" | jq '[.workflow_runs[] | select(.status=="pending" or .status=="queued" or .status=="waiting")] | length')
+          echo "sessions_running=$RUNNING sessions_queued=$QUEUED"
+          # Permanent session (2026-12-14, owner via main): the successor is dispatched BEFORE
+          # the running session ends, so the handoff costs a container boot and nothing else.
+          # The old rule started a session only after the previous one finished, and only when
+          # this five-minute cron came round, so the dark window was boot + up to five minutes
+          # of cron + the cool-down. A queued run holds no extra concurrency slot: it waits
+          # behind the running one in the same group and starts the moment that one ends.
+          if [ "$RUNNING" -ge 1 ] && [ "$QUEUED" -eq 0 ]; then
+            echo "permanent session: a session is running and nothing is queued, dispatching its successor"
+            gh workflow run hermes.yml --ref main
+            sleep 5
+            gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=1" \
+              | jq -r '.workflow_runs[0] | "successor dispatched run=\(.run_number) id=\(.id) status=\(.status)"'
+            exit 0
+          fi
+          if [ "$RUNNING" -gt 0 ] || [ "$QUEUED" -gt 0 ]; then
+            echo "single-session rule: running=$RUNNING queued=$QUEUED, nothing to do"
             exit 0
           fi
           NEWEST=$(printf '%s' "$RUNS" | jq -r '.workflow_runs[0].updated_at // empty')
           if [ -n "$NEWEST" ]; then
             AGE=$(( $(date -u +%s) - $(date -u -d "$NEWEST" +%s) ))
-            echo "last_session_updated_seconds_ago=$AGE (cool-down 120s, not a gap budget)"
+            echo "last_session_updated_seconds_ago=$AGE (cool-down 120s, only when nothing is queued)"
             if [ "$AGE" -lt 120 ]; then
               echo "a session ended ${AGE}s ago, inside the two minute crash-loop cool-down"
               exit 0
             fi
           fi
-          echo "no live session: dispatching one"
+          echo "no live session and nothing queued: dispatching one"
           gh workflow run hermes.yml --ref main
           sleep 5
           gh api "repos/$REPO/actions/workflows/hermes.yml/runs?per_page=1" \
