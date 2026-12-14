@@ -85,6 +85,11 @@ while true; do
         # provably the next turn. Best effort: a failure here must never break a save.
         # Watch checks every half hour. The goals store lives inside this container, so this is
         # the only place a check can run - a separate workflow would have no store to read.
+        # Rebuild the memory index alongside the checks: it is a few hundred small files, so
+        # the rebuild is milliseconds, and a stale index answers with the vocabulary of a
+        # previous day.
+        MROOT="${HERMES_MEMORY_ROOT:-$(pwd)/.hermes-memory}"
+        timeout 60 python3 config/memory_index.py build --root "$MROOT" 2>&1 || echo "memory index rc=$?"
         GSTAMP=/tmp/goals-check.stamp
         if [ ! -f "$GSTAMP" ] || [ $(( $(date +%s) - $(date -r "$GSTAMP" +%s 2>/dev/null || echo 0) )) -ge 1800 ]; then
           timeout 120 python3 config/goals.py check 2>&1 || echo "goals check rc=$?"
