@@ -74,10 +74,21 @@ while true; do
     done
     if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
       echo "edge snapshot: sessions dir=${SESS_DIR:-none found}"
-      timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
-        --sessions-dir "${SESS_DIR:-.hermes-memory/sessions}" \
-        --sent-index .hermes-memory/state/rich_sent_index.json \
-        --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
+      if [ -n "$SESS_DIR" ]; then
+        timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
+          --sessions-dir "$SESS_DIR" \
+          --sent-index .hermes-memory/state/rich_sent_index.json \
+          --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
+      else
+        # The agent writes no request dumps in production (2026-12-14: none in any candidate
+        # directory), so the turns come from the gateway's own store instead. Same fail-closed
+        # rules: the session must belong to this chat and carry a turn newer than the watermark.
+        echo "edge snapshot: no dump found; reading turns from state.db"
+        timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-state-db \
+          --state-db .hermes-memory/state.db \
+          --sent-index .hermes-memory/state/rich_sent_index.json \
+          --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
+      fi
     else
       echo "edge snapshot: off (EDGE_SNAPSHOT_WRITE is not 1)"
     fi
