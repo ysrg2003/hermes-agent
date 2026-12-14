@@ -33,6 +33,15 @@ for var in ROUTEWAY_API_KEY RUNCRATE_API_KEY HANZO_API_KEY PLUGSKY_API_KEY CHEAP
 done
 
 # 2. Capability-First Waterfall router (LiteLLM, port 4000)
+# Ordering rule gate (owner via main 2026-12-14): the quota rule has to keep a sidelined key
+# off the head of a chain, and the build has to say the rule ran instead of "skipped". About
+# half a second; a failure is loud in the boot log but never costs the session.
+if python3 config/test_quota_order.py > /tmp/quota_tests.log 2>&1; then
+  echo "router: quota ordering tests: $(grep -c ' ok$' /tmp/quota_tests.log) passed"
+else
+  echo "router: WARNING quota ordering tests failed"
+  tail -6 /tmp/quota_tests.log
+fi
 python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
 pip install -q 'litellm[proxy]'
 litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 2>&1 | tee /tmp/litellm.log &
