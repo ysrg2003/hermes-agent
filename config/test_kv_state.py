@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Offline proofs for reading snapshot turns from the gateway's own state.db."""
+import os
+import sqlite3
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kv_snapshot as K  # noqa: E402
+
+FAILS = []
+
+
+def check(name, cond, detail=""):
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond else " " + str(detail)))
+    if not cond:
+        FAILS.append(name)
+
+
+def make_db(path):
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, chat_id TEXT, started_at REAL, last_activity_at REAL)")
+    c.execute("""CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT,
+                 role TEXT, content TEXT, timestamp REAL, active INTEGER DEFAULT 1,
+                 compacted INTEGER DEFAULT 0)""")
+    c.execute("INSERT INTO sessions VALUES ('S-old','900',100,100)")
+    c.execute("INSERT INTO sessions VALUES ('S-new','900',200,300)")
+    c.execute("INSERT INTO sessions VALUES ('S-other','555',200,300)")
+    rows = [
+        ("S-new", "user", "old turn before the watermark", 150, 1, 0),
+        ("S-new", "user", "my key is sk-abcdefghijklmnopqrstuvwx1234 by mistake", 250, 1, 0),
+        ("S-new", "assistant", "noted, I will not repeat it", 251, 1, 0),
+        ("S-new", "tool", "tool output must never be a turn", 252, 1, 0),
+        ("S-new", "assistant", "", 253, 1, 0),
+        ("S-new", "user", "inactive turn", 254, 0, 0),
+        ("S-new", "user", "compacted turn", 255, 1, 1),
+        ("S-new", "user", "after the watermark", 260, 1, 0),
+        ("S-other", "user", "another chat", 300, 1, 0),
+    ]
+    c.executemany("INSERT INTO messages (session_id, role, content, timestamp, active, compacted) VALUES (?,?,?,?,?,?)", rows)
+    c.commit()
+    c.close()
+
+
+with tempfile.TemporaryDirectory() as d:
+    db = os.path.join(d, "state.db")
+    make_db(db)
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=200.0)
+    check("newest session for the chat is used", sid == "S-new", sid)
+    check("no error on a healthy read", err is None, err)
+    texts = [t["text"] for t in turns]
+    check("turns older than the watermark are excluded", all("old turn" not in t for t in texts), texts)
+    check("tool messages are never turns", all("tool output" not in t for t in texts), texts)
+    check("empty content is skipped", all(t for t in texts))
+    check("inactive and compacted turns are skipped",
+          all("inactive" not in t and "compacted" not in t for t in texts), texts)
+    check("only this chat's session is read", all("another chat" not in t for t in texts))
+    check("a secret in a turn is redacted", all("sk-abcdefghijklmnopqrstuvwx1234" not in t for t in texts), texts)
+    check("the newest turn is present", any("after the watermark" in t for t in texts), texts)
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=99999.0)
+    check("nothing newer than the watermark refuses", err is not None and not turns, (err, turns))
+    check("the refusal names the reason", "no turn newer" in (err or ""), err)
+
+    sid, turns, err = K.turns_from_state_db(db, 12345, since_ts=0.0)
+    check("a chat with no session refuses", err is not None and "no session for chat" in err, err)
+
+    sid, turns, err = K.turns_from_state_db(os.path.join(d, "missing.db"), 900)
+    check("a missing database refuses instead of raising", err is not None, err)
+
+    sid, turns, err = K.turns_from_state_db(db, 900, since_ts=200.0, max_turns=1)
+    check("max_turns caps the payload", len(turns) == 1, len(turns))
+
+print()
+if FAILS:
+    print("%d FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
+    sys.exit(1)
+print("all cases pass")
