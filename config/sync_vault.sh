@@ -44,7 +44,12 @@ FILES_BEFORE=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null
 # carry request dumps - they are diagnostics that echo request headers, and the bot does not
 # need them restored. The gitignore line keeps them out of the vault even if a copy lands.
 printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' '.hermes-memory/sessions/request_dump_*.json' > "$VAULT_DIR/.gitignore"
+# state.db-shm and state.db-wal are SQLite's transient files: they appear and vanish under the
+# running gateway. Copying them makes `git add -A` fail with "unable to stat ... state.db-shm"
+# when one disappears mid-add, and the whole sync then pushes nothing - which is how the vault
+# stayed frozen at 04:29 while later sessions kept ticking (2026-12-14). Only state.db is state.
 rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
+  --exclude='state.db-shm' --exclude='state.db-wal' \
   --exclude='sessions/request_dump_*.json' \
   --exclude='browser-profile/' \
   --exclude='.npm/' \
@@ -74,6 +79,9 @@ if [ "${DUMPS:-0}" -gt 0 ]; then
   find "$VAULT_DIR/.hermes-memory/sessions" -maxdepth 1 -name 'request_dump_*.json' -delete 2>/dev/null || true
   echo "vault sync: removed $DUMPS request dump(s) from the vault (diagnostics, not state)"
 fi
+# Clear any transient SQLite files an earlier sync already carried in, so git add cannot trip
+# over one that vanished between the copy and the add.
+rm -f "$VAULT_DIR/.hermes-memory/state.db-shm" "$VAULT_DIR/.hermes-memory/state.db-wal" 2>/dev/null || true
 (cd "$VAULT_DIR" && python3 "$SRC/config/sanitize.py") || true
 cd "$VAULT_DIR"
 git add -A
