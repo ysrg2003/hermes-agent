@@ -697,7 +697,7 @@ export default {
           prompt_says_memory: /عندك ذاكرة/.test(up),
           safe_line_ok: deniesMemory(safeUnprovenLine()) === false,
           catches_real_bad: deniesMemory("أنا مساعد ذكاء اصطناعي محايد، وما عندي أي معلومات شخصية عنك."),
-          passes_good: deniesMemory("عندي سياق عنك، بستأكد من الجلسة الكاملة قبل ما أجاوب.")
+          flags_good_reply: deniesMemory("عندي سياق عنك، بستأكد من الجلسة الكاملة قبل ما أجاوب.")
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       const plan = await edgePlan(env, url.searchParams.get("chat") || "0", url.searchParams.get("msg") || "1", url.searchParams.get("text") || "hello");
