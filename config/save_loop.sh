@@ -34,9 +34,25 @@ while true; do
     echo "=== save-loop tick $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
     # Local liveness marker, never a reason to commit.
     date -u +%Y-%m-%dT%H:%M:%SZ > "$HEARTBEAT"
-    # Boot report: the boot path's own evidence in a file anyone can read, because the run log
-    # viewer does not hand it out. First tick writes it, later ticks refresh it in place so the
-    # served-model line fills in once a turn lands. Best effort: it must never cost a save.
+    # Periodic work that must run on quiet ticks too. The vault sync below only fires when
+    # something changed, so anything on a schedule lives here instead of inside that branch:
+    # rebuild the recall index, run the goal watches, gate the edge writer, and only then write
+    # the boot report - so the report shows the results of those steps, not their absence.
+    MROOT="${HERMES_MEMORY_ROOT:-$(pwd)/.hermes-memory}"
+    timeout 60 python3 config/memory_index.py build --root "$MROOT" 2>&1 || echo "memory index rc=$?"
+    GSTAMP=/tmp/goals-check.stamp
+    if [ ! -f "$GSTAMP" ] || [ $(( $(date +%s) - $(date -r "$GSTAMP" +%s 2>/dev/null || echo 0) )) -ge 1800 ]; then
+      timeout 120 python3 config/goals.py check 2>&1 || echo "goals check rc=$?"
+      touch "$GSTAMP"
+    fi
+    if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
+      timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
+        --sessions-dir .hermes-memory/sessions \
+        --sent-index .hermes-memory/state/rich_sent_index.json \
+        --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
+    else
+      echo "edge snapshot: off (EDGE_SNAPSHOT_WRITE is not 1)"
+    fi
     if [ -f /tmp/boot-report.stamp ]; then
       timeout 60 python3 config/boot_report.py write --refresh 2>&1 || echo "boot report rc=$?"
     else
@@ -88,30 +104,6 @@ while true; do
         # Private vault repo (hermes-agent-vault): full state mirror -
         # state.db, memories, session logs, credentials registry.
         timeout 240 bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
-        # Edge snapshot: the session writes what the fast path reads. The watermark is the
-        # last outgoing message id recorded for this chat in the sent index. Telegram ids are
-        # per-chat and monotonic in both directions, so an incoming message one higher is
-        # provably the next turn. Best effort: a failure here must never break a save.
-        # Watch checks every half hour. The goals store lives inside this container, so this is
-        # the only place a check can run - a separate workflow would have no store to read.
-        # Rebuild the memory index alongside the checks: it is a few hundred small files, so
-        # the rebuild is milliseconds, and a stale index answers with the vocabulary of a
-        # previous day.
-        MROOT="${HERMES_MEMORY_ROOT:-$(pwd)/.hermes-memory}"
-        timeout 60 python3 config/memory_index.py build --root "$MROOT" 2>&1 || echo "memory index rc=$?"
-        GSTAMP=/tmp/goals-check.stamp
-        if [ ! -f "$GSTAMP" ] || [ $(( $(date +%s) - $(date -r "$GSTAMP" +%s 2>/dev/null || echo 0) )) -ge 1800 ]; then
-          timeout 120 python3 config/goals.py check 2>&1 || echo "goals check rc=$?"
-          touch "$GSTAMP"
-        fi
-        if [ "${EDGE_SNAPSHOT_WRITE:-0}" = "1" ]; then
-          timeout 60 python3 config/kv_snapshot.py --enable-write --from-sent-index --from-dumps \
-            --sessions-dir .hermes-memory/sessions \
-            --sent-index .hermes-memory/state/rich_sent_index.json \
-            --sessions-index .hermes-memory/sessions/sessions.json 2>&1 || echo "edge snapshot rc=$?"
-        else
-          echo "edge snapshot: off (EDGE_SNAPSHOT_WRITE is not 1)"
-        fi
       ' 2>&1 || echo "tick: git_sync lock busy, save skipped this tick"
       touch "$MARKER"
     fi
