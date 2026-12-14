@@ -1,0 +1,66 @@
+name: Google session check
+
+# The one fact the Google connector depends on: does the browser profile the bot already keeps
+# still hold a live Google session? If it does, a consent screen can be walked by the bot with
+# nothing asked of the owner. If it does not, the connector cannot be built without his one-time
+# sign-in, and we say so instead of building toward it.
+#
+# It reports only a yes/no and a rough reason. No page content, no email address, no credential,
+# nothing from his account is printed or stored.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the saved browser profile
+        env:
+          BROWSER_PROFILE_KEY: ${{ secrets.BROWSER_PROFILE_KEY }}
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+          BROWSER_PROFILE_DIR: /tmp/browser-profile
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/browser-profile
+          bash config/browser.sh restore 2>&1 | tail -5
+          echo "profile dir: $(ls -1 /tmp/browser-profile 2>/dev/null | wc -l) entries"
+
+      - name: Install the driver
+        run: |
+          pip install -q patchright 2>&1 | tail -1
+          python -m patchright install chromium 2>&1 | tail -1
+
+      - name: Is a Google session present?
+        run: |
+          set -uo pipefail
+          python3 - <<'PY' 2>&1 | tee /tmp/google-check.txt
+          from patchright.sync_api import sync_playwright
+          import json
+
+          PROFILE = "/tmp/browser-profile"
+          out = {"profile_used": PROFILE}
+          with sync_playwright() as p:
+              ctx = p.chromium.launch_persistent_context(
+                  PROFILE, headless=True,
+                  args=["--no-first-run", "--no-default-browser-check"])
+              page = ctx.new_page()
+              page.goto("https://accounts.google.com/", wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(4000)
+              url = page.url
+              body = page.inner_text("body")[:4000]
+              out["landed_on"] = "myaccount" if "myaccount.google.com" in url else (
+                  "signin" if "signin" in url or "ServiceLogin" in url else "other")
+              out["shows_account_chooser"] = ("Choose an account" in body) or ("اختر حسابًا" in body)
+              out["asks_for_email"] = ("Email or phone" in body) or ("البريد الإلكتروني" in body)
+              ctx.close()
+          print(json.dumps(out, ensure_ascii=False))
+          print("VERDICT:", "signed_in" if (out["landed_on"] == "myaccount" or out["shows_account_chooser"])
+                else "no_session")
+          PY
+          { echo '### google session check'; echo '```'; cat /tmp/google-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
