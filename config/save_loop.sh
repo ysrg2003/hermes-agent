@@ -35,6 +35,17 @@ if ! flock -n 9; then
   echo "save loop already running on this host; this one exits"
   exit 0
 fi
+# The host lock cannot see a loop inside the container, because /tmp differs. So also stand
+# down when the shared log shows a tick younger than the interval: whoever is already ticking
+# this log is the loop, and a second one would only interleave evidence and double the syncs.
+LAST_TICK=$(grep -o '=== save-loop tick [^ ]* ===' "$SAVELOG" 2>/dev/null | tail -1 | awk '{print $4}')
+if [ -n "$LAST_TICK" ]; then
+  LAST_EPOCH=$(date -d "$LAST_TICK" +%s 2>/dev/null || echo 0)
+  if [ "$LAST_EPOCH" -gt 0 ] && [ $(( $(date +%s) - LAST_EPOCH )) -lt 500 ]; then
+    echo "another save loop ticked this log at $LAST_TICK; this one stands down"
+    exit 0
+  fi
+fi
 TICKN=0
 while true; do
   sleep 600
