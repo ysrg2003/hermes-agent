@@ -350,7 +350,7 @@ jobs:
                 hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
                 TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
               else
-                # A chat's remembered /model can name a withdrawn id; rewrite it before boot.
+                # A remembered /model value can name a withdrawn id: rewrite it before boot.
                 python3 config/rewrite_chat_models.py 2>&1 | tee -a "$GWLOG" || true
                 hermes gateway run 2>&1 | tee "$GWLOG"
               fi
