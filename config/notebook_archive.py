@@ -35,13 +35,40 @@ MAX_TEXT = 200000
 
 
 def _config_candidates():
+    """Every place the session's config has been seen, cwd last.
+
+    A hook subprocess does not inherit the repo as its working directory, so a cwd-only
+    lookup silently found nothing and the archive did nothing at all on the first turn.
+    """
     home = os.path.expanduser("~")
-    return [
-        os.path.join(os.getcwd(), ".hermes-memory", "config.yaml"),
-        os.path.join(home, ".hermes-memory", "config.yaml"),
-        "/opt/data/.hermes-memory/config.yaml",
+    cands = [
         "/opt/data/config.yaml",
+        "/opt/data/.hermes-memory/config.yaml",
+        "/opt/data/workspace/.hermes-memory/config.yaml",
+        "/opt/data/hermes-vault/.hermes-memory/config.yaml",
+        os.path.join(home, ".hermes-memory", "config.yaml"),
+        os.path.join(home, "config.yaml"),
+        os.path.join(os.getcwd(), ".hermes-memory", "config.yaml"),
     ]
+    out = []
+    for c in cands:
+        if c and c not in out:
+            out.append(c)
+    return out
+
+
+def _fallback_log():
+    """Where to write when no config was found, so a silent no-op cannot happen again."""
+    for d in ("/opt/data/workspace/.hermes-memory/logs",
+              "/opt/data/hermes-vault/.hermes-memory/logs",
+              "/opt/data/.hermes-memory/logs",
+              os.path.join(os.getcwd(), ".hermes-memory", "logs")):
+        try:
+            os.makedirs(d, exist_ok=True)
+            return os.path.join(d, "archive.log")
+        except Exception:
+            continue
+    return ""
 
 
 def _load_archive_config():
@@ -157,7 +184,15 @@ def _resolve_notebook(token, name):
 
 def main():
     enabled, name, log_path = _load_archive_config()
+    if not log_path:
+        log_path = _fallback_log()
+        _log(log_path, "%s invoked but no config with a notebook_archive block was found "
+                       "(looked in %s)" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                           ", ".join(_config_candidates())))
+        return 0
     if not enabled:
+        _log(log_path, "%s invoked, archive disabled in config" %
+             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         return 0
     if not name:
         _log(log_path, "%s FAILED notebook_archive.notebook_name is empty" %
