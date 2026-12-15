@@ -385,22 +385,28 @@ def _boot_log_paths():
     wrote under $HOME/.hermes-memory and the file never reached the vault (404 on 2026-12-15).
     Write to each candidate that exists and let the committed one win.
     """
-    bases = []
+    home = os.path.expanduser("~")
+    # The container mounts the vault's memory dir at /opt/data and sets HOME=/opt/data, so
+    # $HOME/logs IS <vault>/.hermes-memory/logs - the directory the session commits, next to
+    # gateway.log and mcp-stderr.log. $HOME/.hermes-memory is the wrong tree: it produced
+    # .hermes-memory/.hermes-memory/logs/boot.log on the 2026-12-15 boot.
+    bases = [
+        os.path.join(home, "logs"),
+        os.path.join(home, ".hermes-memory", "logs"),
+        os.path.join(os.getcwd(), ".hermes-memory", "logs"),
+    ]
     env = os.environ.get("HERMES_MEMORY_DIR")
     if env:
-        bases.append(env)
-    bases.append("/opt/data/hermes-vault/.hermes-memory")
-    bases.append(os.path.join(os.path.expanduser("~"), ".hermes-memory"))
-    bases.append(os.path.join(os.getcwd(), ".hermes-memory"))
+        bases.append(os.path.join(env, "logs"))
     out = []
-    for b in bases:
-        if not b or not os.path.isdir(b):
+    for d in bases:
+        if not d or not os.path.isdir(d):
             continue
-        p = os.path.join(b, "logs", "boot.log")
+        p = os.path.join(d, "boot.log")
         if p not in out:
             out.append(p)
     if not out:
-        out.append(os.path.join(os.path.expanduser("~"), ".hermes-memory", "logs", "boot.log"))
+        out.append(os.path.join(home, "logs", "boot.log"))
     return out
 
 
