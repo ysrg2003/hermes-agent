@@ -558,28 +558,13 @@ def _measure_boot_context(tag="boot"):
         for grp in sorted(per, key=lambda g: -per[g][1])[:12]:
             cnt, chars = per[grp]
             _boot_log("%s: toolgroup %s tools=%d schema_chars=%d" % (tag, grp, cnt, chars))
-    try:
-        sp = _find_long_string(("system_prompt", "system", "base_prompt", "instructions"))
-        if sp:
-            _boot_log("%s: system prompt chars=%d source=%s" % (tag, len(sp[1]), sp[0]))
-        else:
-            _boot_log("%s: system prompt not assembled at load - built per request" % tag)
-    except Exception:
-        pass
-    try:
-        ms = _find_message_list()
-        if ms:
-            chars = 0
-            for m in ms[1]:
-                try:
-                    chars += len(json.dumps(m, default=str))
-                except Exception:
-                    pass
-            _boot_log("%s: session store messages=%d chars=%d source=%s" % (tag, len(ms[1]), chars, ms[0]))
-        else:
-            _boot_log("%s: session store not reachable at load - no message list in sys.modules" % tag)
-    except Exception:
-        pass
+    # The sys.modules guesses found plausible-looking WRONG objects on the 14:06 boot:
+    # hermes_cli.goals.manager.JUDGE_SYSTEM_PROMPT (3,576 chars, a goal judge, not the agent's
+    # prompt) and hermes_cli.fallback_check._LIVE_PROMPT (one item). A wrong number is worse
+    # than a missing one, so neither is reported. The real anchor is the plugin context, whose
+    # attribute names are logged by config/plugins/guard/__init__.py as "boot: plugin ctx".
+    _boot_log("%s: system prompt not measured at load - assembled per request" % tag)
+    _boot_log("%s: session store not measured at load - see the plugin ctx line" % tag)
 
 
 def _schedule_boot_context_recheck(delay=150):
