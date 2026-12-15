@@ -58,6 +58,33 @@ def run_blocks(text):
     return blocks
 
 
+
+def container_scripts(text):
+    """[(line_number, script)] for every single-quoted `-lc '...'` container command.
+
+    The live-session step runs the whole gateway inside `bash -lc '<script>'`. That script is
+    a single-quoted YAML string, so ONE apostrophe anywhere inside it - including in a comment -
+    closes the string and the container dies at start with
+    "-c: line N: syntax error: unexpected end of file" (2026-12-15, an "chat's" in a comment,
+    six minutes of a dark bot). YAML parses fine; only the shell sees it. So the shell is what
+    we ask.
+    """
+    out = []
+    lines = text.split('\n')
+    i = 0
+    while i < len(lines):
+        if "-lc '" in lines[i]:
+            body = []
+            j = i + 1
+            while j < len(lines) and lines[j].strip() not in ("' &", "'"):
+                body.append(lines[j])
+                j += 1
+            out.append((i + 1, '\n'.join(body)))
+            i = j
+        i += 1
+    return out
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
     if not os.path.exists(path):
@@ -79,6 +106,21 @@ def main():
             problems.append('yaml does not parse: %s' % exc)
     except ImportError:
         print('yaml: skipped (PyYAML not installed here)')
+
+    for line_no, script in container_scripts(text):
+        if "'" in script:
+            bad = next(l for l in script.split('\n') if "'" in l)
+            problems.append(
+                "container command at line %d contains a single quote, which closes the "
+                "quoted string and kills the container at start: %s" % (line_no, bad.strip()[:90]))
+            continue
+        proc = subprocess.run(['bash', '-n'], input=script, text=True,
+                              capture_output=True)
+        if proc.returncode != 0:
+            problems.append('container command at line %d is not valid shell:\n%s'
+                            % (line_no, (proc.stderr or proc.stdout).strip()[:400]))
+        else:
+            print('container command line %d: bash -n clean' % line_no)
 
     blocks = run_blocks(text)
     if not blocks:
