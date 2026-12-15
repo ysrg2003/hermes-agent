@@ -87,8 +87,51 @@ def find(data, gid):
     return None
 
 
+PROBE_LABEL = "probe:v1"
+
+
+def _probe(url, timeout):
+    """(status, title) fetched through the edge worker, or None when it cannot be used.
+
+    Payhip answers 403 to a datacenter address while the page is up, so a runner-side check can
+    only ever say "unknown" about the one thing that is money. The worker fetches from
+    Cloudflare's egress, which is the side that does get the page. It returns only status and
+    title: no body, nothing private.
+    """
+    worker = (os.environ.get("WORKER_URL") or "").rstrip("/")
+    secret = os.environ.get("TELEGRAM_TOKEN") or ""
+    if not worker or not secret:
+        return None
+    import hashlib
+    import hmac
+    import urllib.parse
+    tok = hmac.new(secret.encode(), PROBE_LABEL.encode(), hashlib.sha256).hexdigest()
+    q = worker + "/probe?url=" + urllib.parse.quote(url, safe="")
+    req = urllib.request.Request(q, headers={"x-probe-token": tok,
+                                              "User-Agent": "hermes-goals/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read(4000).decode("utf-8", "replace") or "{}")
+    except Exception:
+        return None
+    if not data.get("ok"):
+        return None
+    return int(data.get("status") or 0), (data.get("title") or "")[:120]
+
+
+def _classify(kind, url, expect, timeout):
+    """(result, detail) for one URL, edge first, direct second."""
+    probed = _probe(url, timeout) if os.environ.get("HERMES_PROBE_VIA_EDGE", "1") != "0" else None
+    if probed is not None:
+        status, title = probed
+        if kind == "http_ok":
+            res = "ok" if 200 <= status < 400 else ("unknown" if status in (403, 429, 503) else "failed")
+            return res, "edge HTTP %d%s" % (status, (" " + title) if title else "")
+    return _watch_one(kind, url, expect, timeout)
+
+
 def _watch_one(kind, url, expect, timeout):
-    """(result, detail) for one URL."""
+    """(result, detail) for one URL, fetched directly."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -128,7 +171,7 @@ def run_watch(goal, timeout=20):
     expect = goal.get("expect")
     results = []
     for u in urls:
-        res, detail = _watch_one(kind, u, expect, timeout)
+        res, detail = _classify(kind, u, expect, timeout)
         results.append((u, res, detail))
     if any(r[1] == "failed" for r in results):
         agg = "failed"
