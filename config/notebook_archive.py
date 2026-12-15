@@ -94,7 +94,14 @@ def _load_archive_config():
                 key, _, val = stripped.strip().partition(":")
                 block[key.strip()] = val.strip().strip("\"'")
         enabled = str(block.get("enabled", "true")).lower() not in ("false", "no", "0", "off")
-        return enabled, block.get("notebook_name", ""), block.get("log", "")
+        log_path = block.get("log", "")
+        # Anchor a relative log path to the repo the config lives in, not to the hook
+        # subprocess's working directory: a hook does not run in the checkout, so a
+        # relative path wrote the line somewhere nobody would ever read it.
+        if log_path and not os.path.isabs(log_path):
+            root = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+            log_path = os.path.join(root, log_path)
+        return enabled, block.get("notebook_name", ""), log_path
     return False, "", ""
 
 
