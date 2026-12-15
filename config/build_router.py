@@ -132,14 +132,99 @@ _STRENGTH_KEYS = sorted(MODEL_STRENGTH, key=len, reverse=True)
 _STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
 
 
-PROVIDER_PRIORITY = {"cohere": 0, "nvidia": 1, "cloudflare-ai": 2, "groq": 3}
+# --- Provider order and chain shape: declared once, in config -----------------------------
+# Owner via main 2026-12-15: the order used to live only in this file, and every tier chain
+# carried every verified model of every provider. Both now come from config/router_policy.yaml
+# next to this script: `provider_order` is the single owner of who answers first, and
+# `models_per_provider` keeps one model per provider in every chain. All keys of that model
+# still appear - a key is a quota, not a model.
+_POLICY_DEFAULTS = {
+    "provider_order": ["cohere", "nvidia", "cloudflare-ai", "groq", "gemini"],
+    "models_per_provider": 1,
+}
+
+
+def _load_router_policy():
+    """Read the order and chain shape from config/router_policy.yaml.
+
+    Deliberately a two-key line parse, not a YAML import: the policy must be readable in
+    every environment this script runs in, and a missing or malformed file has to leave the
+    built-in order in place rather than cost the bot its chain.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "router_policy.yaml")
+    pol = dict(_POLICY_DEFAULTS)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+    except OSError:
+        return pol, "%s absent, built-in order" % path
+    try:
+        order = []
+        mpp = pol["models_per_provider"]
+        for line in raw.splitlines():
+            s = line.split("#", 1)[0].strip()
+            if s.startswith("provider_order:"):
+                val = s.split(":", 1)[1].strip().strip("[]")
+                order = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
+            elif s.startswith("models_per_provider:"):
+                mpp = max(1, int(s.split(":", 1)[1].strip()))
+        if order:
+            pol["provider_order"] = order
+        pol["models_per_provider"] = mpp
+        return pol, "%s read" % path
+    except Exception as exc:
+        return pol, "%s unreadable (%r), built-in order" % (path, exc)
+
+
+_POLICY, _POLICY_NOTE = _load_router_policy()
+PROVIDER_ORDER = _POLICY["provider_order"]
+PROVIDER_PRIORITY = {p: i for i, p in enumerate(PROVIDER_ORDER)}
 
 
 def provider_rank(provider):
-    """0 answers first, higher is later. gemini (and anything unlisted) is last resort."""
-    if provider == "gemini":
-        return 9
-    return PROVIDER_PRIORITY.get(provider, 5)
+    """0 answers first, higher is later. A provider missing from the order ranks after every
+    listed one; the order's own last entry (gemini today) is last resort by position."""
+    return PROVIDER_PRIORITY.get(provider, len(PROVIDER_ORDER))
+
+
+def _keep_first_models(chain, n):
+    """Keep the first n distinct models of each provider, with every key of those models."""
+    kept = {}
+    out = []
+    for c in chain:
+        prov, model = c[0], c[1]
+        pairs = kept.setdefault(prov, [])
+        if model in pairs:
+            out.append(c)
+        elif len(pairs) < n:
+            pairs.append(model)
+            out.append(c)
+    return out
+
+
+def _boot_note(line):
+    """Append one line to the vault-side boot log, same candidate paths the guard writes."""
+    home = os.path.expanduser("~")
+    paths = []
+    for base in (os.path.join(os.getcwd(), ".hermes-memory", "logs"),
+                 os.path.join(home, "logs"),
+                 os.path.join(home, ".hermes-memory", "logs")):
+        cand = os.path.join(base, "boot.log")
+        if cand not in paths:
+            paths.append(cand)
+    for path in paths:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    lines = fh.read().splitlines()[-400:]
+            except OSError:
+                lines = []
+            lines.append(str(line)[:600])
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines[-400:]) + "\n")
+        except Exception:
+            continue
 
 
 def strength_rank(model_id):
@@ -695,6 +780,21 @@ def discover_all():
             groups.sort(key=lambda g: (provider_rank(g[0][0]), strength_rank(g[0][1])))
         chains[t] = (_R.order_chain(groups, _reg) if _reg is not None
                      else [c for g in groups for c in g])
+    # One model per provider (owner via main 2026-12-15, declared in router_policy.yaml):
+    # the order is only meaningful if each provider contributes one model to a chain, so a
+    # rate-limited model moves the chain to the NEXT provider instead of to that provider's
+    # next model. Keys of the kept model all stay - each key is its own quota.
+    _per_provider = int(_POLICY.get("models_per_provider") or 1)
+    if _per_provider > 0:
+        for _t in list(chains):
+            chains[_t] = _keep_first_models(chains[_t], _per_provider)
+    print("router: policy order=%s models_per_provider=%d (%s)" % (
+        ">".join(PROVIDER_ORDER), _per_provider, _POLICY_NOTE))
+    print("router: chains after policy light=%d fast=%d heavy=%d rung(s)" % (
+        len(chains["light"]), len(chains["fast"]), len(chains["heavy"])))
+    _boot_note("router: policy order=%s models_per_provider=%d chains light=%d fast=%d heavy=%d" % (
+        ">".join(PROVIDER_ORDER), _per_provider,
+        len(chains["light"]), len(chains["fast"]), len(chains["heavy"])))
     ordered = [c for g in by_pair.values() for c in g]
     if _reg is not None:
         ordered = _R.order_chain([[c] for c in ordered], _reg)
@@ -851,6 +951,9 @@ def discover_all():
     vision_chains = {"light": [], "fast": [], "heavy": []}
     for c in vision_valid:
         vision_chains[tier(c[1])].append(c)
+    if _per_provider > 0:
+        for _t in list(vision_chains):
+            vision_chains[_t] = _keep_first_models(vision_chains[_t], _per_provider)
     vision_names = []
     for t in ["fast", "light", "heavy"]:
         for idx, (provider, model, env_key, _) in enumerate(vision_chains[t], 1):
