@@ -492,6 +492,63 @@ def _probe_session_store():
     return "%s messages=%d chars=%d" % (os.path.basename(newest), len(msgs), chars)
 
 
+def _probe_notebook():
+    """Mint a token from the stored Google credential and call notebooks.list.
+
+    Owner via main 2026-12-15: the notebook is the archive and the prompt stays small, so
+    this has to be known at every boot - whether the stored credential carries the notebook
+    scope and whether a real call answers. Prints the granted scopes and the HTTP status.
+    Never prints the token, the client secret or any response body except an error message.
+    """
+    import urllib.request
+    import urllib.parse
+    cid = os.environ.get("NOTEBOOKLM_CLIENT_ID")
+    secret = os.environ.get("NOTEBOOKLM_CLIENT_SECRET")
+    refresh = os.environ.get("NOTEBOOKLM_REFRESH_TOKEN")
+    project = os.environ.get("NOTEBOOKLM_PROJECT_ID")
+    if not (cid and secret and refresh):
+        return "not configured (NOTEBOOKLM_CLIENT_ID/SECRET/REFRESH_TOKEN absent)"
+    try:
+        data = urllib.parse.urlencode({
+            "client_id": cid, "client_secret": secret,
+            "refresh_token": refresh, "grant_type": "refresh_token",
+        }).encode()
+        req = urllib.request.Request("https://oauth2.googleapis.com/token", data=data,
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            tok = json.loads(r.read().decode() or "{}")
+    except Exception as exc:
+        return "token refresh failed: %r" % (exc,)
+    if "access_token" not in tok:
+        return "token refresh refused: %s" % json.dumps({k: v for k, v in tok.items() if k != "access_token"})[:200]
+    scope = tok.get("scope") or "(no scope field)"
+    has_notebook = "auth/notebook" in scope
+    try:
+        req2 = urllib.request.Request(
+            "https://notebook.googleapis.com/v1/notebooks",
+            headers={"Authorization": "Bearer " + tok["access_token"],
+                     "x-goog-user-project": project or ""})
+        with urllib.request.urlopen(req2, timeout=15) as r2:
+            body = r2.read().decode() or "{}"
+            status = r2.status
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        body = ""
+        try:
+            body = exc.read().decode()[:200]
+        except Exception:
+            pass
+        status = code or "error"
+    count = ""
+    try:
+        count = " notebooks=%d" % len(json.loads(body).get("notebooks", []))
+    except Exception:
+        pass
+    extra = "" if status == 200 else " body=%s" % body.replace("\n", " ")[:180]
+    return "scope_has_notebook=%s status=%s%s%s scopes=%s" % (
+        has_notebook, status, count, extra, scope[:220])
+
+
 def _boot_probes():
     """Three lines: filesystem MCP definition file, model-call process, session store."""
     _boot_log("boot: probe mcp-config = %s" % _probe(
@@ -501,6 +558,7 @@ def _boot_probes():
         _probe("ps -eo pid,ppid,args --no-headers 2>/dev/null | grep -Ei 'hermes|gateway|agent' "
                "| grep -v grep | head -6")))
     _boot_log("boot: probe session = %s" % _probe_session_store())
+    _boot_log("boot: probe notebook = %s" % _probe_notebook())
 
 
 class _BootLogHandler(object):
