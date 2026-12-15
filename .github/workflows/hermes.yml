@@ -152,8 +152,14 @@ jobs:
           PROVIDER_MARKERS = ("GEMINI", "GOOGLE", "GROQ", "OPENROUTER", "CEREBRAS", "COHERE", "MISTRAL",
                               "NVIDIA", "NVAPI", "SAMBANOVA", "CLOUDFLARE_AI", "CLOUDFLARE_KEY", "FREE_LLM_KEY")
           ALIASES = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CEREBRAS_API_KEY")
+          # Spare model keys: the router only mentions these in comments today, but they are
+          # model credentials all the same, so they belong on the runner side with the rest.
+          SPARE_PROVIDER_KEYS = ("BASETEN_API_KEY", "BAZAARLINK_API_KEY", "CHEAPLLM_API_KEY", "DAHL_API_KEY",
+                                 "GONKA_API_KEY", "HANZO_API_KEY", "INFERBASE_API_KEY", "LLMKIWI_API_KEY",
+                                 "MEGANOVA_API_KEY", "MIXLAYER_API_KEY", "PLUGSKY_API_KEY", "ROUTEWAY_API_KEY",
+                                 "RUNCRATE_API_KEY", "VLMRUN_API_KEY", "VOYAGE_API_KEY", "ZRO_API_KEY")
           def is_provider_key(name):
-              if name in ALIASES:
+              if name in ALIASES or name in SPARE_PROVIDER_KEYS:
                   return True
               if "KEY" not in name:
                   return False
