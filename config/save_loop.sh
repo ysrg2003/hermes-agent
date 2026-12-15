@@ -41,8 +41,14 @@ fi
 # duplicate that matters (two loops on one host); a second loop on the other side of the
 # container boundary is harmless because every tick is idempotent.
 TICKN=0
+# First tick early (owner via main 2026-12-15): the loop slept first, so the earliest a boot's
+# evidence reached the vault was ten minutes in, and the first tick is the one that pushes boot
+# evidence (see the boot_report/sync_vault block below). A session that died inside those ten
+# minutes lost exactly the diagnostics that matter. 90 seconds is after the gateway has written
+# its boot lines and before anything a person would notice.
+FIRST_TICK=1
 while true; do
-  sleep 600
+  if [ "${FIRST_TICK}" = "1" ]; then FIRST_TICK=0; sleep 90; else sleep 600; fi
   TICKN=$((TICKN+1))
   {
     echo "=== save-loop tick $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
