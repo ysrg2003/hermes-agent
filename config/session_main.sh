@@ -1,0 +1,332 @@
+set -a && source .hermes-memory/.env && set +a
+TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
+# Morning briefing (06:00 UTC cron) runs one-shot chat; every other event
+# (dispatch, wake chain, 6-hourly backup) runs the gateway session.
+BRIEFING_MODE=0
+EVENT_CRON=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("schedule",""))' 2>/dev/null || true)
+if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$EVENT_CRON" = "0 6 * * *" ]; then
+  if ! grep -qx "$(TZ=Africa/Cairo date +%F)" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then BRIEFING_MODE=1; fi
+fi
+# Cold-start restore (owner 54819101 "disk+RAM" model) + pause guard
+# (owner 54844382). The private vault repo carries .hermes-memory
+# (state.db, cron jobs, gateway state, memories, session logs); boot
+# remounts it so the session RESUMES instead of restarting empty.
+# A deliberate /stop records .hermes-memory/PAUSED in the vault; any
+# wake (backup cron or chain) without a user message stays dark.
+if [ -n "${HERMES_VAULT_PAT:-}" ]; then
+  rm -rf /tmp/hermes-vault-restore
+  git clone -q --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore 2>/dev/null || true
+fi
+# user_message comes from the worker; older worker versions only send
+# initial_prompt, and the chain dispatch sends neither - so a payload
+# carrying initial_prompt also means the user woke us.
+WAKE_REASON="${WAKE_REASON_EXPR}"
+if [ -z "$WAKE_REASON" ] && [ -n "${CLIENT_INITIAL_PROMPT}" ]; then WAKE_REASON="user_message"; fi
+if [ -f /tmp/hermes-vault-restore/.hermes-memory/PAUSED ]; then
+  if [ "$WAKE_REASON" = "user_message" ]; then
+    ( cd /tmp/hermes-vault-restore && rm -f .hermes-memory/PAUSED \
+      && git config user.name "Hermes Agent" && git config user.email "hermes-bot@users.noreply.github.com" \
+      && git add -A && git commit -q -m "unpause: user message" && git push -q origin main ) \
+      && echo "PAUSED cleared (user message)" || echo "pause clear failed - proceeding anyway (user message wins)"
+  else
+    echo "PAUSED flag set (deliberate /stop), wake reason '$WAKE_REASON' is not a user message - staying dark"
+    tg_send "⏸️ Hermes متوقف بطلبك (/stop). أرسل أي رسالة للبوت لإيقاظه فورًا."
+    curl -s --max-time 30 "${TG_API}/setWebhook?url=${WORKER_URL}" >/dev/null || true
+    exit 0
+  fi
+fi
+if [ -d /tmp/hermes-vault-restore/.git ]; then
+  rsync -a /tmp/hermes-vault-restore/.hermes-memory/ .hermes-memory/ && echo "vault restore: state remounted" || echo "vault restore: rsync failed"
+  # Config and prompt are CODE, not state: the restore carries last
+  # run's copies, so repo changes (fallback_providers, auxiliary
+  # routing, rules) would silently never reach the gateway. Re-apply
+  # the repo versions AFTER the restore (bug found Dec 3: the cp at
+  # boot was being overwritten by this rsync).
+  # Gateway config is CODE, not state: re-apply it after the restore (2026-12-06).
+  bash config/gateway_config.sh
+else
+  echo "vault restore: no prior state (first boot)"
+fi
+# Repo skills are the source of truth. The vault rsync above restores
+# last run's .hermes-memory/skills, which would otherwise silently
+# replace a newer repo copy (verifier 2026-12-13). Re-apply the repo
+# versions AFTER the restore and log any file that differed.
+bash config/skills_sync.sh || true
+bash config/state_inspect.sh || true
+# The Cloudflare worker holds the Telegram webhook whenever the bot
+# is dark (re-armed at every session end + its 5-min watchdog). Drop
+# it BEFORE the gateway starts or polling 409-conflicts until the
+# next user message.
+curl -s "${TG_API}/deleteWebhook" >/dev/null || true
+# CHAT_ID may hold several comma-separated Telegram chat ids; every
+# announcement must loop over them (a raw comma string is rejected).
+tg_send() {
+  local text="$1"
+  local IFS=','; local cid
+  for cid in $CHAT_ID; do
+    curl -s --max-time 15 -X POST "${TG_API}/sendMessage" -d "chat_id=${cid}" -d "text=${text}" >/dev/null
+  done
+}
+# Owner 54835925: every failure path logs error + location + timestamp
+# to session-logs/errors.log (pushed by saves/flush); critical ones
+# also alert on Telegram so postmortems never guess again.
+ERRLOG=.hermes-memory/session-logs/errors.log
+log_err() { mkdir -p .hermes-memory/session-logs; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | $1 | $2" >> "$ERRLOG"; }
+log_crit() { log_err "$1" "$2"; tg_send "🛑 خطأ ($1): $2"; }
+# Owner 54835925 experiment: pin the LIGHT chain to isolate the
+# wedged-stream pattern (light quiet-free => heavy streams at fault).
+MODEL_TIER="${MODEL_TIER_INPUT}"
+# Diagnostic, not an error: this used to be appended to errors.log, which the
+# shutdown alert then forwarded to his chat as a raw line.
+echo "MODEL_TIER=$MODEL_TIER"
+# Pin the RUNTIME copy only (.hermes-memory/config.yaml). Never touch
+# repo config/config.yaml here: the save loop commits it, so a pin
+# would leak into the standing default (happened in run 47176146222).
+# Value-agnostic match so any current default can be re-pinned.
+if [ "$MODEL_TIER" = "light" ]; then
+  sed -i -E 's/default: (heavy|fast|light)-model/default: light-model/' .hermes-memory/config.yaml 2>/dev/null || true
+  log_err model-pin "default model pinned to light-model (light chain) for this run"
+elif [ "$MODEL_TIER" = "fast" ]; then
+  sed -i -E 's/default: (heavy|fast|light)-model/default: fast-model/' .hermes-memory/config.yaml 2>/dev/null || true
+  log_err model-pin "default model pinned to fast-model (fast chain) for this run"
+fi
+
+# Routers: Free-LLM (port 4001) + LiteLLM waterfall (port 4000), with
+# a readiness gate and a live smoke test. Extracted to
+# config/start_routers.sh to keep this run block under the 20,000-char
+# guard in config/check_workflow.py.
+bash config/start_routers.sh
+FREE_ROUTER_PID=$(cat /tmp/hermes-free-llm.pid 2>/dev/null || true)
+LITELLM_PID=$(cat /tmp/hermes-litellm.pid 2>/dev/null || true)
+
+# 3. Hermes gateway in its official Docker image.
+#    Data dir inside the image is /opt/data (NOT /root/.hermes).
+#    Pre-pull so the monitor never sees a missing container as dead.
+# Prebuilt base image (weekly GHCR build bakes OS tools,
+# patchright+chromium, cloudflared). Fall back to upstream.
+echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
+IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
+# 3b. Periodic safe-save loop, started BEFORE the gateway blocks (owner via main
+# 2026-12-06). It used to be launched after `docker run` returned, so it only ever
+# ran during shutdown and never saved anything mid-session. Interval 10 minutes,
+# change-driven: a tick with no change in .hermes-memory commits and syncs nothing.
+# One deliberate session with the edge writer armed, then back off by default:
+# the flag comes from the dispatch input, never from the repo state.
+export EDGE_SNAPSHOT_WRITE="${SNAPSHOT_WRITE:-0}"
+echo "edge snapshot writer: EDGE_SNAPSHOT_WRITE=$EDGE_SNAPSHOT_WRITE (input=${SNAPSHOT_WRITE:-unset})"
+SAVELOG=.hermes-memory/session-logs/save_loop.log bash config/save_loop.sh &
+BACKUP_PID=$!
+# Session-scoped error baseline (owner via main 2026-12-15): the shutdown
+# alert counted every '| ERROR |' line in errors.log, so a stale line from
+# 2026-12-03 kept announcing "29 error line(s) this session" forever.
+wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_base || echo 0 > /tmp/hermes_err_base
+docker run --rm --name hermes-live \
+  --user hermes \
+  --network host \
+  --env-file "$(pwd)/.hermes-memory/.env" \
+  -e HOME=/opt/data \
+  -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME -e BRIEFING_MODE \
+  -e EDGE_SNAPSHOT_WRITE \
+  -e PYTHONPATH=/opt/data/workspace/config/guard \
+  -e REPO_DIR=/opt/data/workspace \
+  -e GUARD_STDOUT=1 \
+  -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
+  -e TZ=Africa/Cairo \
+  -v "$(pwd)/.hermes-memory:/opt/data" \
+  -v "$(pwd)/outbox:/opt/data/outbox" \
+  -v "$(pwd):/opt/data/workspace" \
+  -w /opt/data/workspace \
+  --entrypoint /bin/bash \
+  "$IMG" \
+  -lc '
+    # Owner 54342350: standard desktop layout - hermes user, HOME,
+    # workspace and ~/.hermes exactly like a PC install. /opt/data IS the
+    # upstream-standard home of the baked hermes user.
+    mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
+    # Owner 54330172: the agent itself commits+pushes from inside the
+    # container (uid 1001 matches the runner, so mounts are writable).
+    git config --global --add safe.directory /opt/data/workspace
+    git config --global user.name "Hermes Agent"
+    git config --global user.email "hermes-bot@users.noreply.github.com"
+    git config --global pull.rebase true
+    # Owner 55475645: raw git push/pull from the bot must just work -
+    # never ask the user for a token or a manual push. Bake the PAT
+    # (GH_TOKEN is in the container env via .env) into a credential
+    # helper so every https github remote authenticates by itself.
+    printf "#!/bin/sh\necho \"username=x-access-token\"\necho \"password=%s\"\n" "${GH_TOKEN}" > /tmp/git-cred-helper.sh && chmod 700 /tmp/git-cred-helper.sh
+    git config --global credential.helper /tmp/git-cred-helper.sh
+    # Owner via main 2026-12-04: real Chrome, headed on Xvfb, on the
+    # restored profile. CDP is opened only for the toolset to attach.
+    bash config/browser.sh launch >>/tmp/chrome.log 2>&1 || echo "browser launch rc=$?" >>/tmp/chrome.log
+    # All tools/plugins/config are baked into the GHCR image (owner
+    # 54320162) - zero runtime installs. On the upstream fallback
+    # image, extra tools are simply unavailable (degraded, not fatal).
+    set -o pipefail
+    # Tee the console into session-logs so a failed boot leaves its reason.
+    GWLOG="$HOME/workspace/.hermes-memory/session-logs/gateway-console.log"
+    # Language guard: place it before the first outbound message; its
+    # GUARD_PLACED / guard-boot lines go to this log as live proof.
+    REPO_DIR=/opt/data/workspace bash config/guard/install_guard.sh 2>&1 | tee -a "$GWLOG" || true
+    if [ "$BRIEFING_MODE" = "1" ]; then
+      hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
+      TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
+    else
+      # A remembered /model value can name a withdrawn id: rewrite it before boot.
+      MODELREWRITE=$(python3 config/rewrite_chat_models.py 2>&1 || true)
+      echo "$MODELREWRITE" | tee -a "$GWLOG"
+      echo "chat-model: $MODELREWRITE"
+      hermes gateway run 2>&1 | tee -a "$GWLOG"
+    fi
+    rc=$?
+    echo "GATEWAY_EXIT_CODE=$rc" | tee -a "$GWLOG"
+    if [ "$rc" != "0" ]; then
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | gateway | exited rc=$rc" >> "$HOME/workspace/.hermes-memory/session-logs/errors.log"
+      for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=🛑 gateway توقف بكود $rc — السجلات في session-logs" >/dev/null; done
+    fi
+    mkdir -p "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime"
+    cp -r "$HOME/logs/"* "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime/" 2>/dev/null || true
+    exit $rc
+  ' &
+DOCKER_WRAPPER_PID=$!
+
+# Confirm the container is actually up before announcing.
+for i in $(seq 1 60); do
+  st=$(docker inspect -f '{{.State.Running}}' hermes-live 2>/dev/null || echo missing)
+  [ "$st" = "true" ] && break
+  sleep 2
+done
+if [ "$st" = "true" ]; then
+  tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
+  # Deliver the dispatch task automatically (run 4 gap: the input
+  # existed but was never wired; the task had to be sent by hand).
+  # Runs 5-6 lesson: a Telegram bot never receives its OWN messages,
+  # so tg_send CANNOT deliver a task to the gateway. Inject it as a
+  # one-shot cron job and trigger it inside the running gateway.
+  if [ -n "${INITIAL_PROMPT:-}" ]; then
+    # Runs 8-9 lesson: hand-written jobs.json misses BOTH the real
+    # store path and the record schema (schedule is an object with
+    # kind). Create the job through the official CLI inside the
+    # gateway container instead: `hermes cron create <ISO> <prompt>`
+    # (one-shot ISO timestamp, subcommands/cron.py) - the gateway's
+    # in-process ticker fires it when due. Source-verified.
+    BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
+    ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
+    tg_send "📨 مهمة التشغيل وصلت للـ gateway."
+  fi
+  # Owner 2026-12-04: the live session owns the 08:00 Cairo briefing. A
+  # scheduled run can never start while this session holds the lock.
+  BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "today 08:00" +%s); NOW_EPOCH=$(date +%s)
+  [ "$BRIEF_EPOCH" -le "$NOW_EPOCH" ] && BRIEF_EPOCH=$(TZ=Africa/Cairo date -d "tomorrow 08:00" +%s)
+  # Catch-up (owner 2026-12-05): a session that boots after 08:00 used to
+  # skip today's briefing and wait a whole day - so a dark 08:00 meant no
+  # briefing at all. If the slot already passed today and today's date is
+  # not in last-briefing.txt, brief now instead. Only 08:00-11:59 Cairo so
+  # a late-night boot never sends a "morning" briefing.
+  BRIEF_HOUR=$(( 10#$(TZ=Africa/Cairo date +%H) ))
+  if [ "$BRIEFING_MODE" != "1" ] && [ "$BRIEF_HOUR" -ge 8 ] && [ "$BRIEF_HOUR" -lt 12 ] \
+     && ! grep -qx "$(TZ=Africa/Cairo date +%F)" .hermes-memory/session-logs/last-briefing.txt 2>/dev/null; then
+    BRIEF_EPOCH=$(( NOW_EPOCH + 120 ))
+  fi
+  if [ $(( BRIEF_EPOCH - NOW_EPOCH )) -le $(( 320 * 60 )) ]; then
+    BRIEF_TS=$(date -u -d "@$BRIEF_EPOCH" +%Y-%m-%dT%H:%M:%S+00:00)
+    BRIEF_PROMPT="نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم في تيليجرام، وبعد الإرسال اكتب تاريخ اليوم بتوقيت القاهرة (YYYY-MM-DD) في الملف /opt/data/workspace/.hermes-memory/session-logs/last-briefing.txt، وبعد كده سجّل إيصال بس (من غير نص الرسالة خالص) في /opt/data/workspace/.hermes-memory/memories/briefing-receipts.log: سطر واحد فيه تاريخ القاهرة، وحالة الإرسال (sent أو failed)، ورقم الرسالة اللي رجع من تيليجرام لو موجود، ووقت الإرسال. ممنوع تكتب نص الرسالة في أي ملف جوه الريبو، واقرأ /opt/data/workspace/knowledge/brief_contract.md وطبّقه حرفيًا: هو بيحدد المصادر اللي تقدر تقراها، والسطر الأخير اللي بيقول صريح إيه اللي مش قادر تشوفه النهاردة"
+    # Owner 2026-12-05 via main: never tell the user "scheduled" before it IS scheduled.
+    # This line used to fire immediately while the cron create ran 25s later in the
+    # background, so a failed create still read as success (the 10:38 message was this
+    # line). The message now waits for the create's own exit code: success on rc=0, an
+    # explicit failure line otherwise, so the user never gets a false "scheduled".
+    ( sleep 25
+      if docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live \
+           hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 \
+           > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1; then
+        tg_send "⏰ التذكير الصباحي متجدول جوه الجلسة الحية."
+      else
+        log_err briefing-cron "cron create failed rc=$?"
+        tg_send "⚠️ التذكير الصباحي ما اتجدولش: إنشاء الـ cron فشل. التفاصيل في session-logs/briefing-cron-create.log"
+      fi ) &
+  fi
+else
+  tg_send "⚠️ حاوية Hermes لم تقلع في هذه الجلسة؛ سيُعاد المحاولة تلقائيًا."
+fi
+
+# 4. The safe-save loop was started above, before the gateway blocked, so it runs
+# during the session instead of only during shutdown. BACKUP_PID is already set
+# and is killed below.
+
+# 5. Outbox delivery + shutdown monitor
+python3 config/outbox_monitor.py
+
+timeout 60 docker stop hermes-live >/dev/null 2>&1 || true
+# PIDs may be empty when a router never started; `kill 0` would signal
+# the whole process group, so only kill a real pid.
+for pid in $BACKUP_PID $LITELLM_PID $FREE_ROUTER_PID $DOCKER_WRAPPER_PID; do
+  case "$pid" in ''|*[!0-9]*) continue ;; esac
+  [ "$pid" -gt 1 ] && kill "$pid" >/dev/null 2>&1 || true
+done
+
+# 6. Final archive, sanitize and save
+# Owner 54819101: chain EVERY session end (340-min cap, relay
+# request, container death) unless the user sent /stop or this was
+# the one-shot morning briefing. The 6-hourly cron is the backup if
+# a chain dispatch is ever missed.
+# Owner 54844382: a deliberate /stop persists - record PAUSED in the
+# vault repo (via the flush's sync) so the backup cron and any stray
+# chain stay dark until he messages the bot again.
+if [ -f "/tmp/user_stopped" ]; then
+  echo "paused at $(date -u +%Y-%m-%dT%H:%M:%SZ) by user /stop" > .hermes-memory/PAUSED
+fi
+NEED_RELAY=0
+if [ ! -f "/tmp/user_stopped" ] && [ "$BRIEFING_MODE" != "1" ]; then
+  NEED_RELAY=1
+fi
+
+# Bounded save (owner via main 2026-12-06): a save that hangs must never hold the
+# job open. On 2026-12-06 the shutdown flush wedged for 20+ minutes, the concurrency
+# group stayed held and the bot had no session at all. Every network or subprocess
+# step below has a hard timeout, the lock is taken with a short wait, and a skipped
+# save is logged instead of waited on.
+flock -w 60 /tmp/git_sync.lock -c '
+  rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
+  timeout 120 python3 config/archive_db.py || echo "FLUSH: archive_db failed or timed out"
+  timeout 120 python3 config/sanitize.py || echo "FLUSH: sanitize failed or timed out"
+  timeout 60 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
+  git config user.name "Hermes Agent"
+  git config user.email "hermes-bot@users.noreply.github.com"
+  timeout 120 python3 config/sanitize.py || echo "FLUSH: sanitize failed or timed out"
+  timeout 120 git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox" || echo "FLUSH: git add failed or timed out"
+  if ! git diff --staged --quiet; then
+    timeout 60 git commit -m "brain(hermes): save and archive memory and skills" || echo "FLUSH: commit failed or timed out"
+    timeout 180 git pull --rebase --autostash -X ours || echo "FLUSH: pull failed or timed out"
+    timeout 180 git push || echo "FLUSH: push failed or timed out"
+  fi
+  timeout 240 bash config/sync_vault.sh 2>&1 || echo "FLUSH: vault sync failed or timed out"
+' || echo "FLUSH: save block failed or git_sync lock busy after 60s (rc=$?)"
+
+if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
+  tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
+  sleep 10
+  # A queued task for the next session travels with this dispatch. GitHub keeps only
+  # the newest pending run in the concurrency group, so a hand-dispatched run carrying
+  # an initial_prompt is cancelled the moment the chain queues its successor (#125,
+  # #126 and #128 all died that way on 2026-12-13). The relay is the dispatch that
+  # survives, so a queued task rides with it, and the session deletes the file.
+  RELAY_PAYLOAD='{"event_type":"wake_hermes"}'
+  if [ -s config/next_boot_prompt.md ]; then
+    RELAY_PAYLOAD=$(python3 -c 'import json;print(json.dumps({"event_type":"wake_hermes","client_payload":{"initial_prompt":open("config/next_boot_prompt.md",encoding="utf-8").read(),"reason":"queued_task"}}))')
+    echo "RELAY: carrying a queued task from config/next_boot_prompt.md"
+  fi
+  rc=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
+    -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
+    -H "Accept: application/vnd.github+json" \
+    -d "$RELAY_PAYLOAD")
+  [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc — the 6-hourly cron is the only backup now"
+else
+  tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
+fi
+# Always hand the webhook back to the worker at session end: it is
+# the cold-start path for user messages while no run is live (the
+# chained run's boot deletes it again above).
+if [ -n "${WORKER_URL}" ]; then
+  curl -s --max-time 30 "${TG_API}/setWebhook?url=${WORKER_URL}" >/dev/null || true
+fi
