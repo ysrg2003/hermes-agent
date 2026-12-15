@@ -1,0 +1,78 @@
+# Ask each free provider directly, with a one-token request, and print the HTTP status.
+#
+# Owner via main 2026-12-15. The first version tried the first models each provider lists and
+# read only 400 bytes of that list, so cohere and nvidia never got a chat call at all. This
+# version names the model ids our own verify run proved (config/verified_models.json) and asks
+# each provider once. Four tiny requests, no session, nothing sent to anyone.
+name: provider-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COHERE_KEY: ${{ secrets.COHERE_KEY_4 }}
+      NVIDIA_KEY: ${{ secrets.NVIDIA_KEY_3 }}
+      GROQ_KEY: ${{ secrets.GROQ_KEY_1 }}
+      CF_KEY: ${{ secrets.CLOUDFLARE_KEY_2 }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Ask every provider
+        run: |
+          cat > /tmp/probe.py <<'PY'
+          import json, os, urllib.request, urllib.error
+
+          def call(url, key, body):
+              data = json.dumps(body).encode()
+              req = urllib.request.Request(url, data=data, method="POST")
+              req.add_header("Authorization", "Bearer " + key)
+              req.add_header("content-type", "application/json")
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as r:
+                      return r.status, r.read(200).decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read(200).decode("utf-8", "replace")
+              except Exception as e:
+                  return 0, "%s: %s" % (type(e).__name__, str(e)[:100])
+
+          def report(name, key, url, body):
+              if not key:
+                  print("%s: secret missing" % name)
+                  return
+              st, txt = call(url, key, body)
+              print("%s: HTTP %d %s" % (name, st, txt[:140].replace(chr(10), " ")))
+
+          report("cohere",
+                 os.environ.get("COHERE_KEY", ""),
+                 "https://api.cohere.com/v1/chat",
+                 {"model": "c4ai-aya-expanse-32b", "message": "hi", "max_tokens": 1})
+
+          report("nvidia",
+                 os.environ.get("NVIDIA_KEY", ""),
+                 "https://integrate.api.nvidia.com/v1/chat/completions",
+                 {"model": "nvidia/nemotron-3-ultra-550b-a55b",
+                  "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})
+
+          report("groq",
+                 os.environ.get("GROQ_KEY", ""),
+                 "https://api.groq.com/openai/v1/chat/completions",
+                 {"model": "openai/gpt-oss-120b",
+                  "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})
+
+          cf_key = os.environ.get("CF_KEY", "")
+          cf_acct = os.environ.get("CF_ACCOUNT", "")
+          if not cf_key or not cf_acct:
+              print("cloudflare-ai: secret missing")
+          else:
+              report("cloudflare-ai", cf_key,
+                     "https://api.cloudflare.com/client/v4/accounts/%s/ai/v1/chat/completions" % cf_acct,
+                     {"model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+                      "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})
+          PY
+          python3 /tmp/probe.py
