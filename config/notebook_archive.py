@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Archive one finished turn into a Gemini Notebook as a markdown source.
+
+Runs as a Hermes shell hook on `post_llm_call`: the hook payload (user_message,
+assistant_response, session_id, turn_id, model, platform, ...) arrives on stdin as
+JSON, and this script's exit code and output are ignored by the turn.
+
+Why REST and not the Notebook MCP server: an MCP client resolves headers at connect
+time and never re-auths, so a one-hour token expires inside a long session and every
+later archive fails quietly. Here the token is minted per call, so there is no session
+to keep alive.
+
+Config, from the first readable candidate (never hardcoded):
+  .hermes-memory/config.yaml
+  notebook_archive:
+    enabled: true
+    notebook_name: "Hermes Archive"
+    log: ".hermes-memory/logs/archive.log"
+
+Every outcome is one line in the log. Nothing else is printed, no secret is ever
+written, and the process always exits 0 so it can never affect a reply.
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+API = "https://notebook.googleapis.com/v1"
+STATE_FILE = ".hermes-memory/archive-state.json"
+MAX_TEXT = 200000
+
+
+def _config_candidates():
+    home = os.path.expanduser("~")
+    return [
+        os.path.join(os.getcwd(), ".hermes-memory", "config.yaml"),
+        os.path.join(home, ".hermes-memory", "config.yaml"),
+        "/opt/data/.hermes-memory/config.yaml",
+        "/opt/data/config.yaml",
+    ]
+
+
+def _load_archive_config():
+    """Return (enabled, notebook_name, log_path) from the first config that has the block."""
+    for path in _config_candidates():
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        if "notebook_archive:" not in text:
+            continue
+        block = {}
+        in_block = False
+        for line in text.splitlines():
+            stripped = line.split("#", 1)[0].rstrip()
+            if not stripped:
+                continue
+            if not stripped.startswith((" ", "\t")):
+                in_block = stripped.strip() == "notebook_archive:"
+                continue
+            if in_block:
+                key, _, val = stripped.strip().partition(":")
+                block[key.strip()] = val.strip().strip("\"'")
+        enabled = str(block.get("enabled", "true")).lower() not in ("false", "no", "0", "off")
+        return enabled, block.get("notebook_name", ""), block.get("log", "")
+    return False, "", ""
+
+
+def _log(path, line):
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line.rstrip("\n") + "\n")
+    except Exception:
+        pass
+
+
+def _mint():
+    cid = os.environ.get("NOTEBOOKLM_CLIENT_ID", "")
+    secret = os.environ.get("NOTEBOOKLM_CLIENT_SECRET", "")
+    refresh = os.environ.get("NOTEBOOKLM_REFRESH_TOKEN", "")
+    if not (cid and secret and refresh):
+        return None, "credential absent"
+    data = urllib.parse.urlencode({
+        "client_id": cid, "client_secret": secret,
+        "refresh_token": refresh, "grant_type": "refresh_token",
+    }).encode()
+    req = urllib.request.Request(
+        TOKEN_URL, data=data,
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            doc = json.loads(resp.read().decode() or "{}")
+    except Exception as exc:
+        return None, "token refresh failed (%s)" % type(exc).__name__
+    token = doc.get("access_token")
+    if not token:
+        return None, "token refresh returned no access_token"
+    return token, ""
+
+
+def _call(token, method, url, body=None, timeout=30):
+    project = os.environ.get("NOTEBOOKLM_PROJECT_ID", "")
+    headers = {"Authorization": "Bearer " + token}
+    if project:
+        headers["x-goog-user-project"] = project
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode() or "{}"
+    return json.loads(raw) if raw.strip().startswith("{") else {}
+
+
+def _resolve_notebook(token, name):
+    """Find the notebook id by display name, caching the hit so the common path is one GET."""
+    state = {}
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as fh:
+            state = json.load(fh) or {}
+    except Exception:
+        state = {}
+    if state.get("name") == name and state.get("id"):
+        return state["id"], ""
+    page_token = ""
+    names = []
+    for _ in range(5):
+        url = API + "/notebooks?pageSize=100"
+        if page_token:
+            url += "&pageToken=" + urllib.parse.quote(page_token)
+        doc = _call(token, "GET", url)
+        for nb in doc.get("notebooks", []) or []:
+            display = (nb.get("displayName") or "").strip()
+            names.append(display)
+            if display == name:
+                nid = nb.get("name", "")
+                try:
+                    with open(STATE_FILE, "w", encoding="utf-8") as fh:
+                        json.dump({"name": name, "id": nid, "ts": int(time.time())}, fh)
+                except Exception:
+                    pass
+                return nid, ""
+        page_token = doc.get("nextPageToken") or ""
+        if not page_token:
+            break
+    return "", "no notebook named %r (visible: %s)" % (name, ", ".join(sorted(set(names))[:12]))
+
+
+def main():
+    enabled, name, log_path = _load_archive_config()
+    if not enabled:
+        return 0
+    if not name:
+        _log(log_path, "%s FAILED notebook_archive.notebook_name is empty" %
+             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        return 0
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        _log(log_path, "%s FAILED hook payload was not JSON" %
+             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        return 0
+    user_msg = (payload.get("user_message") or "").strip()
+    reply = (payload.get("assistant_response") or "").strip()
+    if not reply:
+        return 0
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    display = "%s turn" % time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    body_text = "**Owner**\n\n%s\n\n**Hermes**\n\n%s" % (user_msg, reply)
+    token, err = _mint()
+    if err:
+        _log(log_path, "%s FAILED %s" % (stamp, err))
+        return 0
+    try:
+        notebook, err = _resolve_notebook(token, name)
+    except Exception as exc:
+        _log(log_path, "%s FAILED notebook lookup (%s)" % (stamp, type(exc).__name__))
+        return 0
+    if err:
+        _log(log_path, "%s FAILED %s" % (stamp, err))
+        return 0
+    try:
+        doc = _call(token, "POST", API + "/" + notebook + "/sources", {
+            "displayName": display[:400],
+            "mimeType": "text/markdown",
+            "textContent": {"content": body_text[:MAX_TEXT]},
+        })
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode()[:160].replace("\n", " ")
+        except Exception:
+            pass
+        _log(log_path, "%s FAILED create_source HTTP %s %s" % (stamp, exc.code, detail))
+        return 0
+    except Exception as exc:
+        _log(log_path, "%s FAILED create_source (%s)" % (stamp, type(exc).__name__))
+        return 0
+    _log(log_path, "%s turn=%s state=%s name=%s chars=%d" % (
+        stamp, display, doc.get("state", "?"), doc.get("name", "?"), len(body_text)))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(0)
