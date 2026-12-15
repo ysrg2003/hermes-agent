@@ -390,23 +390,28 @@ def _boot_log_paths():
     # $HOME/logs IS <vault>/.hermes-memory/logs - the directory the session commits, next to
     # gateway.log and mcp-stderr.log. $HOME/.hermes-memory is the wrong tree: it produced
     # .hermes-memory/.hermes-memory/logs/boot.log on the 2026-12-15 boot.
+    # Do NOT filter on the directory already existing: the 13:55 session loaded the guard
+    # (plugin log: active=True) yet appended nothing to either committed boot.log, so a
+    # missing directory must not decide where the line goes. Every candidate is attempted
+    # and created; the ones the vault commit reaches are the ones that survive.
     bases = [
+        os.path.join(os.getcwd(), ".hermes-memory", "logs"),
         os.path.join(home, "logs"),
         os.path.join(home, ".hermes-memory", "logs"),
-        os.path.join(os.getcwd(), ".hermes-memory", "logs"),
     ]
     env = os.environ.get("HERMES_MEMORY_DIR")
     if env:
         bases.append(os.path.join(env, "logs"))
+    repo = os.environ.get("REPO_DIR")
+    if repo:
+        bases.append(os.path.join(repo, ".hermes-memory", "logs"))
     out = []
     for d in bases:
-        if not d or not os.path.isdir(d):
+        if not d:
             continue
         p = os.path.join(d, "boot.log")
         if p not in out:
             out.append(p)
-    if not out:
-        out.append(os.path.join(home, "logs", "boot.log"))
     return out
 
 
@@ -963,11 +968,23 @@ def install():
 
     # Boot diagnostics go to the vault as well, so they can be read back with git instead of
     # a log viewer the owner has no admin rights for (owner via main 2026-12-15).
+    # Each piece is guarded on its own: one failing line must not silence the rest (the
+    # 13:55 session showed active=True with no boot lines at all, which is how a shared
+    # try block hides the reason).
     try:
         _BOOT_HANDLER.install()
+    except Exception:
+        pass
+    try:
         _boot_log("boot: guard active=%s mode=%s http=%s" % (bool(report['http'] or report.get('async_http')), mode, ",".join(report['http'] or [])))
         _boot_log("boot: boot.log at %s" % _boot_log_path())
+    except Exception:
+        pass
+    try:
         _measure_boot_context("boot")
+    except Exception:
+        pass
+    try:
         _schedule_boot_context_recheck()
     except Exception:
         pass
