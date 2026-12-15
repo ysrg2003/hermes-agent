@@ -53,6 +53,92 @@ def _line(kind, group, extra):
         kind, group, info.get("provider", "?"), info.get("env_key", "?"), extra), flush=True)
 
 
+
+Loaded by the router through litellm_settings.callbacks (build_router.py copies this
+file next to /tmp/dynamic_router.yaml). It logs the provider, the NAME of the env key
+(which carries the key index, for example GEMINI_KEY_3) and the HTTP status. It never
+prints a key value: the step map only holds env var names.
+
+Line format, easy to grep in the gateway/router log:
+  router-fallback: FAIL group=<step> provider=<p> key=<ENV_NAME> status=<code> err=<Type>
+  router-fallback: SERVED group=<step> provider=<p> key=<ENV_NAME> (after N failed attempts)
+"""
+import json
+import os
+import sys
+import time
+
+from litellm.integrations.custom_logger import CustomLogger
+
+def _load_registry_module():
+    """Import model_registry from the repo's config/ dir.
+
+    build_router.py copies this callback to /tmp, so /tmp is the only sys.path entry that
+    matters and the plain `import model_registry` fails there (ModuleNotFoundError in the
+    ledger line). Look for config/model_registry.py under REPO_DIR, the checkout and this
+    file's own directory instead, and return the module or None.
+    """
+    try:
+        import model_registry as _mod
+        return _mod
+    except Exception:
+        pass
+    here = os.path.dirname(os.path.abspath(__file__))
+    cands = []
+    for base in (os.environ.get("REPO_DIR"), "/opt/data/workspace", here, os.getcwd()):
+        if base:
+            cands.append(os.path.join(base, "config"))
+    cands.append(here)
+    for c in cands:
+        if c in sys.path or not os.path.isfile(os.path.join(c, "model_registry.py")):
+            continue
+        sys.path.insert(0, c)
+        try:
+            import model_registry as _mod
+            return _mod
+        except Exception:
+            sys.path.remove(c)
+    return None
+
+
+STEPS_FILE = os.environ.get("ROUTER_STEPS_JSON", "/tmp/router_steps.json")
+_fails = {}
+_logged = {}   # request id -> groups already printed as FAIL by the failure event
+
+# LiteLLM does not call the failure hook for retried errors (429, 5xx, timeouts), but it records
+# every failed attempt in metadata["previous_models"] (model_group, exception_type). When the
+# request finally succeeds we print the missing FAIL lines from there. Status comes from the
+# exception class name only; the exception text is never printed (it could echo key material).
+_STATUS_BY_EXC = {
+    "RateLimitError": 429, "RouterRateLimitError": 429, "InternalServerError": 500, "ServiceUnavailableError": 503,
+    "AuthenticationError": 401, "PermissionDeniedError": 403, "NotFoundError": 404,
+    "BadRequestError": 400, "Timeout": 408, "APIConnectionError": "conn", "BadGatewayError": 502,
+}
+
+
+def _steps():
+    try:
+        with open(STEPS_FILE, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def _group(kwargs):
+    md = (kwargs.get("litellm_params") or {}).get("metadata") or {}
+    return md.get("model_group") or kwargs.get("model") or "?"
+
+
+def _req_id(kwargs):
+    return kwargs.get("litellm_call_id") or "-"
+
+
+def _line(kind, group, extra):
+    info = _steps().get(group, {})
+    print("router-fallback: %s group=%s provider=%s key=%s %s" % (
+        kind, group, info.get("provider", "?"), info.get("env_key", "?"), extra), flush=True)
+
+
 class FallbackLog(CustomLogger):
     async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
         try:
@@ -171,7 +257,9 @@ def _note_key_failure(group, status, exc):
     echo request material.
     """
     try:
-        import model_registry as _R
+        _R = _load_registry_module()
+        if _R is None:
+            raise ImportError("model_registry.py not found under REPO_DIR/config")
         info = _steps().get(group) or {}
         prov = info.get("provider") or "?"
         key = info.get("env_key") or "?"
