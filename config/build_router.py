@@ -1202,6 +1202,24 @@ def discover_all():
     with open("/tmp/dynamic_router.yaml", "w") as f:
         f.write("\n".join(lines))
 
+    # What the proxy will actually advertise (owner via main 2026-12-15): the chat /model
+    # menu counts model entries per provider, and that number has been quoted to the owner
+    # as if it meant working models. Count what this file publishes, by kind, so the answer
+    # can be measured instead of inferred.
+    _pub = [ln.split("model_name:", 1)[1].strip() for ln in lines if "model_name:" in ln]
+    _pub_rung = [n for n in _pub if __import__("re").match(r"^(light|fast|heavy)-\d+$", n)]
+    _pub_vis = [n for n in _pub if n.startswith("vision-")]
+    _pub_alias = [n for n in _pub if n in ("light-model", "fast-model", "heavy-model",
+                                           "build-model", "vision-model", "fast-fallback")]
+    _pub_other = [n for n in _pub if n not in _pub_rung and n not in _pub_vis
+                  and n not in _pub_alias]
+    print("router: published %d model entr(ies) - tier rungs %d, vision rungs %d, "
+          "aliases %d, other %d (%s)" % (len(_pub), len(_pub_rung), len(_pub_vis),
+                                         len(_pub_alias), len(_pub_other),
+                                         ",".join(_pub_other[:6])))
+    _boot_note("router: published %d model entries - tier rungs %d vision rungs %d aliases %d other %d"
+               % (len(_pub), len(_pub_rung), len(_pub_vis), len(_pub_alias), len(_pub_other)))
+
     # Self-check before the gateway ever reads this file, so the live boot is never
     # the first parse. If the yaml does not parse, or any deployment is left without
     # a fallback, rewrite it in the alias-only shape that shipped before the
