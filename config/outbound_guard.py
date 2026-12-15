@@ -436,6 +436,165 @@ def _boot_log(line):
             continue
 
 
+# --- boot context measurement (owner via main 2026-12-15) ----------------------------------
+# What a model request is made of, measured where the registry already exists: at plugin load,
+# before any request is composed. Counts and character totals only - no message text, no file
+# paths, no bodies, because this line lands in a log. Each piece prints what it found, or says
+# plainly that it is not reachable at load; a guess would be worse than a missing line.
+def _schema_chars(spec):
+    try:
+        if isinstance(spec, dict):
+            for k in ("parameters", "input_schema", "schema", "parameters_json_schema"):
+                if k in spec:
+                    return len(json.dumps(spec[k], default=str))
+            return len(json.dumps(spec, default=str))
+        for k in ("parameters", "input_schema", "schema"):
+            v = getattr(spec, k, None)
+            if v is not None:
+                return len(json.dumps(v, default=str))
+        return len(json.dumps(getattr(spec, "__dict__", {}) or {}, default=str))
+    except Exception:
+        return 0
+
+
+def _looks_like_tool_map(obj):
+    try:
+        if not isinstance(obj, dict) or len(obj) < 2:
+            return False
+        keys = [k for k in list(obj)[:6] if isinstance(k, str)]
+        if len(keys) < 2:
+            return False
+        ok = 0
+        for k in keys:
+            v = obj[k]
+            if isinstance(v, dict) and any(x in v for x in ("parameters", "description", "name", "schema", "input_schema")):
+                ok += 1
+            elif any(hasattr(v, a) for a in ("parameters", "description", "schema", "name", "input_schema", "run", "call")):
+                ok += 1
+        return ok >= max(2, len(keys) - 1)
+    except Exception:
+        return False
+
+
+def _find_tool_map():
+    import sys as _sys
+    best = None
+    for modname, mod in list(_sys.modules.items()):
+        if mod is None:
+            continue
+        for attr in ("TOOLS", "tools", "TOOL_REGISTRY", "tool_registry", "REGISTRY", "registry"):
+            try:
+                obj = getattr(mod, attr, None)
+            except Exception:
+                continue
+            if _looks_like_tool_map(obj) and (best is None or len(obj) > len(best[1])):
+                best = (modname + "." + attr, obj)
+    return best
+
+
+def _find_long_string(needles, min_len=200):
+    import sys as _sys
+    best = None
+    for modname, mod in list(_sys.modules.items()):
+        if mod is None:
+            continue
+        for attr in dir(mod):
+            low = attr.lower()
+            if not any(n in low for n in needles) or attr.startswith("__"):
+                continue
+            try:
+                obj = getattr(mod, attr)
+            except Exception:
+                continue
+            if isinstance(obj, str) and len(obj) >= min_len and (best is None or len(obj) > len(best[1])):
+                best = (modname + "." + attr, obj)
+    return best
+
+
+def _find_message_list():
+    import sys as _sys
+    best = None
+    for modname, mod in list(_sys.modules.items()):
+        if mod is None:
+            continue
+        for attr in dir(mod):
+            if attr.startswith("__"):
+                continue
+            try:
+                obj = getattr(mod, attr)
+            except Exception:
+                continue
+            if isinstance(obj, list) and obj and isinstance(obj[0], dict) and "role" in obj[0]:
+                if best is None or len(obj) > len(best[1]):
+                    best = (modname + "." + attr, obj)
+    return best
+
+
+def _measure_boot_context(tag="boot"):
+    """Three lines: tool schemas, system prompt, session store. Never raises."""
+    try:
+        found = _find_tool_map()
+    except Exception:
+        found = None
+    if not found:
+        _boot_log("%s: tools not reachable at load - no tool map in sys.modules" % tag)
+    else:
+        src, tm = found
+        total = 0
+        per = {}
+        for name in list(tm.keys()):
+            n = str(name)
+            c = _schema_chars(tm[name])
+            total += c
+            grp = n.split("__")[0] if "__" in n else "-"
+            cnt, chars = per.get(grp, (0, 0))
+            per[grp] = (cnt + 1, chars + c)
+        _boot_log("%s: tools total=%d schema_chars=%d source=%s" % (tag, len(tm), total, src))
+        for grp in sorted(per, key=lambda g: -per[g][1])[:12]:
+            cnt, chars = per[grp]
+            _boot_log("%s: toolgroup %s tools=%d schema_chars=%d" % (tag, grp, cnt, chars))
+    try:
+        sp = _find_long_string(("system_prompt", "system", "base_prompt", "instructions"))
+        if sp:
+            _boot_log("%s: system prompt chars=%d source=%s" % (tag, len(sp[1]), sp[0]))
+        else:
+            _boot_log("%s: system prompt not assembled at load - built per request" % tag)
+    except Exception:
+        pass
+    try:
+        ms = _find_message_list()
+        if ms:
+            chars = 0
+            for m in ms[1]:
+                try:
+                    chars += len(json.dumps(m, default=str))
+                except Exception:
+                    pass
+            _boot_log("%s: session store messages=%d chars=%d source=%s" % (tag, len(ms[1]), chars, ms[0]))
+        else:
+            _boot_log("%s: session store not reachable at load - no message list in sys.modules" % tag)
+    except Exception:
+        pass
+
+
+def _schedule_boot_context_recheck(delay=150):
+    """MCP children connect after load, so measure once more when they should be up."""
+    import threading
+    def _run():
+        try:
+            import time as _t
+            _t.sleep(delay)
+            _measure_boot_context("boot+%ds" % delay)
+        except Exception:
+            pass
+    try:
+        t = threading.Thread(target=_run, name="boot-context-recheck")
+        t.daemon = True
+        t.start()
+    except Exception:
+        pass
+
+
 class _BootLogHandler(object):
     """Mirror the gateway's own MCP and provider warnings into the same file."""
 
@@ -808,6 +967,8 @@ def install():
         _BOOT_HANDLER.install()
         _boot_log("boot: guard active=%s mode=%s http=%s" % (bool(report['http'] or report.get('async_http')), mode, ",".join(report['http'] or [])))
         _boot_log("boot: boot.log at %s" % _boot_log_path())
+        _measure_boot_context("boot")
+        _schedule_boot_context_recheck()
     except Exception:
         pass
 
