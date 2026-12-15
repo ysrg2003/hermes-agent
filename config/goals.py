@@ -61,12 +61,20 @@ def _next_id(data):
     return "g%d" % n
 
 
-def add(data, title, due=None, watch=None, url=None, expect=None, now=None):
+def add(data, title, due=None, watch=None, url=None, expect=None, now=None, urls=None):
+    """Add a goal. `urls` is a list: one goal can watch several pages that share a fate.
+
+    The owner asked for two goals, not five: his two Payhip listings are one goal, his three
+    Centum pages are another. So a goal carries a list and the check aggregates it.
+    """
     now = now or time.time()
     if watch and watch not in WATCH_KINDS:
         raise ValueError("watch must be one of %s" % (", ".join(WATCH_KINDS),))
+    watch_urls = [u for u in (urls or ([url] if url else [])) if u]
     goal = {"id": _next_id(data), "title": title.strip(), "status": "open",
-            "created": now, "due": due, "watch": watch, "url": url, "expect": expect,
+            "created": now, "due": due, "watch": watch,
+            "url": watch_urls[0] if watch_urls else None,
+            "urls": watch_urls, "expect": expect,
             "last_check": None, "last_result": None}
     data["goals"].append(goal)
     return goal
@@ -79,32 +87,57 @@ def find(data, gid):
     return None
 
 
-def run_watch(goal, timeout=20):
-    """Run one watch and return (result, detail). Result is ok / failed / unknown.
-
-    unknown is a real answer: a check that could not run proves nothing, and recording it as ok
-    is how a watch quietly stops watching.
-    """
-    kind, url = goal.get("watch"), goal.get("url")
-    if not kind or not url:
-        return "unknown", "no check configured"
+def _watch_one(kind, url, expect, timeout):
+    """(result, detail) for one URL."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             body = r.read(200000).decode("utf-8", "replace")
             status = r.status
     except urllib.error.HTTPError as e:
+        # A bot-block is not an outage. Payhip answers 403 to a datacenter address and Blogger
+        # answers 429 to a burst; recording either as "failed" would cry wolf on a page that is
+        # up. Only a page that answers badly (404, 5xx) is a real failure.
+        if e.code in (403, 429, 503):
+            return "unknown", "blocked HTTP %d" % e.code
         return "failed", "HTTP %d" % e.code
     except Exception as e:
         return "unknown", "unreachable: %s" % type(e).__name__
     if kind == "http_ok":
         return ("ok" if 200 <= status < 400 else "failed"), "HTTP %d" % status
     if kind == "url_contains":
-        want = goal.get("expect") or ""
+        want = expect or ""
         return ("ok" if want and want in body else "failed"), "contains %r: %s" % (want, want in body)
     if kind == "ics_parses":
         return ("ok" if "BEGIN:VCALENDAR" in body else "failed"), "icalendar marker present: %s" % ("BEGIN:VCALENDAR" in body)
     return "unknown", "unknown check kind"
+
+
+def run_watch(goal, timeout=20):
+    """Run one watch and return (result, detail). Result is ok / failed / unknown.
+
+    unknown is a real answer: a check that could not run proves nothing, and recording it as ok
+    is how a watch quietly stops watching. A goal with several URLs reports failed if any page
+    failed (that is the money case), unknown only when nothing failed but something could not be
+    checked, and ok only when every page answered.
+    """
+    kind = goal.get("watch")
+    urls = list(goal.get("urls") or ([goal["url"]] if goal.get("url") else []))
+    if not kind or not urls:
+        return "unknown", "no check configured"
+    expect = goal.get("expect")
+    results = []
+    for u in urls:
+        res, detail = _watch_one(kind, u, expect, timeout)
+        results.append((u, res, detail))
+    if any(r[1] == "failed" for r in results):
+        agg = "failed"
+    elif any(r[1] == "unknown" for r in results):
+        agg = "unknown"
+    else:
+        agg = "ok"
+    detail = "; ".join("%s %s (%s)" % (u, r, d) for u, r, d in results)
+    return agg, detail
 
 
 def check_all(data, now=None):
@@ -114,7 +147,9 @@ def check_all(data, now=None):
         if g.get("status") != "open" or not g.get("watch"):
             continue
         res, detail = run_watch(g)
-        before = g.get("last_result")
+        # The stored value is the whole result dict; comparing it to the new result string made
+        # every check look like a change, which is the daily "all fine" noise this must never be.
+        before = (g.get("last_result") or {}).get("result")
         g["last_check"] = now
         g["last_result"] = {"result": res, "detail": detail, "at": now}
         if before != res:
@@ -150,7 +185,8 @@ def main(argv):
     a.add_argument("title")
     a.add_argument("--due")
     a.add_argument("--watch", choices=WATCH_KINDS)
-    a.add_argument("--url")
+    a.add_argument("--url", action="append", default=[],
+                   help="page this goal watches (repeat for several; all must answer)")
     a.add_argument("--expect")
     d = sub.add_parser("done")
     d.add_argument("id")
@@ -161,7 +197,7 @@ def main(argv):
 
     data = load()
     if ns.cmd == "add":
-        g = add(data, ns.title, due=ns.due, watch=ns.watch, url=ns.url, expect=ns.expect)
+        g = add(data, ns.title, due=ns.due, watch=ns.watch, urls=ns.url, expect=ns.expect)
         save(data)
         print("added %s: %s" % (g["id"], g["title"]))
     elif ns.cmd == "done":
