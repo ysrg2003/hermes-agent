@@ -217,6 +217,31 @@ if [ -s /tmp/container-env.raw ]; then
 else
   echo "container env: dump failed"
 fi
+# Proof the browser works inside the live session, not just that the binary exists:
+# open a real public page over the same CDP endpoint the agent's tools attach to and
+# record the title, one line of text and the elapsed time. Backgrounded so a slow
+# browser can never hold the session open.
+( for i in $(seq 1 20); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
+  docker exec -i hermes-live python3 - >> .hermes-memory/logs/browser-proof.log 2>&1 <<'BROWSERPROBE'
+import time, traceback
+t0 = time.time()
+stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+try:
+    from patchright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        ctx = b.contexts[0] if b.contexts else b.new_context()
+        pg = ctx.new_page()
+        pg.goto("https://example.com/", wait_until="domcontentloaded", timeout=45000)
+        title = pg.title()
+        line = (pg.inner_text("h1") or "").strip().replace("\n", " ")[:80]
+        print("%s BROWSER PROOF ok title=%r line=%r elapsed_ms=%d" % (stamp, title, line, int((time.time() - t0) * 1000)))
+        pg.close()
+except Exception:
+    print("%s BROWSER PROOF failed elapsed_ms=%d" % (stamp, int((time.time() - t0) * 1000)))
+    traceback.print_exc()
+BROWSERPROBE
+) &
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
   # Deliver the dispatch task automatically (run 4 gap: the input
