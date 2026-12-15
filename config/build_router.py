@@ -132,6 +132,16 @@ _STRENGTH_KEYS = sorted(MODEL_STRENGTH, key=len, reverse=True)
 _STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
 
 
+PROVIDER_PRIORITY = {"cohere": 0, "nvidia": 1, "cloudflare-ai": 2, "groq": 3}
+
+
+def provider_rank(provider):
+    """0 answers first, higher is later. gemini (and anything unlisted) is last resort."""
+    if provider == "gemini":
+        return 9
+    return PROVIDER_PRIORITY.get(provider, 5)
+
+
 def strength_rank(model_id):
     m = model_id.lower()
     for k in _STRENGTH_KEYS:
@@ -618,12 +628,19 @@ def discover_all():
         _reg = None
 
     chains = {}
+    # Provider priority (owner via main 2026-12-15): the chain used to lead with the rungs
+    # that 429 - groq and gemini - and put the three that answer at the back, so his next
+    # message walked into a rate limit before it reached a working model. Order now leads
+    # with the measured answerers, keeps model strength as the tie-break inside each
+    # provider, and demotes gemini to last resort. Ids are still probe-verified only: this
+    # reorders `valid`, it does not add a rung.
     for t, groups in tier_groups.items():
         if t == "heavy":
-            # tool-calling-capable first (measured), then by strength
-            groups.sort(key=lambda g: (0 if TOOL_OK.get((g[0][0], g[0][1])) else 1, strength_rank(g[0][1])))
+            # tool-calling-capable first (measured), then provider priority, then strength
+            groups.sort(key=lambda g: (0 if TOOL_OK.get((g[0][0], g[0][1])) else 1,
+                                       provider_rank(g[0][0]), strength_rank(g[0][1])))
         else:
-            groups.sort(key=lambda g: strength_rank(g[0][1]))
+            groups.sort(key=lambda g: (provider_rank(g[0][0]), strength_rank(g[0][1])))
         chains[t] = (_R.order_chain(groups, _reg) if _reg is not None
                      else [c for g in groups for c in g])
     ordered = [c for g in by_pair.values() for c in g]
