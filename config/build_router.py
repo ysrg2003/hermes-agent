@@ -521,6 +521,37 @@ def discover_all():
             print(f"router: cache filtered {_before} -> {len(valid)} (withdrawn models dropped)")
         print(f"model cache hit: reusing {len(valid)} verified models "
               f"({age_min} min old), skipping live pings")
+    # Seat a provider that has a key but no cached rung (owner via main 2026-12-15). The
+    # cache held 349 rungs while nvidia - which answered today - had none, so the chain
+    # could not seat it no matter what order it used. This pings only the missing provider's
+    # first few ids and adds them, then rewrites the cache so it happens once, not every boot.
+    _pfx = {"cohere": "COHERE", "nvidia": "NVIDIA", "cloudflare-ai": "CLOUDFLARE", "groq": "GROQ"}
+    try:
+        _have = {c[0] for c in valid}
+        _missing = [p for p, pre in _pfx.items()
+                    if p not in _have and any(k.startswith(pre) and v for k, v in os.environ.items())]
+        if _missing:
+            _by = {}
+            for _c in candidates:
+                if _c[0] in _missing:
+                    _by.setdefault(_c[0], []).append(_c)
+            _ping = [c for p in _missing for c in _by.get(p, [])[:3]]
+            _new = verify_candidates(_ping) if _ping else []
+            print("router: seat %s - %d rung(s) pinged, %d answered"
+                  % (",".join(_missing), len(_ping), len(_new)))
+            if _new:
+                valid = valid + _new
+                try:
+                    os.makedirs("knowledge", exist_ok=True)
+                    with open(cache_path, "w") as cf:
+                        json.dump({"ts": time.time(),
+                                   "valid": [[c[0], c[1], c[2]] for c in valid],
+                                   "tool_ok": [[p, m] for (p, m), ok in TOOL_OK.items() if ok]}, cf)
+                except Exception:
+                    pass
+    except Exception as _e:
+        print("router: seat check skipped (%r)" % (_e,))
+
     # verifier 2026-12-03: this was `if not cached or not valid` with `valid`
     # defined only inside the cache branch - a STALE cache raised NameError,
     # swallowed by `|| true` in hermes.yml, and the router never rebuilt.
