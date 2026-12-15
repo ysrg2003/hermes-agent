@@ -106,7 +106,9 @@ LITELLM_PID=$(cat /tmp/hermes-litellm.pid 2>/dev/null || true)
 # patchright+chromium, cloudflared). Fall back to upstream.
 echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
 IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+echo "TIMING pull-start $(date -u +%T)"
 docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
+echo "TIMING pull-end $(date -u +%T)"
 # 3b. Periodic safe-save loop, started BEFORE the gateway blocks (owner via main
 # 2026-12-06). It used to be launched after `docker run` returned, so it only ever
 # ran during shutdown and never saved anything mid-session. Interval 10 minutes,
