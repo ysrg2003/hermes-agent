@@ -261,7 +261,9 @@ jobs:
           # Owner 54835925 experiment: pin the LIGHT chain to isolate the
           # wedged-stream pattern (light quiet-free => heavy streams at fault).
           MODEL_TIER="${{ inputs.model_tier || 'heavy' }}"
-          echo "MODEL_TIER=$MODEL_TIER" | tee -a "$ERRLOG"
+          # Diagnostic, not an error: this used to be appended to errors.log, which the
+          # shutdown alert then forwarded to his chat as a raw line.
+          echo "MODEL_TIER=$MODEL_TIER"
           # Pin the RUNTIME copy only (.hermes-memory/config.yaml). Never touch
           # repo config/config.yaml here: the save loop commits it, so a pin
           # would leak into the standing default (happened in run 47176146222).
@@ -538,8 +540,16 @@ jobs:
             fi
             timeout 240 bash config/sync_vault.sh 2>&1 || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | vault-sync | flush sync failed or timed out" >> .hermes-memory/session-logs/errors.log
           ' || echo "SHUTDOWN FLUSH: save block failed or git_sync lock busy after 60s (rc=$?)"
+          # Never send raw log lines to his chat (owner via main 2026-12-15). This block used
+          # to forward the last three lines of errors.log verbatim, so a diagnostic echo in
+          # that file ("MODEL_TIER=heavy") reached his chat on every shutdown - three times in
+          # a row, instead of an answer. Only a count and the component names go out now: no
+          # command output, no paths, no variable assignments.
           if [ -s .hermes-memory/session-logs/errors.log ] && [ -n "${TELEGRAM_TOKEN:-}" ]; then
-            tail -n 3 .hermes-memory/session-logs/errors.log | while read -r line; do
-              for cid in ${CHAT_ID//,/ }; do curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=$line" >/dev/null; done
-            done
+            ERRS=$(grep -c '| ERROR |' .hermes-memory/session-logs/errors.log 2>/dev/null || true)
+            if [ "${ERRS:-0}" -gt 0 ] 2>/dev/null; then
+              COMPONENTS=$(awk -F' \| ' '/\| ERROR \|/{print $3}' .hermes-memory/session-logs/errors.log | sort -u | head -5 | tr '\n' ' ')
+              MSG="🛑 ${ERRS} error line(s) this session: ${COMPONENTS}"
+              for cid in ${CHAT_ID//,/ }; do curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=${MSG}" >/dev/null; done
+            fi
           fi
