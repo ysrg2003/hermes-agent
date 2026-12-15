@@ -1,0 +1,85 @@
+# Goals check, no model anywhere (owner via main 2026-12-15).
+#
+# The watches used to run inside the gateway session, which meant a watch only ran when a
+# session happened to be alive - the check depended on the thing it was checking. This job
+# runs the same config/goals.py against the vault copy, uses the worker's /probe for the
+# Payhip pages (a runner is 403'd by the store while the page is up), and commits goals.json
+# back only when a check actually changed something.
+#
+# Manual dispatch only for now: the owner wants to read one run before anything fires
+# unattended. No schedule until then.
+name: goals-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goals-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORKER_URL: ${{ secrets.WORKER_URL }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+      HERMES_MEMORY_DIR: ${{ github.workspace }}/vault/.hermes-memory
+    steps:
+      - name: Checkout the agent repo
+        uses: actions/checkout@v4
+
+      - name: Check the secrets this job needs are present
+        run: |
+          missing=""
+          for name in WORKER_URL TELEGRAM_TOKEN HERMES_VAULT_PAT; do
+            eval "value=\${$name:-}"
+            if [ -z "$value" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "goals-check: missing secret(s):$missing"
+            exit 1
+          fi
+          echo "goals-check: all three secrets are present (values never printed)"
+
+      - name: Clone the vault
+        run: |
+          git clone --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" vault
+          ls -la vault/.hermes-memory/goals.json
+
+      - name: Run the watches
+        run: |
+          set -o pipefail
+          python3 config/goals.py check | tee /tmp/goals-check.log
+          echo "--- every goal with its last result ---"
+          python3 config/goals.py report | tee /tmp/goals-report.log
+
+      - name: Show the edge probe result per url
+        run: |
+          python3 - <<'PY'
+          import json, os
+          path = os.path.join(os.environ["HERMES_MEMORY_DIR"], "goals.json")
+          data = json.load(open(path))
+          for g in data.get("goals", []):
+              lr = g.get("last_result") or {}
+              print("%s %s -> %s" % (g.get("id"), g.get("title"), lr.get("result")))
+              print("   detail: %s" % lr.get("detail"))
+          PY
+
+      - name: Commit goals.json only when a check changed it
+        run: |
+          cd vault
+          if git diff --quiet -- .hermes-memory/goals.json; then
+            echo "goals-check: no change, nothing to commit"
+            exit 0
+          fi
+          git config user.name "hermes-bot"
+          git config user.email "hermes-bot@users.noreply.github.com"
+          git add .hermes-memory/goals.json
+          git commit -m "goals: check $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push
+          echo "goals-check: goals.json committed to the vault"
