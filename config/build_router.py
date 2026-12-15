@@ -735,6 +735,13 @@ def discover_all():
             ]
             if provider == "cloudflare-ai":
                 entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+            if provider == "nvidia":
+                # nvidia_nim rejects a parameter the gateway always sends and answers
+                # UnsupportedParamsError, so that rung failed on every turn it was tried
+                # (2026-12-15: "FAIL group=fast-11 provider=nvidia_nim ... UnsupportedParamsError").
+                # drop_params makes LiteLLM strip what the provider will not take instead of
+                # failing the rung. Scoped to nvidia only; other providers keep the params.
+                entry.append("      drop_params: true")
             lines.extend(entry)
             vis = " [vision]" if is_vision(model) else ""
             report.append(f"- **{sname}**: `{provider}/{model}` ({env_key}){vis}")
@@ -857,6 +864,8 @@ def discover_all():
             ]
             if provider == "cloudflare-ai":
                 entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+            if provider == "nvidia":
+                entry.append("      drop_params: true")
             lines.extend(entry)
     if vision_names:
         vision_names.append("fast-fallback")
