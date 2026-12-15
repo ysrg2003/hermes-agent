@@ -50,6 +50,19 @@ class RewriteTest(unittest.TestCase):
         con.close()
         self.assertEqual(val, "build-model")
 
+    def test_a_fake_db_file_does_not_kill_the_scan(self):
+        # The container has .db files that are not SQLite; the first boot that ran this
+        # crashed on one and printed a traceback instead of its line.
+        root = tempfile.mkdtemp()
+        with open(os.path.join(root, "not-a-db.db"), "wb") as f:
+            f.write(b"this is not sqlite")
+        path = os.path.join(root, "chats.json")
+        json.dump({"chats": {"1": {"model": "gemini-2.5-pro"}}}, open(path, "w"))
+        rc, out = run(root)
+        self.assertEqual(rc, 0)
+        self.assertIn("1 stored model(s) replaced", out)
+        self.assertEqual(json.load(open(path))["chats"]["1"]["model"], "build-model")
+
     def test_a_live_model_is_untouched(self):
         root = tempfile.mkdtemp()
         path = os.path.join(root, "chats.json")
