@@ -52,6 +52,21 @@ jobs:
           done < <(env)
           echo "env keys written: $(cut -d= -f1 .hermes-memory/.env | sort | tr '\n' ' ')"
 
+      - name: Restore the runtime config the live session boots on
+        env:
+          HERMES_VAULT_PAT: ${{ secrets.HERMES_VAULT_PAT }}
+        run: |
+          set -uo pipefail
+          rm -rf /tmp/hermes-vault-restore
+          git clone --depth 1 "https://x-access-token:${HERMES_VAULT_PAT}@github.com/ysrg2003/hermes-agent-vault.git" /tmp/hermes-vault-restore && echo "vault cloned"
+          HERMES_VAULT_RESTORE=/tmp/hermes-vault-restore bash config/gateway_config.sh
+          if [ -s .hermes-memory/config.yaml ]; then
+            echo "config.yaml in place: $(wc -c < .hermes-memory/config.yaml) bytes"
+            grep -n -E "^  default:|^  provider:" .hermes-memory/config.yaml | head -5
+          else
+            echo "config.yaml MISSING - the CLI will refuse to run"
+          fi
+
       - name: One model call, reply to this log only
         run: |
           set -uo pipefail
