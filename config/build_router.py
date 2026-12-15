@@ -728,6 +728,23 @@ def discover_all():
     # the weakest. Same model on N keys = N adjacent chain steps.
     # Strength ranks: the sourced classification (knowledge/model_evals.md,
     # published evidence first). Unlisted models rank by size (desc).
+    # Distinct rungs only (owner via main 2026-12-15): the probe, cache and seat paths can
+    # hand back the same provider+model+key more than once, and a chain that repeats a rung
+    # retries a rate-limited key five times before moving on - a bug, not a safety margin.
+    # Keep the first occurrence (the ordering below already decided it), drop the repeats.
+    _seen_rung = set()
+    _dedup = []
+    for _c in valid:
+        _k = (_c[0], _c[1], _c[2])
+        if _k in _seen_rung:
+            continue
+        _seen_rung.add(_k)
+        _dedup.append(_c)
+    if len(_dedup) != len(valid):
+        print("router: dedupe %d -> %d distinct rung(s)" % (len(valid), len(_dedup)))
+        _boot_note("router: dedupe %d -> %d distinct rung(s)" % (len(valid), len(_dedup)))
+    valid = _dedup
+
     by_pair = {}
     for c in valid:
         by_pair.setdefault((c[0], c[1]), []).append(c)
