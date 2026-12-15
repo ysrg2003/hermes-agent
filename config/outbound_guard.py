@@ -441,6 +441,68 @@ def _boot_log(line):
             continue
 
 
+# --- three named boot probes (owner via main 2026-12-15) ----------------------------------
+# Not a scanner: three questions, one command each, results only. They exist because two
+# things could not be settled from outside the container - which file defines the filesystem
+# MCP server, and which process makes the model call - and because the session store is the
+# growth curve the owner asked for.
+def _probe(cmd, timeout=12):
+    try:
+        import subprocess
+        p = subprocess.run(["/bin/sh", "-c", cmd], capture_output=True, text=True,
+                           errors="replace", timeout=timeout)
+        out = (p.stdout or "").strip() or (p.stderr or "").strip()
+        return out.replace("\n", " | ")[:420]
+    except Exception as exc:
+        return "probe failed: %r" % (exc,)
+
+
+def _probe_session_store():
+    """Message count and total characters of the newest session store on disk."""
+    import glob
+    cands = []
+    for pat in ("/opt/data/sessions/*.json", "/opt/data/.hermes/sessions/*.json",
+                "/opt/data/session-logs/*.json", os.path.expanduser("~/.hermes/sessions/*.json")):
+        cands.extend(glob.glob(pat))
+    if not cands:
+        return "no session json found"
+    newest = max(cands, key=lambda f: os.path.getmtime(f))
+    try:
+        with open(newest, "r", encoding="utf-8", errors="replace") as fh:
+            doc = json.load(fh)
+    except Exception as exc:
+        return "%s unreadable (%r)" % (os.path.basename(newest), exc)
+    msgs = None
+    if isinstance(doc, dict):
+        for k in ("messages", "history", "turns", "conversation"):
+            if isinstance(doc.get(k), list):
+                msgs = doc[k]
+                break
+    elif isinstance(doc, list):
+        msgs = doc
+    if msgs is None:
+        return "%s has no message list (keys=%s)" % (os.path.basename(newest),
+                                                     ",".join(list(doc)[:6]) if isinstance(doc, dict) else "list")
+    chars = 0
+    for m in msgs:
+        try:
+            chars += len(json.dumps(m, default=str))
+        except Exception:
+            pass
+    return "%s messages=%d chars=%d" % (os.path.basename(newest), len(msgs), chars)
+
+
+def _boot_probes():
+    """Three lines: filesystem MCP definition file, model-call process, session store."""
+    _boot_log("boot: probe mcp-config = %s" % _probe(
+        "grep -rl 'server-filesystem' /opt/data /opt/hermes 2>/dev/null | head -5"))
+    _boot_log("boot: probe process = pid=%s argv=%s | %s" % (
+        os.getpid(), " ".join(__import__("sys").argv)[:80],
+        _probe("ps -eo pid,ppid,args --no-headers 2>/dev/null | grep -Ei 'hermes|gateway|agent' "
+               "| grep -v grep | head -6")))
+    _boot_log("boot: probe session = %s" % _probe_session_store())
+
+
 class _BootLogHandler(object):
     """Mirror the gateway's own MCP and provider warnings into the same file."""
 
@@ -820,6 +882,10 @@ def install():
     try:
         _boot_log("boot: guard active=%s mode=%s http=%s" % (bool(report['http'] or report.get('async_http')), mode, ",".join(report['http'] or [])))
         _boot_log("boot: boot.log at %s" % _boot_log_path())
+    except Exception:
+        pass
+    try:
+        _boot_probes()
     except Exception:
         pass
 
