@@ -15,322 +15,202 @@ Each alias walks its own tier first, then links into the rest of
 the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).
 
 - **light-1**: `cohere/command-r7b-12-2024` (COHERE_KEY_4)
-- **light-2**: `cohere/command-r7b-arabic-02-2025` (COHERE_KEY_4)
+- **light-2**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
 - **light-3**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
 - **light-4**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
 - **light-5**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
 - **light-6**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
 - **light-7**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
-- **light-8**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_3) [vision]
+- **light-8**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
 - **light-9**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
 - **light-10**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
 - **light-11**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
 - **light-12**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
 - **light-13**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
-- **light-14**: `nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (NVIDIA_KEY_2) [vision]
+- **light-14**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
 - **light-15**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
 - **light-16**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
 - **light-17**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
 - **light-18**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
 - **light-19**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
-- **light-20**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_KEY_2)
+- **light-20**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
 - **light-21**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
 - **light-22**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
 - **light-23**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
 - **light-24**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
 - **light-25**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
-- **light-26**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_3)
+- **light-26**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
 - **light-27**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
 - **light-28**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
 - **light-29**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
 - **light-30**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
 - **light-31**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
-- **light-32**: `cloudflare-ai/@cf/mistralai/mistral-small-3.1-24b-instruct` (CLOUDFLARE_AI_KEY_4)
+- **light-32**: `groq/allam-2-7b` (GROQ_KEY_1)
 - **light-33**: `groq/allam-2-7b` (GROQ_KEY_1)
 - **light-34**: `groq/allam-2-7b` (GROQ_KEY_1)
-- **light-35**: `groq/allam-2-7b` (GROQ_KEY_1)
+- **light-35**: `groq/allam-2-7b` (GROQ_API_KEY)
 - **light-36**: `groq/allam-2-7b` (GROQ_API_KEY)
 - **light-37**: `groq/allam-2-7b` (GROQ_API_KEY)
 - **light-38**: `groq/allam-2-7b` (GROQ_API_KEY)
 - **light-39**: `groq/allam-2-7b` (GROQ_API_KEY)
 - **light-40**: `groq/allam-2-7b` (GROQ_API_KEY)
-- **light-41**: `groq/allam-2-7b` (GROQ_API_KEY)
+- **light-41**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
 - **light-42**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
 - **light-43**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
 - **light-44**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
 - **light-45**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
 - **light-46**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
-- **light-47**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
+- **light-47**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
 - **light-48**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
 - **light-49**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
 - **light-50**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
 - **light-51**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
 - **light-52**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
-- **light-53**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_9) [vision]
+- **light-53**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
 - **light-54**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
 - **light-55**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
 - **light-56**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
 - **light-57**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
 - **light-58**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
-- **light-59**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_8) [vision]
+- **light-59**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
 - **light-60**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
 - **light-61**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
 - **light-62**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
 - **light-63**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
 - **light-64**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
-- **light-65**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_1) [vision]
+- **light-65**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
 - **light-66**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
 - **light-67**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
 - **light-68**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
 - **light-69**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
 - **light-70**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
-- **light-71**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_3) [vision]
+- **light-71**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
 - **light-72**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
 - **light-73**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
 - **light-74**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
 - **light-75**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
 - **light-76**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
-- **light-77**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_2) [vision]
+- **light-77**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
 - **light-78**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
 - **light-79**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
 - **light-80**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
 - **light-81**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
 - **light-82**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
-- **light-83**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_5) [vision]
+- **light-83**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
 - **light-84**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
 - **light-85**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
 - **light-86**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
 - **light-87**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
 - **light-88**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
-- **light-89**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_4) [vision]
+- **light-89**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
 - **light-90**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
 - **light-91**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
 - **light-92**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
 - **light-93**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
 - **light-94**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
-- **light-95**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_7) [vision]
+- **light-95**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
 - **light-96**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
 - **light-97**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
 - **light-98**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
 - **light-99**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
 - **light-100**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
-- **light-101**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_6) [vision]
+- **light-101**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
 - **light-102**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
 - **light-103**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
 - **light-104**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
 - **light-105**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
 - **light-106**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
-- **light-107**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_18) [vision]
+- **light-107**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
 - **light-108**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
 - **light-109**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
 - **light-110**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
 - **light-111**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
 - **light-112**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
-- **light-113**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_10) [vision]
+- **light-113**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
 - **light-114**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
 - **light-115**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
 - **light-116**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
 - **light-117**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
 - **light-118**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
-- **light-119**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_11) [vision]
+- **light-119**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
 - **light-120**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
 - **light-121**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
 - **light-122**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
 - **light-123**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
 - **light-124**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
-- **light-125**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_12) [vision]
+- **light-125**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
 - **light-126**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
 - **light-127**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
 - **light-128**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
 - **light-129**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
 - **light-130**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
-- **light-131**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_13) [vision]
+- **light-131**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
 - **light-132**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
 - **light-133**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
 - **light-134**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
 - **light-135**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
 - **light-136**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
-- **light-137**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_14) [vision]
+- **light-137**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
 - **light-138**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
 - **light-139**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
 - **light-140**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
 - **light-141**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
 - **light-142**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
-- **light-143**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_15) [vision]
+- **light-143**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
 - **light-144**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
 - **light-145**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
 - **light-146**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
 - **light-147**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
 - **light-148**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
-- **light-149**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_16) [vision]
+- **light-149**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
 - **light-150**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
 - **light-151**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
 - **light-152**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
 - **light-153**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
 - **light-154**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
-- **light-155**: `gemini/gemini-3.5-flash-lite` (GEMINI_KEY_17) [vision]
 - **fast-1**: `cohere/c4ai-aya-expanse-32b` (COHERE_KEY_4)
-- **fast-2**: `cohere/c4ai-aya-vision-32b` (COHERE_KEY_4) [vision]
-- **fast-3**: `cohere/command-a-reasoning-08-2025` (COHERE_KEY_4)
-- **fast-4**: `cohere/command-a-translate-08-2025` (COHERE_KEY_4)
-- **fast-5**: `cohere/command-a-vision-07-2025` (COHERE_KEY_4) [vision]
-- **fast-6**: `cohere/command-r-08-2024` (COHERE_KEY_4)
+- **fast-2**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
+- **fast-3**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
+- **fast-4**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
+- **fast-5**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
+- **fast-6**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
 - **fast-7**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
-- **fast-8**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
-- **fast-9**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
-- **fast-10**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
-- **fast-11**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
-- **fast-12**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_3)
+- **fast-8**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
+- **fast-9**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
+- **fast-10**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
+- **fast-11**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
+- **fast-12**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
 - **fast-13**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
-- **fast-14**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
-- **fast-15**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
-- **fast-16**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
-- **fast-17**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
-- **fast-18**: `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA_KEY_2)
+- **fast-14**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
+- **fast-15**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
+- **fast-16**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
+- **fast-17**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
+- **fast-18**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
 - **fast-19**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
-- **fast-20**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
-- **fast-21**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
-- **fast-22**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
-- **fast-23**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
-- **fast-24**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_KEY_2)
+- **fast-20**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
+- **fast-21**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
+- **fast-22**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
+- **fast-23**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
+- **fast-24**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
 - **fast-25**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
-- **fast-26**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
-- **fast-27**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
-- **fast-28**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
-- **fast-29**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
-- **fast-30**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_3)
+- **fast-26**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
+- **fast-27**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
+- **fast-28**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
+- **fast-29**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
+- **fast-30**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
 - **fast-31**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
-- **fast-32**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
-- **fast-33**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
-- **fast-34**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
-- **fast-35**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
-- **fast-36**: `cloudflare-ai/@cf/qwen/qwen3.8-27b` (CLOUDFLARE_AI_KEY_4)
-- **fast-37**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
-- **fast-38**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
-- **fast-39**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
-- **fast-40**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
-- **fast-41**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
+- **fast-32**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
+- **fast-33**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
+- **fast-34**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
+- **fast-35**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
+- **fast-36**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
+- **fast-37**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
+- **fast-38**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
+- **fast-39**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
+- **fast-40**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
+- **fast-41**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
 - **fast-42**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
-- **fast-43**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
-- **fast-44**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
-- **fast-45**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
-- **fast-46**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
-- **fast-47**: `groq/qwen/qwen3.8-27b` (GROQ_API_KEY)
-- **fast-48**: `groq/openai/gpt-oss-20b` (GROQ_KEY_1)
-- **fast-49**: `gemini/gemini-3-flash-preview` (GEMINI_API_KEY) [vision]
-- **fast-50**: `gemini/gemini-3.5-flash` (GEMINI_API_KEY) [vision]
-- **fast-51**: `gemini/gemini-3.5-flash` (GEMINI_API_KEY) [vision]
-- **fast-52**: `gemini/gemini-3.5-flash` (GEMINI_API_KEY) [vision]
-- **fast-53**: `gemini/gemini-3.5-flash` (GEMINI_API_KEY) [vision]
-- **fast-54**: `gemini/gemini-3.5-flash` (GEMINI_API_KEY) [vision]
-- **fast-55**: `gemini/gemini-3.5-flash` (GEMINI_KEY_9) [vision]
-- **fast-56**: `gemini/gemini-3.5-flash` (GEMINI_KEY_9) [vision]
-- **fast-57**: `gemini/gemini-3.5-flash` (GEMINI_KEY_9) [vision]
-- **fast-58**: `gemini/gemini-3.5-flash` (GEMINI_KEY_9) [vision]
-- **fast-59**: `gemini/gemini-3.5-flash` (GEMINI_KEY_9) [vision]
-- **fast-60**: `gemini/gemini-3.5-flash` (GEMINI_KEY_9) [vision]
-- **fast-61**: `gemini/gemini-3.5-flash` (GEMINI_KEY_8) [vision]
-- **fast-62**: `gemini/gemini-3.5-flash` (GEMINI_KEY_8) [vision]
-- **fast-63**: `gemini/gemini-3.5-flash` (GEMINI_KEY_8) [vision]
-- **fast-64**: `gemini/gemini-3.5-flash` (GEMINI_KEY_8) [vision]
-- **fast-65**: `gemini/gemini-3.5-flash` (GEMINI_KEY_8) [vision]
-- **fast-66**: `gemini/gemini-3.5-flash` (GEMINI_KEY_8) [vision]
-- **fast-67**: `gemini/gemini-3.5-flash` (GEMINI_KEY_1) [vision]
-- **fast-68**: `gemini/gemini-3.5-flash` (GEMINI_KEY_1) [vision]
-- **fast-69**: `gemini/gemini-3.5-flash` (GEMINI_KEY_2) [vision]
-- **fast-70**: `gemini/gemini-3.5-flash` (GEMINI_KEY_2) [vision]
-- **fast-71**: `gemini/gemini-3.5-flash` (GEMINI_KEY_2) [vision]
-- **fast-72**: `gemini/gemini-3.5-flash` (GEMINI_KEY_2) [vision]
-- **fast-73**: `gemini/gemini-3.5-flash` (GEMINI_KEY_2) [vision]
-- **fast-74**: `gemini/gemini-3.5-flash` (GEMINI_KEY_2) [vision]
-- **fast-75**: `gemini/gemini-3.5-flash` (GEMINI_KEY_5) [vision]
-- **fast-76**: `gemini/gemini-3.5-flash` (GEMINI_KEY_5) [vision]
-- **fast-77**: `gemini/gemini-3.5-flash` (GEMINI_KEY_5) [vision]
-- **fast-78**: `gemini/gemini-3.5-flash` (GEMINI_KEY_5) [vision]
-- **fast-79**: `gemini/gemini-3.5-flash` (GEMINI_KEY_5) [vision]
-- **fast-80**: `gemini/gemini-3.5-flash` (GEMINI_KEY_5) [vision]
-- **fast-81**: `gemini/gemini-3.5-flash` (GEMINI_KEY_4) [vision]
-- **fast-82**: `gemini/gemini-3.5-flash` (GEMINI_KEY_4) [vision]
-- **fast-83**: `gemini/gemini-3.5-flash` (GEMINI_KEY_4) [vision]
-- **fast-84**: `gemini/gemini-3.5-flash` (GEMINI_KEY_4) [vision]
-- **fast-85**: `gemini/gemini-3.5-flash` (GEMINI_KEY_4) [vision]
-- **fast-86**: `gemini/gemini-3.5-flash` (GEMINI_KEY_4) [vision]
-- **fast-87**: `gemini/gemini-3.5-flash` (GEMINI_KEY_7) [vision]
-- **fast-88**: `gemini/gemini-3.5-flash` (GEMINI_KEY_7) [vision]
-- **fast-89**: `gemini/gemini-3.5-flash` (GEMINI_KEY_7) [vision]
-- **fast-90**: `gemini/gemini-3.5-flash` (GEMINI_KEY_7) [vision]
-- **fast-91**: `gemini/gemini-3.5-flash` (GEMINI_KEY_7) [vision]
-- **fast-92**: `gemini/gemini-3.5-flash` (GEMINI_KEY_7) [vision]
-- **fast-93**: `gemini/gemini-3.5-flash` (GEMINI_KEY_6) [vision]
-- **fast-94**: `gemini/gemini-3.5-flash` (GEMINI_KEY_6) [vision]
-- **fast-95**: `gemini/gemini-3.5-flash` (GEMINI_KEY_6) [vision]
-- **fast-96**: `gemini/gemini-3.5-flash` (GEMINI_KEY_6) [vision]
-- **fast-97**: `gemini/gemini-3.5-flash` (GEMINI_KEY_6) [vision]
-- **fast-98**: `gemini/gemini-3.5-flash` (GEMINI_KEY_6) [vision]
-- **fast-99**: `gemini/gemini-3.5-flash` (GEMINI_KEY_18) [vision]
-- **fast-100**: `gemini/gemini-3.5-flash` (GEMINI_KEY_10) [vision]
-- **fast-101**: `gemini/gemini-3.5-flash` (GEMINI_KEY_10) [vision]
-- **fast-102**: `gemini/gemini-3.5-flash` (GEMINI_KEY_10) [vision]
-- **fast-103**: `gemini/gemini-3.5-flash` (GEMINI_KEY_10) [vision]
-- **fast-104**: `gemini/gemini-3.5-flash` (GEMINI_KEY_10) [vision]
-- **fast-105**: `gemini/gemini-3.5-flash` (GEMINI_KEY_10) [vision]
-- **fast-106**: `gemini/gemini-3.5-flash` (GEMINI_KEY_11) [vision]
-- **fast-107**: `gemini/gemini-3.5-flash` (GEMINI_KEY_11) [vision]
-- **fast-108**: `gemini/gemini-3.5-flash` (GEMINI_KEY_11) [vision]
-- **fast-109**: `gemini/gemini-3.5-flash` (GEMINI_KEY_11) [vision]
-- **fast-110**: `gemini/gemini-3.5-flash` (GEMINI_KEY_11) [vision]
-- **fast-111**: `gemini/gemini-3.5-flash` (GEMINI_KEY_11) [vision]
-- **fast-112**: `gemini/gemini-3.5-flash` (GEMINI_KEY_12) [vision]
-- **fast-113**: `gemini/gemini-3.5-flash` (GEMINI_KEY_12) [vision]
-- **fast-114**: `gemini/gemini-3.5-flash` (GEMINI_KEY_12) [vision]
-- **fast-115**: `gemini/gemini-3.5-flash` (GEMINI_KEY_12) [vision]
-- **fast-116**: `gemini/gemini-3.5-flash` (GEMINI_KEY_12) [vision]
-- **fast-117**: `gemini/gemini-3.5-flash` (GEMINI_KEY_12) [vision]
-- **fast-118**: `gemini/gemini-3.5-flash` (GEMINI_KEY_13) [vision]
-- **fast-119**: `gemini/gemini-3.5-flash` (GEMINI_KEY_13) [vision]
-- **fast-120**: `gemini/gemini-3.5-flash` (GEMINI_KEY_13) [vision]
-- **fast-121**: `gemini/gemini-3.5-flash` (GEMINI_KEY_13) [vision]
-- **fast-122**: `gemini/gemini-3.5-flash` (GEMINI_KEY_13) [vision]
-- **fast-123**: `gemini/gemini-3.5-flash` (GEMINI_KEY_13) [vision]
-- **fast-124**: `gemini/gemini-3.5-flash` (GEMINI_KEY_14) [vision]
-- **fast-125**: `gemini/gemini-3.5-flash` (GEMINI_KEY_14) [vision]
-- **fast-126**: `gemini/gemini-3.5-flash` (GEMINI_KEY_14) [vision]
-- **fast-127**: `gemini/gemini-3.5-flash` (GEMINI_KEY_14) [vision]
-- **fast-128**: `gemini/gemini-3.5-flash` (GEMINI_KEY_14) [vision]
-- **fast-129**: `gemini/gemini-3.5-flash` (GEMINI_KEY_14) [vision]
-- **fast-130**: `gemini/gemini-3.5-flash` (GEMINI_KEY_15) [vision]
-- **fast-131**: `gemini/gemini-3.5-flash` (GEMINI_KEY_15) [vision]
-- **fast-132**: `gemini/gemini-3.5-flash` (GEMINI_KEY_15) [vision]
-- **fast-133**: `gemini/gemini-3.5-flash` (GEMINI_KEY_15) [vision]
-- **fast-134**: `gemini/gemini-3.5-flash` (GEMINI_KEY_15) [vision]
-- **fast-135**: `gemini/gemini-3.5-flash` (GEMINI_KEY_15) [vision]
-- **fast-136**: `gemini/gemini-3.5-flash` (GEMINI_KEY_17) [vision]
-- **fast-137**: `gemini/gemini-3.5-transcribe` (GEMINI_KEY_1) [vision]
-- **fast-138**: `gemini/gemini-3.5-transcribe` (GEMINI_KEY_1) [vision]
-- **fast-139**: `gemini/gemini-3.5-transcribe` (GEMINI_KEY_18) [vision]
-- **fast-140**: `gemini/gemini-3.5-transcribe` (GEMINI_KEY_18) [vision]
-- **fast-141**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_1) [vision]
-- **fast-142**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_1) [vision]
-- **fast-143**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_3) [vision]
-- **fast-144**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_3) [vision]
-- **fast-145**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_3) [vision]
-- **fast-146**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_3) [vision]
-- **fast-147**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_18) [vision]
-- **fast-148**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_18) [vision]
-- **fast-149**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_18) [vision]
-- **fast-150**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_16) [vision]
-- **fast-151**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_16) [vision]
-- **fast-152**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_16) [vision]
-- **fast-153**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_16) [vision]
-- **fast-154**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_17) [vision]
-- **fast-155**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_17) [vision]
-- **fast-156**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_17) [vision]
-- **fast-157**: `gemini/gemini-robotics-er-2-preview` (GEMINI_KEY_17) [vision]
-- **fast-158**: `gemini/gemini-transcribe-1` (GEMINI_KEY_3) [vision]
-- **fast-159**: `gemini/gemini-transcribe-1` (GEMINI_KEY_3) [vision]
-- **fast-160**: `gemini/gemini-transcribe-1` (GEMINI_KEY_16) [vision]
-- **fast-161**: `gemini/gemini-transcribe-1` (GEMINI_KEY_16) [vision]
-- **fast-162**: `gemini/gemini-transcribe-1` (GEMINI_KEY_17) [vision]
+- **fast-43**: `gemini/gemini-3-flash-preview` (GEMINI_API_KEY) [vision]
 - **heavy-1**: `cohere/command-a-03-2025` (COHERE_KEY_4)
 - **heavy-2**: `nvidia/nvidia/nemotron-3-ultra-550b-a55b` (NVIDIA_KEY_3)
 - **heavy-3**: `nvidia/nvidia/nemotron-3-ultra-550b-a55b` (NVIDIA_KEY_3)
@@ -362,7 +242,6 @@ the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).
 - **heavy-29**: `cloudflare-ai/@cf/openai/gpt-oss-120b` (CLOUDFLARE_AI_KEY_4)
 - **heavy-30**: `cloudflare-ai/@cf/openai/gpt-oss-120b` (CLOUDFLARE_AI_KEY_4)
 - **heavy-31**: `cloudflare-ai/@cf/openai/gpt-oss-120b` (CLOUDFLARE_AI_KEY_4)
-- **heavy-32**: `cohere/command-a-plus-05-2026` (COHERE_KEY_4)
 
 Task map lives in config.yaml (auxiliary + router_model). Owner rules:
 heavy tier RESERVED for programming/complex work (55268409); everyday
