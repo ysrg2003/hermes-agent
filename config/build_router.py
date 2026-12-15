@@ -487,8 +487,18 @@ def discover_all():
     # cached - only (provider, model, env var name); values are resolved
     # from the environment at boot.
     cache_path = os.path.join("knowledge", "model_cache.json")
-    force_verify = (os.environ.get("FORCE_MODEL_VERIFY") == "1"
-                    or os.environ.get("GITHUB_EVENT_NAME") == "schedule")
+    # Scoped verify (owner via main 2026-12-15): a forced verify used to re-ping the whole
+    # catalog - 349 models - to seat one provider, which is how a quota problem starts. A
+    # forced verify now pings only the providers that answered today, a few ids each, and
+    # keeps everything else the chain already trusts without pinging it. The daily scheduled
+    # run is unchanged: it stays a full verify.
+    _forced = os.environ.get("FORCE_MODEL_VERIFY") == "1"
+    _scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+    _scope_env = os.environ.get("VERIFY_SCOPE")
+    if _scope_env is None and _forced:
+        _scope_env = "cohere,nvidia,cloudflare-ai,groq"
+    VERIFY_SCOPE = [p.strip() for p in (_scope_env or "").split(",") if p.strip()] if not _scheduled else []
+    force_verify = bool(_forced or _scheduled or VERIFY_SCOPE)
     cached = None
     if not force_verify and os.path.exists(cache_path):
         try:
@@ -515,7 +525,18 @@ def discover_all():
     # defined only inside the cache branch - a STALE cache raised NameError,
     # swallowed by `|| true` in hermes.yml, and the router never rebuilt.
     if not valid:
-        valid = verify_candidates(candidates)
+        if VERIFY_SCOPE:
+            _by = {}
+            for c in candidates:
+                if c[0] in VERIFY_SCOPE:
+                    _by.setdefault(c[0], []).append(c)
+            _ping = [c for p in VERIFY_SCOPE for c in _by.get(p, [])[:3]]
+            _rest = [c for c in candidates if c[0] not in VERIFY_SCOPE]
+            print("router: scoped verify %s - %d rung(s) pinged, %d kept unpinged"
+                  % (",".join(VERIFY_SCOPE), len(_ping), len(_rest)))
+            valid = verify_candidates(_ping) + _rest
+        else:
+            valid = verify_candidates(candidates)
         os.makedirs("knowledge", exist_ok=True)
         with open(cache_path, "w") as cf:
             json.dump({"ts": time.time(),
