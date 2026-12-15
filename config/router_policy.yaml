@@ -1,0 +1,12 @@
+# Provider order and chain shape: the single source of truth for both.
+# Owner via main 2026-12-15. Read by config/build_router.py at every boot. A missing or
+# malformed file leaves the built-in order in place, so it can never cost the bot its chain.
+#
+# provider_order: who answers first. Listed order is the chain order in every tier
+# (light, fast, heavy) and in the vision chains. A provider not listed ranks after all
+# listed ones; the last entry is last resort.
+# models_per_provider: how many models each provider contributes to a chain. 1 means a
+# rate-limited model moves the chain to the NEXT provider instead of to that provider's
+# next model. Every key of the kept model still appears, because a key is a quota.
+provider_order: [cohere, nvidia, cloudflare-ai, groq, gemini]
+models_per_provider: 1
