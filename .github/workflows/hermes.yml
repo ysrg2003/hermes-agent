@@ -147,30 +147,43 @@ jobs:
           cp -rn custom_skills/* .hermes-memory/skills/ 2>/dev/null || true
 
           python3 - <<'PYEOF'
-          import os, json
-          secrets = {k: os.environ[k] for k in os.environ["SECRETS_NAMES"].split() if os.environ.get(k)}  # named secrets only (a JSON dump of all secrets gets the workflow flagged)
-          with open(".hermes-memory/.env", "w") as f:
-              def emit(k, v):
-                  # raw value, no quotes: docker --env-file treats quote chars literally
-                  f.write(f"{k}={str(v).strip()}\n")
-              for k, v in secrets.items():
-                  if k != "GITHUB_TOKEN" and v:
-                      emit(k, v)
-              # Canonical aliases Hermes / Free-LLM / LiteLLM expect
-              if "TELEGRAM_TOKEN" in secrets:
-                  emit("TELEGRAM_BOT_TOKEN", secrets["TELEGRAM_TOKEN"])
-              if "MY_CHAT_ID" in secrets:
-                  emit("TELEGRAM_ALLOWED_USERS", secrets["MY_CHAT_ID"])
-              if "GROQ_KEY_1" in secrets:
-                  emit("GROQ_API_KEY", secrets["GROQ_KEY_1"])
-              if "GEMINI_KEY_1" in secrets:
-                  emit("GEMINI_API_KEY", secrets["GEMINI_KEY_1"])
-              if "OPENROUTER_KEY_1" in secrets:
-                  emit("OPENROUTER_API_KEY", secrets["OPENROUTER_KEY_1"])
-              if "CEREBRAS_KEY_1" in secrets:
-                  emit("CEREBRAS_API_KEY", secrets["CEREBRAS_KEY_1"])
-              if "MY_GITHUB_PAT" in secrets:
-                  emit("GH_TOKEN", secrets["MY_GITHUB_PAT"])
+          import os
+          secrets = {k: os.environ[k] for k in os.environ["SECRETS_NAMES"].split() if os.environ.get(k)}  # named secrets only
+          PROVIDER_MARKERS = ("GEMINI", "GOOGLE", "GROQ", "OPENROUTER", "CEREBRAS", "COHERE", "MISTRAL",
+                              "NVIDIA", "NVAPI", "SAMBANOVA", "CLOUDFLARE_AI", "CLOUDFLARE_KEY", "FREE_LLM_KEY")
+          ALIASES = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "CEREBRAS_API_KEY")
+          def is_provider_key(name):
+              if name in ALIASES:
+                  return True
+              if "KEY" not in name:
+                  return False
+              return any(m in name for m in PROVIDER_MARKERS)
+          container, provider = {}, {}
+          for k, v in secrets.items():
+              if k == "GITHUB_TOKEN" or not v:
+                  continue
+              (provider if is_provider_key(k) else container)[k] = v
+          # The bot keeps its own tokens; the model-provider keys go to a file outside the
+          # checkout that only the proxy on the runner reads.
+          if "TELEGRAM_TOKEN" in secrets:
+              container["TELEGRAM_BOT_TOKEN"] = secrets["TELEGRAM_TOKEN"]
+          if "MY_CHAT_ID" in secrets:
+              container["TELEGRAM_ALLOWED_USERS"] = secrets["MY_CHAT_ID"]
+          if "MY_GITHUB_PAT" in secrets:
+              container["GH_TOKEN"] = secrets["MY_GITHUB_PAT"]
+          for dst, src_key in (("GROQ_API_KEY", "GROQ_KEY_1"), ("GEMINI_API_KEY", "GEMINI_KEY_1"),
+                               ("OPENROUTER_API_KEY", "OPENROUTER_KEY_1"), ("CEREBRAS_API_KEY", "CEREBRAS_KEY_1")):
+              if src_key in secrets:
+                  provider[dst] = secrets[src_key]
+          def write_env(path, mapping):
+              with open(path, "w") as f:
+                  for k, v in mapping.items():
+                      # raw value, no quotes: docker --env-file treats quote chars literally
+                      f.write(f"{k}={str(v).strip()}\n")
+          write_env(".hermes-memory/.env", container)
+          runner_env = os.path.join(os.environ.get("RUNNER_TEMP") or "/tmp", "hermes-provider.env")
+          write_env(runner_env, provider)
+          print(f"env split: container={len(container)} name(s), provider={len(provider)} name(s) at {runner_env}")
           PYEOF
 
       # Queues the successor at session start so a cancelled run or a killed
