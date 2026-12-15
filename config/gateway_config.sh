@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Restore the gateway's runtime config at boot (owner via main 2026-12-06).
+#
+# .hermes-memory/config.yaml had vanished from the vault, so `hermes gateway run`
+# booted on Hermes's built-in default - provider openrouter, model z-ai/glm-5.3 -
+# and that free account has no credits. Every real prompt died with
+# HTTP 402 "Prompt tokens limit exceeded: 70778 > 2843" and the bot answered nothing.
+#
+# The gateway config is CODE, not state, so it is re-applied after the vault restore
+# from the newest known-good copy Hermes itself saved. Route: primary build-model and
+# first fallback build-model - the chain build_router.py builds with the Gemini models
+# first by name, so the gateway rides the free Gemini path and no OpenRouter model can
+# be picked for it. The LiteLLM router behind it starts later in the same job.
+set -u
+RESTORE_DIR="${HERMES_VAULT_RESTORE:-/tmp/hermes-vault-restore}"
+BAK_DIR="$RESTORE_DIR/.hermes-memory/backups/config"
+TARGET=.hermes-memory/config.yaml
+
+# Sort by NAME, not mtime: in a fresh clone every file has the checkout time, so
+# `ls -t` picked an arbitrary backup (2026-12-06: it restored the Dec 3 copy).
+GWCFG=$(ls -1 "$BAK_DIR"/config.yaml.good.* 2>/dev/null | sort | tail -1)
+if [ -z "$GWCFG" ] || [ ! -s "$GWCFG" ]; then
+  echo "gateway config: NO known-good backup in the vault - the gateway would boot on built-in defaults (openrouter glm-5.3, no credits)"
+  exit 0
+fi
+
+cp "$GWCFG" "$TARGET"
+sed -i -E 's/^  default: fast-model/  default: build-model/' "$TARGET"
+# Fallback ladder is CODE too (owner via main 2026-12-15). Every boot used to append one
+# more build-model rung to the restored backup, so the list grew without bound: the copy the
+# gateway booted on today carried at least 54 identical rungs, and an empty reply walks the
+# whole ladder, so one turn could spend dozens of model calls and drain every free quota at
+# once. Rebuild it to a fixed short ladder on every boot so it can never creep back.
+python3 - <<'PYEOF_LADDER'
+import re
+
+path = ".hermes-memory/config.yaml"
+LADDER = ["build-model", "fast-model"]
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+block = "\n".join(["fallback_providers:"] +
+                  ["  - provider: free-router\n    model: %s" % m for m in LADDER]) + "\n"
+pat = re.compile(r"^fallback_providers:\n(?:[ \t]+-.*\n|[ \t]+.*\n)*", re.M)
+if pat.search(text):
+    out = pat.sub(block, text, count=1)
+else:
+    out = text.rstrip("\n") + "\n\n" + block
+if out != text:
+    open(path, "w").write(out)
+    print("gateway config: fallback ladder rebuilt to %d rungs (%s)" % (len(LADDER), ", ".join(LADDER)))
+PYEOF_LADDER
+echo "gateway config: restored from $(basename "$GWCFG") ($(wc -c < "$TARGET") bytes)"
+# Point the filesystem MCP server at a directory that exists (owner via main 2026-12-15).
+# The 2026-12-15 boot parked it: "MCP server 'filesystem' failed initial connection after 3
+# attempts ... Connection closed". server-filesystem exits immediately when the directory it
+# is given is not there, and the config names /workspace while this container's checkout is
+# /opt/data/workspace. Rewrite the root only when /workspace is missing, so a container that
+# really has it is left alone.
+python3 - <<'PYEOF_FSROOT'
+import os
+import re
+
+path = ".hermes-memory/config.yaml"
+want = "/workspace"
+have = "/opt/data/workspace"
+if os.path.isdir(want) or not os.path.isdir(have):
+    raise SystemExit(0)
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+new = text.replace('"%s"' % want, '"%s"' % have)
+if new != text:
+    open(path, "w").write(new)
+    print("gateway config: filesystem MCP root %s -> %s (the old path does not exist here)" % (want, have))
+PYEOF_FSROOT
+
+# Drop an MCP server the bot never calls (owner via main 2026-12-15). The agentmail server
+# answers tools/list with 54 tools and 219,351 characters of schema - fourteen times the
+# github and filesystem servers together - and nothing in this repo or in the skill catalog
+# calls any of them. A tool the bot never calls is pure cost on every turn, so it is removed
+# here, in the one place that already rewrites this config on every boot.
+python3 - <<'PYEOF_AGENTMAIL'
+import os
+import re
+
+# Parked until something shows agentmail actually registering: the 2026-12-15 boot shows the
+# npx MCP children failing, so dropping one of them would change nothing. Flip
+# DROP_AGENTMAIL_MCP=1 to arm it.
+if os.environ.get("DROP_AGENTMAIL_MCP", "0") != "1":
+    raise SystemExit(0)
+
+path = ".hermes-memory/config.yaml"
+DROP = "agentmail"
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+lines = text.split("\n")
+out = []
+i = 0
+removed = 0
+while i < len(lines):
+    line = lines[i]
+    if re.match(r"^\s{2}%s:\s*$" % DROP, line):
+        indent = len(line) - len(line.lstrip())
+        i += 1
+        while i < len(lines):
+            nxt = lines[i]
+            if nxt.strip() and (len(nxt) - len(nxt.lstrip())) <= indent:
+                break
+            i += 1
+        removed += 1
+        continue
+    out.append(line)
+    i += 1
+new = "\n".join(out)
+if removed and new != text:
+    open(path, "w").write(new)
+    print("gateway config: dropped the %s MCP server (%d block) - it costs schema on every turn and nothing calls it" % (DROP, removed))
+PYEOF_AGENTMAIL
+
+# A restored backup predates any model that was withdrawn after it was saved, and every first
+# turn then pays a 404 before the router falls back (2026-12-14: gemini-2.5-pro, twice in his
+# chat). The restore must not carry a dead id forward: rewrite it to a live one and say so.
+python3 - <<'PYEOF'
+import re
+
+DEAD = {
+    "gemini-2.5-pro": "gemini-4-hydrogen",
+    "gemini-2.5-flash": "gemini-3.8-flash",
+    "gemini-2.0-flash": "gemini-3.8-flash",
+    "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
+}
+path = ".hermes-memory/config.yaml"
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+hits = []
+
+
+def fix(m):
+    val = m.group(2)
+    new = DEAD.get(val)
+    if not new:
+        return m.group(0)
+    hits.append("%s -> %s" % (val, new))
+    return m.group(1) + new
+
+
+fixed = re.sub(r"^(\s*(?:model|default)\s*:\s*)([A-Za-z0-9._/-]+)\s*$", fix, text, flags=re.M)
+if fixed != text:
+    open(path, "w").write(fixed)
+print("gateway config dead-model rewrite: " + (", ".join(sorted(set(hits))) if hits else "none found"))
+PYEOF
+
+echo "gateway config route:"; sed -n '/^model:/,/^providers:/p' "$TARGET"
+echo "gateway config fallbacks:"; sed -n '/^fallback_providers:/,/^$/p' "$TARGET"
+
+# docmd plugin (owner via main 2026-12-06): inbound documents and huge pastes become one
+# .md file plus an outline, so the model reads sections instead of a pasted wall of text.
+# Copied from the repo at every boot (code, not state) and enabled with one config line.
+# Proof is the "docmd: plugin loaded" line the gateway prints when it registers the hook.
+# Message batching (owner via main 2026-12-12): when he sends several messages in
+# a row they become ONE turn, the way the main agent handles them. Hermes's own
+# switch is display.busy_input_mode: queue (buffer follow-ups and merge the text);
+# the window is ours: 10s of quiet, 20s hard cap, so a burst of three or four
+# messages is answered together instead of piecemeal. The gateway logs
+# "debouncing follow-up (busy_text_mode=queue, window=..s)" when it merges, which
+# is the proof to look for in agent.log.
+if grep -q '^display:' "$TARGET"; then
+  if grep -q -E '^[[:space:]]+busy_input_mode:' "$TARGET"; then
+    sed -i -E 's/^[[:space:]]+busy_input_mode:.*/  busy_input_mode: queue/' "$TARGET"
+  else
+    sed -i '/^display:/a\  busy_input_mode: queue' "$TARGET"
+  fi
+else
+  printf '\ndisplay:\n  busy_input_mode: queue\n' >> "$TARGET"
+fi
+# Agent isolation (2026-12-13). The key is delegation.worktree_isolation: with it true the
+# runtime gives every delegated child its own git worktree, so a child cannot edit the live
+# checkout. It was off until today, and the 2026-12-13 run proved the cost - the child edited
+# /opt/data/workspace/config/sanitize.py directly on main. The runtime config is restored from
+# a vault backup at boot, so the setting has to be re-applied here or it disappears on restart.
+if grep -q '^delegation:' "$TARGET"; then
+  if grep -q -E '^[[:space:]]+worktree_isolation:' "$TARGET"; then
+    sed -i -E 's/^[[:space:]]+worktree_isolation:.*/  worktree_isolation: true/' "$TARGET"
+  else
+    sed -i '/^delegation:/a\  worktree_isolation: true' "$TARGET"
+  fi
+else
+  printf '\ndelegation:\n  worktree_isolation: true\n' >> "$TARGET"
+fi
+echo "isolation: $(grep -E '^[[:space:]]+worktree_isolation:' "$TARGET" | head -1 | tr -d ' ')"
+
+ENVF=.hermes-memory/.env
+touch "$ENVF"
+grep -q '^HERMES_GATEWAY_BUSY_TEXT_DEBOUNCE_SECONDS=' "$ENVF" || echo 'HERMES_GATEWAY_BUSY_TEXT_DEBOUNCE_SECONDS=10' >> "$ENVF"
+grep -q '^HERMES_GATEWAY_BUSY_TEXT_HARD_CAP_SECONDS=' "$ENVF" || echo 'HERMES_GATEWAY_BUSY_TEXT_HARD_CAP_SECONDS=20' >> "$ENVF"
+echo "batching: $(grep -E 'busy_input_mode' "$TARGET" | head -1 | tr -d ' ') $(grep -E 'BUSY_TEXT_(DEBOUNCE|HARD_CAP)' "$ENVF" | tr '\n' ' ')"
+
+PLUG_SRC=config/plugins/docmd
+if [ -f "$PLUG_SRC/__init__.py" ]; then
+ mkdir -p .hermes-memory/plugins/docmd
+ cp "$PLUG_SRC/plugin.yaml" "$PLUG_SRC/__init__.py" .hermes-memory/plugins/docmd/
+ if grep -q '^plugins:' "$TARGET"; then
+  if grep -q -E '^[[:space:]]*-[[:space:]]*docmd([[:space:]]|$)' "$TARGET"; then
+   echo "docmd plugin: config already has a plugins: block that lists docmd (enabled, nothing to add)"
+  else
+   echo "docmd plugin: config has a plugins: block WITHOUT docmd, NOT enabled (needs a manual line)"
+  fi
+ else
+  printf '\nplugins:\n  enabled:\n  - docmd\n' >> "$TARGET"
+  echo "docmd plugin: installed to .hermes-memory/plugins/docmd and enabled in config.yaml"
+ fi
+else
+ echo "docmd plugin: source missing in repo, not installed"
+fi
+
+# guard plugin (owner via main 2026-12-12). The outbound guard never loaded from
+# sitecustomize: the venv site-packages is root-owned (uid 1001 cannot write) and
+# a venv ignores the user site, so every boot ended in GUARD_PLACED=none or
+# "No module named outbound_guard". The plugin system is loaded from
+# $HERMES_HOME/plugins, which this script owns, so the guard installs itself there.
+GUARD_SRC=config/plugins/guard
+if [ -f "$GUARD_SRC/__init__.py" ]; then
+  mkdir -p .hermes-memory/plugins/guard
+  cp "$GUARD_SRC/plugin.yaml" "$GUARD_SRC/__init__.py" .hermes-memory/plugins/guard/
+  python3 - "$TARGET" <<'PYEOF'
+import sys
+path = sys.argv[1]
+lines = open(path, encoding='utf-8').read().split('\n')
+try:
+    start = next(i for i, l in enumerate(lines) if l.strip() == 'plugins:' and not l.startswith(' '))
+except StopIteration:
+    lines += ['', 'plugins:', '  enabled:', '  - guard']
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('guard plugin: added a plugins: block with guard enabled')
+    sys.exit(0)
+end = len(lines)
+for i in range(start + 1, len(lines)):
+    l = lines[i]
+    if l and not l.startswith(' ') and not l.startswith('-'):
+        end = i
+        break
+block = lines[start:end]
+names = [l.strip().lstrip('- ').strip() for l in block if l.strip().startswith('- ')]
+if 'guard' in names:
+    print('guard plugin: already enabled in config.yaml (%s)' % ', '.join(names))
+else:
+    ins = None
+    for i, l in enumerate(block):
+        if l.strip().startswith('- '):
+            ins = i + 1
+    if ins is None:
+        for i, l in enumerate(block):
+            if l.strip() == 'enabled:':
+                ins = i + 1
+                block.insert(i + 1, '  - guard')
+                break
+        if ins is None:
+            block += ['  enabled:', '  - guard']
+    else:
+        block.insert(ins, '  - guard')
+    lines[start:end] = block
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('guard plugin: enabled in config.yaml (%s)' % ', '.join(names + ['guard']))
+PYEOF
+  echo "guard plugin: files in .hermes-memory/plugins/guard: $(ls .hermes-memory/plugins/guard 2>/dev/null | tr '\n' ' ')"
+else
+  echo "guard plugin: source missing in repo, not installed"
+fi
