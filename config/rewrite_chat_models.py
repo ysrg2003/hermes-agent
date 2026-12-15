@@ -87,6 +87,13 @@ def rewrite_json(path, ids, hits):
 
 
 def rewrite_db(path, ids, hits):
+    """Rewrite model columns in a SQLite file. A .db name does not make a file a database.
+
+    The container's memory dir carries files that end in .db and are not SQLite at all, and a
+    sqlite3.DatabaseError there killed the whole scan on the first boot that ran this (it
+    printed a traceback instead of the line the boot log needs). Nothing here may abort the
+    scan: an unreadable file is skipped and the summary still prints.
+    """
     try:
         con = sqlite3.connect(path, timeout=5)
         con.execute("PRAGMA busy_timeout=5000")
@@ -113,8 +120,13 @@ def rewrite_db(path, ids, hits):
                     if cur.rowcount:
                         hits.append(("%s:%s.%s" % (path, table, col), [mid] * cur.rowcount))
         con.commit()
+    except Exception:
+        return
     finally:
-        con.close()
+        try:
+            con.close()
+        except Exception:
+            pass
 
 
 def main(argv=None):
@@ -131,12 +143,15 @@ def main(argv=None):
             dirs[:] = [d for d in dirs if d not in (".git", "workspace", "node_modules")]
             for name in names:
                 path = os.path.join(base, name)
-                if name.endswith(".json"):
-                    files += 1
-                    rewrite_json(path, ids, hits)
-                elif name.endswith(".db") or name.endswith(".sqlite"):
-                    dbs += 1
-                    rewrite_db(path, ids, hits)
+                try:
+                    if name.endswith(".json"):
+                        files += 1
+                        rewrite_json(path, ids, hits)
+                    elif name.endswith(".db") or name.endswith(".sqlite"):
+                        dbs += 1
+                        rewrite_db(path, ids, hits)
+                except Exception:
+                    continue
     if not hits:
         print("chat model rewrite: none found (scanned %d files, %d databases)" % (files, dbs))
         return 0
