@@ -31,6 +31,9 @@ import urllib.request
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://notebook.googleapis.com/v1"
 STATE_FILE = ".hermes-memory/archive-state.json"
+# Absolute, because a hook subprocess runs with the gateway's cwd and this path is the one
+# place a line proves the hook ran at all (the vault checkout, same tree as boot.log).
+PROOF_LOG = "/opt/data/workspace/.hermes-memory/logs/archive.log"
 MAX_TEXT = 200000
 
 
@@ -190,6 +193,10 @@ def _resolve_notebook(token, name):
 
 
 def main():
+    # First line, unconditional: if the hook fires at all this lands before any config or
+    # token step can fail, so "no archive.log" can only mean the hook never ran.
+    _log(PROOF_LOG, "%s INVOKED cwd=%s pid=%d" % (
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), os.getcwd(), os.getpid()))
     enabled, name, log_path = _load_archive_config()
     if not log_path:
         log_path = _fallback_log()
