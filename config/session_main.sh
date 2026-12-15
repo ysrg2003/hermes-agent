@@ -130,6 +130,10 @@ BACKUP_PID=$!
 # alert counted every '| ERROR |' line in errors.log, so a stale line from
 # 2026-12-03 kept announcing "29 error line(s) this session" forever.
 wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_base || echo 0 > /tmp/hermes_err_base
+# The image still ships a sudoers rule for apt-get/apt/dpkg (removed from Dockerfile.base
+# on 2026-12-15, but that lands at the next image build). Masking the file here takes
+# the same narrowing now: sudo finds an empty include and the rule is gone.
+: > /tmp/empty-sudoers
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
@@ -144,6 +148,7 @@ docker run --rm --name hermes-live \
   -e TZ=Africa/Cairo \
   -v "$(pwd)/.hermes-memory:/opt/data" \
   -v "$(pwd)/outbox:/opt/data/outbox" \
+  -v /tmp/empty-sudoers:/etc/sudoers.d/hermes:ro \
   -v "$(pwd):/opt/data/workspace" \
   -w /opt/data/workspace \
   --entrypoint /bin/bash \
