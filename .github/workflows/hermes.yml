@@ -302,6 +302,10 @@ jobs:
           echo "edge snapshot writer: EDGE_SNAPSHOT_WRITE=$EDGE_SNAPSHOT_WRITE (input=${SNAPSHOT_WRITE:-unset})"
           SAVELOG=.hermes-memory/session-logs/save_loop.log bash config/save_loop.sh &
           BACKUP_PID=$!
+          # Session-scoped error baseline (owner via main 2026-12-15): the shutdown
+          # alert counted every '| ERROR |' line in errors.log, so a stale line from
+          # 2026-12-03 kept announcing "29 error line(s) this session" forever.
+          wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_base || echo 0 > /tmp/hermes_err_base
           docker run --rm --name hermes-live \
             --user hermes \
             --network host \
@@ -313,6 +317,7 @@ jobs:
             -e REPO_DIR=/opt/data/workspace \
             -e GUARD_STDOUT=1 \
             -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
+            -e TZ=Africa/Cairo \
             -v "$(pwd)/.hermes-memory:/opt/data" \
             -v "$(pwd)/outbox:/opt/data/outbox" \
             -v "$(pwd):/opt/data/workspace" \
@@ -546,9 +551,12 @@ jobs:
           # a row, instead of an answer. Only a count and the component names go out now: no
           # command output, no paths, no variable assignments.
           if [ -s .hermes-memory/session-logs/errors.log ] && [ -n "${TELEGRAM_TOKEN:-}" ]; then
-            ERRS=$(grep -c '| ERROR |' .hermes-memory/session-logs/errors.log 2>/dev/null || true)
+            ERRBASE=$(cat /tmp/hermes_err_base 2>/dev/null || echo 0)
+            case "$ERRBASE" in ''|*[!0-9]*) ERRBASE=0 ;; esac
+            ERRLINES=$(tail -n +$((ERRBASE + 1)) .hermes-memory/session-logs/errors.log 2>/dev/null | grep '| ERROR |' || true)
+            ERRS=$(printf '%s' "$ERRLINES" | grep -c . || true)
             if [ "${ERRS:-0}" -gt 0 ] 2>/dev/null; then
-              COMPONENTS=$(awk -F' \| ' '/\| ERROR \|/{print $3}' .hermes-memory/session-logs/errors.log | sort -u | head -5 | tr '\n' ' ')
+              COMPONENTS=$(printf '%s\n' "$ERRLINES" | awk -F' [|] ' '{print $3}' | sed 's/^ *//;s/ *$//' | grep -v '^$' | sort -u | head -5 | tr '\n' ' ')
               MSG="🛑 ${ERRS} error line(s) this session: ${COMPONENTS}"
               for cid in ${CHAT_ID//,/ }; do curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=${MSG}" >/dev/null; done
             fi
