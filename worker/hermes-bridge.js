@@ -38,13 +38,13 @@ async function vaultPaused(ghHeaders) {
 
 async function readOutage(ghHeaders) {
   try {
-    const r = await fetch(VAULT_API + OUTAGE_PATH, { headers: ghHeaders });
-    if (!r.ok) return { state: {}, sha: null };
+    const r = await fetch(VAULT_API + OUTAGE_PATH, { headers: ghHeaders, cache: "no-store" });
+    if (!r.ok) return { state: {}, sha: null, ok: false };
     const j = await r.json();
     const txt = atob((j.content || "").replace(/\n/g, ""));
-    return { state: JSON.parse(txt || "{}"), sha: j.sha };
+    return { state: JSON.parse(txt || "{}"), sha: j.sha, ok: true };
   } catch (e) {
-    return { state: {}, sha: null };
+    return { state: {}, sha: null, ok: false };
   }
 }
 
@@ -198,6 +198,44 @@ export function mediaHint(message) {
       " - fetch it with the Telegram getFile API before answering, then reply in the same chat.";
   }
   return "";
+}
+
+// One un-retried, possibly cached GitHub read used to decide "is a session live", so a
+// stale answer both misreported the outage (an 85-minute alarm while a run was up) and
+// started a second session 16 seconds after the first. Every liveness decision goes
+// through this: no cache, one retry, and a failure is a failure, never "no session".
+async function sessionRuns(ghRepoApi, ghHeaders, perPage) {
+  const url = ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=" + (perPage || 5) + "&_=" + Date.now();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(url, { headers: ghHeaders, cache: "no-store" });
+      if (r.ok) {
+        const j = await r.json();
+        return { ok: true, runs: j.workflow_runs || [] };
+      }
+    } catch (e) { /* retried once below */ }
+  }
+  return { ok: false, runs: [] };
+}
+
+// A run held by the concurrency group sits at "pending"/"queued" and is just as alive as
+// one at "in_progress": the gateway it is waiting to become must not be duplicated.
+function activeSessions(runs) {
+  return (runs || []).filter(r => r && r.status !== "completed");
+}
+
+async function dispatchRecently(env) {
+  if (!env || !env.HERMES_CONTEXT) return 0;
+  const rec = await kvReadJson(env, DISPATCH_KEY);
+  const at = rec && Number(rec.at);
+  return at ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0;
+}
+
+async function markDispatch(env) {
+  if (!env || !env.HERMES_CONTEXT) return;
+  try {
+    await env.HERMES_CONTEXT.put(DISPATCH_KEY, JSON.stringify({ at: Date.now() }));
+  } catch (e) { /* the guard is best effort, the dispatch already happened */ }
 }
 
 async function dispatchSession(ghRepoApi, ghHeaders, text, reason) {
@@ -393,6 +431,7 @@ const REM_KEY_PREFIX = "rem:";
 const NOTE_KEY_PREFIX = "notes:";
 const STATE_KEY_PREFIX = "state:";
 const HEALTH_KEY = "health:tick";
+const DISPATCH_KEY = "dispatch:last";
 const REM_INDEX_KEY = "rem:index";
 
 // The version alone cannot tell two deploys apart, so the deployed commit is stamped in by the
@@ -992,8 +1031,8 @@ export default {
         console.log("route=thin edge_skipped=" + plan.reason + " chat=" + message.chat.id);
       }
       const healthy = await thinPathIsHealthy(ghRepoApi, ghHeaders);
-      const runsRes0 = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=5", { headers: ghHeaders });
-      const runsData0 = runsRes0.ok ? await runsRes0.json() : {};
+      const runs0 = await sessionRuns(ghRepoApi, ghHeaders, 5);
+      const runsData0 = { workflow_runs: runs0.runs };
       // Only a run that is actually executing owns the Telegram poller. A run that
       // is queued or waiting on the concurrency group has not started, and the
       // backstop deliberately keeps one of those behind every session, so counting
@@ -1018,9 +1057,8 @@ export default {
     // Same scoped query as the watchdog: only the session workflow, and any status other
     // than "completed" counts as active (a run held by the concurrency group sits at
     // "pending", and the repo-wide last-3 window hid the live session behind pages builds).
-    const runsRes = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=5", { headers: ghHeaders });
-    const runsData = runsRes.ok ? await runsRes.json() : {};
-    const activeRun = (runsData.workflow_runs || []).find(r => r.status !== "completed");
+    const runsNow = await sessionRuns(ghRepoApi, ghHeaders, 5);
+    const activeRun = activeSessions(runsNow.runs)[0];
 
     if (activeRun) {
       // Session already starting: the gateway will pick the message up from
@@ -1065,8 +1103,22 @@ export default {
       }
     } catch (e) { /* not paused or repo unreachable - dispatch anyway */ }
 
+    // A dispatch GitHub has not listed yet looks exactly like "no session": that is how
+    // one message in flight started two sessions 16 seconds apart. Re-read, then refuse
+    // while a run is up or one was dispatched moments ago.
+    const recheck = await sessionRuns(ghRepoApi, ghHeaders, 5);
+    if (recheck.ok && activeSessions(recheck.runs).length > 0) {
+      console.log("dispatch_skipped: session appeared before dispatch chat=" + message.chat.id);
+      return new Response("OK");
+    }
+    const sinceDispatch = await dispatchRecently(env);
+    if (sinceDispatch < 180) {
+      console.log("dispatch_skipped: one was sent " + sinceDispatch + "s ago chat=" + message.chat.id);
+      return new Response("OK");
+    }
+
     const firstText = message.text || mediaHint(message) || "(رسالة بدون نص)";
-    await fetch(ghRepoApi + "/dispatches", {
+    const dispatchedNow = await fetch(ghRepoApi + "/dispatches", {
       method: "POST",
       headers: ghHeaders,
       body: JSON.stringify({
@@ -1074,6 +1126,7 @@ export default {
         client_payload: { initial_prompt: firstText, reason: "user_message" }
       })
     });
+    if (dispatchedNow.status === 204) await markDispatch(env);
 
     // Hand message delivery back to the gateway's long polling.
     await fetch(tgBase + "/deleteWebhook");
@@ -1112,13 +1165,12 @@ export default {
     // Only the session workflow matters here: a run held by the concurrency group sits at
     // "pending", and the repo-wide last-3 window used to hide the live session behind pages
     // builds, which is what made this watchdog act on a session that was up.
-    const runsRes = await fetch(ghRepoApi + "/actions/workflows/hermes.yml/runs?per_page=10", { headers: ghHeaders });
-    if (!runsRes.ok) {
-      console.log("watchdog: could not read runs (HTTP " + runsRes.status + "), doing nothing");
+    const runsNow = await sessionRuns(ghRepoApi, ghHeaders, 10);
+    if (!runsNow.ok) {
+      console.log("watchdog: could not read runs, doing nothing");
       return;
     }
-    const runsData = await runsRes.json();
-    const allRuns = runsData.workflow_runs || [];
+    const allRuns = runsNow.runs;
     const activeRun = allRuns.find(r => r.status !== "completed");
 
     // Wedged tail probe (read-only). A run whose gateway step has completed and sat past
@@ -1204,7 +1256,21 @@ export default {
     // that nobody answered inside the window, goes to the full session.
     await ledgerSweep(ghRepoApi, ghHeaders, Number(env.PENDING_TIMEOUT_MINUTES || "8"));
 
-    const dispatched = await dispatchSession(ghRepoApi, ghHeaders);
+    let dispatched = false;
+    const sinceDispatch = await dispatchRecently(env);
+    if (sinceDispatch < 180) {
+      console.log("watchdog: dispatch skipped, one was sent " + sinceDispatch + "s ago");
+      return;
+    }
+    const confirmLive = await sessionRuns(ghRepoApi, ghHeaders, 10);
+    if (confirmLive.ok && activeSessions(confirmLive.runs).length > 0) {
+      console.log("watchdog: dispatch skipped, a run appeared before dispatch");
+      const st = await readOutage(ghHeaders);
+      if (st.ok && st.state && st.state.since) await writeOutage(ghHeaders, { since: null, alerted: false }, st.sha);
+      return;
+    }
+    dispatched = await dispatchSession(ghRepoApi, ghHeaders);
+    if (dispatched) await markDispatch(env);
     console.log("tick: verdict=no_session dispatch=" + (dispatched ? "sent" : "FAILED"));
     console.log("watchdog: no active run, dispatch " + (dispatched ? "sent" : "FAILED"));
 
@@ -1212,12 +1278,26 @@ export default {
     // no session has been alive for 15 minutes since we first noticed. One alarm per outage,
     // in his own Telegram, because a dead bot that says nothing is the worst outcome.
     const now = Date.now();
-    const { state, sha } = await readOutage(ghHeaders);
+    const { state, sha, ok } = await readOutage(ghHeaders);
+    if (!ok) {
+      console.log("watchdog: outage state unreadable, not alarming");
+      return;
+    }
     if (!state || !state.since) {
       await writeOutage(ghHeaders, { since: new Date(now).toISOString(), alerted: false }, sha);
       return;
     }
     const mins = Math.round((now - Date.parse(state.since)) / 60000);
+    if (mins >= 15 && !state.alerted) {
+      // The alarm is the one thing he reads. Confirm against a fresh run list before it goes:
+      // the 85-minute alarm fired on a stale read while a session had been up for six minutes.
+      const confirm = await sessionRuns(ghRepoApi, ghHeaders, 10);
+      if (!confirm.ok || activeSessions(confirm.runs).length > 0) {
+        console.log("watchdog: alarm suppressed, a run is up or the list is unreadable");
+        await writeOutage(ghHeaders, { since: null, alerted: false }, sha);
+        return;
+      }
+    }
     if (!dispatched || (mins >= 15 && !state.alerted)) {
       await alarm(tgBase, env,
         "⚠️ هيرمس مش شغال: مفيش جلسة حية من " + mins + " دقيقة" +
