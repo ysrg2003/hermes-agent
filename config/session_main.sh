@@ -1,4 +1,11 @@
-set -a && source .hermes-memory/.env && set +a
+# The env file the container gets holds only what the bot itself uses. The provider
+# keys live in a runner-only file outside the checkout, so the agent can neither read
+# them as env nor find them in the mounted tree; the LiteLLM proxy on the runner is
+# the only reader of that file.
+set -a
+source .hermes-memory/.env
+[ -f "${RUNNER_TEMP:-/tmp}/hermes-provider.env" ] && source "${RUNNER_TEMP:-/tmp}/hermes-provider.env" || true
+set +a
 TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
 # Morning briefing (06:00 UTC cron) runs one-shot chat; every other event
 # (dispatch, wake chain, 6-hourly backup) runs the gateway session.
@@ -198,6 +205,18 @@ for i in $(seq 1 60); do
   [ "$st" = "true" ] && break
   sleep 2
 done
+# What the container can actually see, names only and never values: written into the
+# vault so it survives the runner, and printed so the job log carries the same list.
+for i in $(seq 1 30); do
+  if docker exec hermes-live sh -c 'env' > /tmp/container-env.raw 2>/dev/null; then break; fi
+  sleep 2
+done
+if [ -s /tmp/container-env.raw ]; then
+  cut -d= -f1 /tmp/container-env.raw | sort -u > .hermes-memory/logs/container-env.txt
+  echo "container env: $(wc -l < .hermes-memory/logs/container-env.txt) name(s) visible"
+else
+  echo "container env: dump failed"
+fi
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
   # Deliver the dispatch task automatically (run 4 gap: the input
@@ -290,6 +309,7 @@ fi
 # save is logged instead of waited on.
 flock -w 60 /tmp/git_sync.lock -c '
   rm -rf .hermes-memory/.env .hermes-memory/auth* .hermes-memory/*.log .hermes-memory/cache outbox/*
+  rm -f "${RUNNER_TEMP:-/tmp}/hermes-provider.env"
   timeout 120 python3 config/archive_db.py || echo "FLUSH: archive_db failed or timed out"
   timeout 120 python3 config/sanitize.py || echo "FLUSH: sanitize failed or timed out"
   timeout 60 rsync -a --ignore-existing .hermes-memory/skills/ custom_skills/ 2>/dev/null || true
