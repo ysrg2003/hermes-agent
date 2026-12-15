@@ -64,17 +64,31 @@ import re
 
 path = ".hermes-memory/config.yaml"
 want = "/workspace"
-have = "/opt/data/workspace"
-if os.path.isdir(want) or not os.path.isdir(have):
+# The bot's own knowledge lives in the repo checkout, which is also the session's working
+# directory, so that is the tree the filesystem server should be allowed to read.
+candidates = ["/opt/data/workspace", "/opt/data", os.getcwd()]
+if os.path.isdir(want):
+    print("gateway config: filesystem root %s exists, left alone" % want)
+    raise SystemExit(0)
+have = ""
+for c in candidates:
+    if c and os.path.isdir(c):
+        have = c
+        break
+if not have:
+    print("gateway config: no existing filesystem root found, left %s in place" % want)
     raise SystemExit(0)
 try:
     text = open(path).read()
 except OSError:
     raise SystemExit(0)
-new = text.replace('"%s"' % want, '"%s"' % have)
-if new != text:
+# Match the bare path as well as a quoted one: the mcp args list may hold either form.
+new, n = re.subn(r"(?<![\w/])%s(?![\w/])" % re.escape(want), have, text)
+if n:
     open(path, "w").write(new)
-    print("gateway config: filesystem MCP root %s -> %s (the old path does not exist here)" % (want, have))
+    print("gateway config: filesystem MCP root %s -> %s (%d occurrence(s); the old path does not exist here)" % (want, have, n))
+else:
+    print("gateway config: filesystem MCP root %s not found in %s, nothing rewritten" % (want, path))
 PYEOF_FSROOT
 
 # Drop an MCP server the bot never calls (owner via main 2026-12-15). The agentmail server
