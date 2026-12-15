@@ -1,0 +1,80 @@
+# Ask each free provider directly, with a one-token request, and print the HTTP status.
+#
+# Owner via main 2026-12-15: the router chain never reached cohere, nvidia, cloudflare-ai or
+# groq in the session we could read, so nobody could say whether they answer or 429. This job
+# asks them, from a runner, with the same keys the bot uses. Four tiny requests, no model
+# session, nothing sent to anyone.
+name: provider-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COHERE_KEY: ${{ secrets.COHERE_KEY_4 }}
+      NVIDIA_KEY: ${{ secrets.NVIDIA_KEY_3 }}
+      GROQ_KEY: ${{ secrets.GROQ_KEY_1 }}
+      CF_KEY: ${{ secrets.CLOUDFLARE_KEY_2 }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Cohere
+        run: |
+          set -o pipefail
+          if [ -z "${COHERE_KEY:-}" ]; then echo "cohere: secret missing"; exit 0; fi
+          code=$(curl -s -o /tmp/cohere_models.json -w "%{http_code}" -H "Authorization: Bearer $COHERE_KEY" https://api.cohere.com/v1/models)
+          echo "cohere models list: HTTP $code"
+          model=$(python3 -c "import json;d=json.load(open('/tmp/cohere_models.json'));ms=d.get('models') or [];print(ms[0]['name'] if ms else '')" 2>/dev/null)
+          echo "cohere first model: ${model:-none}"
+          if [ -n "$model" ]; then
+            code=$(curl -s -o /tmp/cohere_chat.json -w "%{http_code}" -X POST https://api.cohere.com/v1/chat \
+              -H "Authorization: Bearer $COHERE_KEY" -H "content-type: application/json" \
+              -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":1}")
+            echo "cohere chat 1 token: HTTP $code"
+            head -c 300 /tmp/cohere_chat.json; echo
+          fi
+
+      - name: NVIDIA NIM
+        run: |
+          if [ -z "${NVIDIA_KEY:-}" ]; then echo "nvidia: secret missing"; exit 0; fi
+          code=$(curl -s -o /tmp/nv_models.json -w "%{http_code}" -H "Authorization: Bearer $NVIDIA_KEY" https://integrate.api.nvidia.com/v1/models)
+          echo "nvidia models list: HTTP $code"
+          model=$(python3 -c "import json;d=json.load(open('/tmp/nv_models.json'));ms=d.get('data') or [];print(ms[0]['id'] if ms else '')" 2>/dev/null)
+          echo "nvidia first model: ${model:-none}"
+          if [ -n "$model" ]; then
+            code=$(curl -s -o /tmp/nv_chat.json -w "%{http_code}" -X POST https://integrate.api.nvidia.com/v1/chat/completions \
+              -H "Authorization: Bearer $NVIDIA_KEY" -H "content-type: application/json" \
+              -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":1}")
+            echo "nvidia chat 1 token: HTTP $code"
+            head -c 300 /tmp/nv_chat.json; echo
+          fi
+
+      - name: Groq
+        run: |
+          if [ -z "${GROQ_KEY:-}" ]; then echo "groq: secret missing"; exit 0; fi
+          code=$(curl -s -o /tmp/groq_models.json -w "%{http_code}" -H "Authorization: Bearer $GROQ_KEY" https://api.groq.com/openai/v1/models)
+          echo "groq models list: HTTP $code"
+          model=$(python3 -c "import json;d=json.load(open('/tmp/groq_models.json'));ms=d.get('data') or [];print(ms[0]['id'] if ms else '')" 2>/dev/null)
+          echo "groq first model: ${model:-none}"
+          if [ -n "$model" ]; then
+            code=$(curl -s -o /tmp/groq_chat.json -w "%{http_code}" -X POST https://api.groq.com/openai/v1/chat/completions \
+              -H "Authorization: Bearer $GROQ_KEY" -H "content-type: application/json" \
+              -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":1}")
+            echo "groq chat 1 token: HTTP $code"
+            head -c 300 /tmp/groq_chat.json; echo
+          fi
+
+      - name: Cloudflare Workers AI
+        run: |
+          if [ -z "${CF_KEY:-}" ] || [ -z "${CF_ACCOUNT:-}" ]; then echo "cloudflare: secret missing"; exit 0; fi
+          code=$(curl -s -o /tmp/cf_chat.json -w "%{http_code}" -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/ai/v1/chat/completions" \
+            -H "Authorization: Bearer $CF_KEY" -H "content-type: application/json" \
+            -d '{"model":"@cf/meta/llama-3.1-8b-instruct","messages":[{"role":"user","content":"hi"}],"max_tokens":1}')
+          echo "cloudflare chat 1 token: HTTP $code"
+          head -c 300 /tmp/cf_chat.json; echo
