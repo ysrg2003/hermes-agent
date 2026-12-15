@@ -7,6 +7,9 @@ name: One-shot composition probe
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/one-shot-probe.yml'
 
 permissions:
   contents: read
