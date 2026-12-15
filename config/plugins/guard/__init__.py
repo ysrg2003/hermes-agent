@@ -122,7 +122,42 @@ def register(ctx):
             ctx.register_hook("pre_gateway_dispatch", _noop)
         except Exception:
             pass
+    _report_ctx(ctx)
 
 
 def _noop(event=None, **kwargs):
     return None
+
+
+def _report_ctx(ctx):
+    """One line: what the plugin context actually exposes.
+
+    The boot measurement in outbound_guard guessed at the tool registry by scanning
+    sys.modules and got nothing, so this records the real attribute names at load. That is
+    the anchor for counting tools per server instead of guessing at them again.
+    """
+    try:
+        import outbound_guard
+        put = outbound_guard._boot_log
+    except Exception:
+        return
+    try:
+        names = sorted(a for a in dir(ctx) if not a.startswith("_"))
+        put("boot: plugin ctx attrs=%s" % ",".join(names)[:520])
+    except Exception:
+        pass
+    for attr in ("tools", "tool_registry", "registry", "toolsets", "toolset", "config"):
+        try:
+            obj = getattr(ctx, attr, None)
+        except Exception:
+            continue
+        if obj is None:
+            continue
+        try:
+            n = len(obj)
+        except Exception:
+            n = "?"
+        try:
+            put("boot: plugin ctx %s type=%s len=%s" % (attr, type(obj).__name__, n))
+        except Exception:
+            pass
