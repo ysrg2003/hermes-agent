@@ -62,13 +62,27 @@ python3 - <<'PYEOF_FSROOT'
 import os
 import re
 
+def _bl(line):
+    """Also put the decision in the boot.log the guard writes, which is committed to the
+    vault and can actually be read back (the gateway log is too large to grep through the
+    web view, so its print alone proves nothing)."""
+    try:
+        d = ".hermes-memory/logs"
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "boot.log"), "a", encoding="utf-8") as fh:
+            fh.write(str(line)[:600] + "\n")
+    except Exception:
+        pass
+
+
 path = ".hermes-memory/config.yaml"
 want = "/workspace"
 # The bot's own knowledge lives in the repo checkout, which is also the session's working
 # directory, so that is the tree the filesystem server should be allowed to read.
 candidates = ["/opt/data/workspace", "/opt/data", os.getcwd()]
 if os.path.isdir(want):
-    print("gateway config: filesystem root %s exists, left alone" % want)
+    _msg = "gateway config: filesystem root %s exists, left alone" % want
+    print(_msg); _bl(_msg)
     raise SystemExit(0)
 have = ""
 for c in candidates:
@@ -76,7 +90,8 @@ for c in candidates:
         have = c
         break
 if not have:
-    print("gateway config: no existing filesystem root found, left %s in place" % want)
+    _msg = "gateway config: no existing filesystem root found, left %s in place" % want
+    print(_msg); _bl(_msg)
     raise SystemExit(0)
 try:
     text = open(path).read()
@@ -86,9 +101,11 @@ except OSError:
 new, n = re.subn(r"(?<![\w/])%s(?![\w/])" % re.escape(want), have, text)
 if n:
     open(path, "w").write(new)
-    print("gateway config: filesystem MCP root %s -> %s (%d occurrence(s); the old path does not exist here)" % (want, have, n))
+    _msg = "gateway config: filesystem MCP root %s -> %s (%d occurrence(s); the old path does not exist here)" % (want, have, n)
+    print(_msg); _bl(_msg)
 else:
-    print("gateway config: filesystem MCP root %s not found in %s, nothing rewritten" % (want, path))
+    _msg = "gateway config: filesystem MCP root %s not found in %s, nothing rewritten" % (want, path)
+    print(_msg); _bl(_msg)
 PYEOF_FSROOT
 
 # Drop an MCP server the bot never calls (owner via main 2026-12-15). The agentmail server
