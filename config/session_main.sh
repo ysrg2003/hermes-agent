@@ -242,6 +242,11 @@ except Exception:
     traceback.print_exc()
 BROWSERPROBE
 ) &
+# What the browser tells a site about itself, and whether his own Payhip listing
+# challenges it. Runs after the proof above, same CDP endpoint, backgrounded.
+( for i in $(seq 1 20); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
+  docker exec -i hermes-live python3 /opt/data/workspace/config/browser_fingerprint.py >> .hermes-memory/logs/browser-fingerprint.log 2>&1 || echo "browser fingerprint probe failed rc=$?" >> .hermes-memory/logs/browser-fingerprint.log
+) &
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
   # Deliver the dispatch task automatically (run 4 gap: the input
