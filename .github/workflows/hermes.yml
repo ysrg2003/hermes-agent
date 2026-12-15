@@ -187,6 +187,7 @@ jobs:
           CLIENT_INITIAL_PROMPT: ${{ github.event.client_payload.initial_prompt }}
           WORKER_URL: ${{ secrets.WORKER_URL }}
           MODEL_TIER_INPUT: ${{ github.event.inputs.model_tier || 'heavy' }}
+        run: bash --noprofile --norc -eo pipefail config/session_main.sh
 
       - name: Shutdown flush - guaranteed final save (owner 54333004)
         if: always()
