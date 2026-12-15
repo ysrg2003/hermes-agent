@@ -633,6 +633,7 @@ export function statePlan(body) {
 // an attacker nothing beyond what HMAC gives them, which for a secret of that length is
 // nothing practical.
 const SNAPSHOT_LABEL = "hermes-snapshot-v1";
+const PROBE_LABEL = "probe:v1";
 
 async function derivedToken(secret, label) {
   if (!secret) return "";
@@ -850,6 +851,42 @@ export default {
     // 2026-12-14: a bare urllib user agent is refused with 403 at the edge before this code
     // runs, so config/edge_state.py names itself (hermes-edge-state/1.0). A 403 here is
     // therefore not a token problem - check the caller's user agent first.
+    // Page probe (owner via main 2026-12-15): the goals watches cannot check Payhip from a
+    // runner - the store answers 403 to a datacenter address while the page is up. Cloudflare's
+    // egress does get it, so the check comes through here and the worker returns ONLY the status
+    // and the page title: no body, no cookies, nothing private.
+    if (url.pathname === "/probe" && request.method === "GET") {
+      const tok = request.headers.get("x-probe-token") || "";
+      const expect = await derivedToken(env.TELEGRAM_TOKEN, PROBE_LABEL);
+      if (!tok || tok !== expect) {
+        return new Response(JSON.stringify({ ok: false, error: "unauthorized" }),
+          { status: 403, headers: { "content-type": "application/json" } });
+      }
+      const target = url.searchParams.get("url") || "";
+      if (!/^https?:\/\/[^\s]+$/i.test(target)) {
+        return new Response(JSON.stringify({ ok: false, error: "bad url" }),
+          { status: 400, headers: { "content-type": "application/json" } });
+      }
+      try {
+        const r = await fetch(target, {
+          redirect: "follow",
+          headers: { "user-agent": "Mozilla/5.0 (compatible; hermes-watch/1.0)", accept: "text/html" },
+        });
+        let title = "";
+        const ct = r.headers.get("content-type") || "";
+        if (ct.includes("text/html")) {
+          const body = (await r.text()).slice(0, 200000);
+          const m = body.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i);
+          title = m ? m[1].replace(/\s+/g, " ").trim() : "";
+        }
+        return new Response(JSON.stringify({ ok: true, status: r.status, title }),
+          { status: 200, headers: { "content-type": "application/json" } });
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, error: String(e).slice(0, 120) }),
+          { status: 200, headers: { "content-type": "application/json" } });
+      }
+    }
+
     if (url.pathname === "/state" && request.method === "POST") {
       const tok = request.headers.get("x-snapshot-token") || "";
       const expect = await derivedToken(env.TELEGRAM_TOKEN, SNAPSHOT_LABEL);
