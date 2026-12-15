@@ -1,0 +1,81 @@
+name: One-shot composition probe
+
+# One model call, no chat anywhere in this file: no chat id, no telegram token, no delivery
+# step. The reply goes to this job's log and nowhere else. Purpose: make the outbound guard
+# log one real prompt-composition line so its counts can be read instead of guessed.
+# Dispatch only. Never scheduled.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-shot-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMG: ghcr.io/ysrg2003/hermes-agent-base:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Provider-only env file (no telegram, no chat id, no PAT beyond ghcr login)
+        env:
+          GROQ_KEY_1: ${{ secrets.GROQ_KEY_1 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_KEY_8: ${{ secrets.GEMINI_KEY_8 }}
+          GEMINI_KEY_9: ${{ secrets.GEMINI_KEY_9 }}
+          NVIDIA_KEY_2: ${{ secrets.NVIDIA_KEY_2 }}
+          NVIDIA_KEY_3: ${{ secrets.NVIDIA_KEY_3 }}
+          COHERE_KEY_2: ${{ secrets.COHERE_KEY_2 }}
+          CLOUDFLARE_KEY_2: ${{ secrets.CLOUDFLARE_KEY_2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OPENROUTER_KEY_1: ${{ secrets.OPENROUTER_KEY_1 }}
+        run: |
+          set -euo pipefail
+          mkdir -p .hermes-memory/logs
+          : > .hermes-memory/.env
+          while IFS='=' read -r k v; do
+            case "$k" in
+              GITHUB_*|RUNNER_*|CI|HOME|PATH|IMG|HOSTNAME|PWD|OLDPWD|SHELL|USER|LANG|TERM|SHLVL|_) continue ;;
+            esac
+            if [ -n "${v:-}" ]; then printf '%s=%s\n' "$k" "$v" >> .hermes-memory/.env; fi
+          done < <(env)
+          echo "env keys written: $(cut -d= -f1 .hermes-memory/.env | sort | tr '\n' ' ')"
+
+      - name: One model call, reply to this log only
+        run: |
+          set -uo pipefail
+          echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin >/dev/null 2>&1 || true
+          docker run --rm --name hermes-one-shot \
+            --user hermes \
+            --env-file "$(pwd)/.hermes-memory/.env" \
+            -e HOME=/opt/data \
+            -e PYTHONPATH=/opt/data/workspace/config/guard \
+            -e REPO_DIR=/opt/data/workspace \
+            -e GUARD_STDOUT=1 \
+            -v "$(pwd)/.hermes-memory:/opt/data" \
+            -v "$(pwd):/opt/data/workspace" \
+            -w /opt/data/workspace \
+            --entrypoint /bin/bash \
+            "$IMG" -lc '
+              echo "one-shot: starting"
+              timeout 600 hermes chat -q "Reply with the single word: ready" 2>&1 | tail -40
+              echo "one-shot: exit=$?"
+            '
+
+      - name: Boot log (the whole point)
+        if: always()
+        run: |
+          echo "=== .hermes-memory/logs/boot.log ==="
+          cat .hermes-memory/logs/boot.log 2>/dev/null || echo "(absent)"
+          echo "=== .hermes-memory/.hermes-memory/logs/boot.log ==="
+          cat .hermes-memory/.hermes-memory/logs/boot.log 2>/dev/null || echo "(absent)"
+          echo "=== guard lines ==="
+          grep -h -E "prompt-composition|boot: |filesystem" .hermes-memory/logs/boot.log .hermes-memory/.hermes-memory/logs/boot.log 2>/dev/null | tail -20 || true
