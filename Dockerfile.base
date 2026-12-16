@@ -50,11 +50,16 @@ ENV PATH="/opt/data/.local/bin:/opt/data/.npm-global/bin:${PATH}" \
 # hear voice notes. The fix is on faster-whisper's main branch but not on PyPI (latest is still
 # 1.2.1), so the pair is pinned to what actually works: faster-whisper 1.2.1 with av 18.1.1.
 # Bump both together, and only after config/stt_canary.py passes on the new pair.
+# Pinned to the versions the live image reported on 2026-12-16 (boot.log "versions:" line),
+# not to PyPI's latest: a pin is only worth something when it is the version that is proven to
+# work here (owner via main 2026-12-16). yt-dlp stays unpinned on purpose - its extractors have
+# to move when sites change, and freezing them protects nothing - and uv is a tool runner, not
+# bot behaviour. Bump a pin only after a boot's versions line shows the new one working.
 RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
- && (python3 -m pip install -q patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml \
-      || (python3 -m ensurepip --upgrade && python3 -m pip install -q patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml) \
-      || pip3 install -q --break-system-packages patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml \
-      || pip3 install -q patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml) \
+ && (python3 -m pip install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv \
+      || (python3 -m ensurepip --upgrade && python3 -m pip install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv) \
+      || pip3 install -q --break-system-packages "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv \
+      || pip3 install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv) \
  && python3 -c "import patchright, faster_whisper; print('py deps visible to runtime python: OK')" \
  && (python3 -m patchright install chromium || patchright install chromium) \
  && (python3 -m patchright install-deps chromium || patchright install-deps chromium || true)
