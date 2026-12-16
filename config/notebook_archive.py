@@ -233,16 +233,24 @@ def main():
         _log(log_path, "%s FAILED hook payload was not JSON" %
              time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         return 0
-    user_msg = (payload.get("user_message") or "").strip()
-    reply = (payload.get("assistant_response") or "").strip()
+    # The shell-hook wire protocol nests every event-specific field under "extra": the stdin
+    # payload is {hook_event_name, tool_name, tool_input, session_id, cwd, profile, extra}, and
+    # extra carries user_message / assistant_response / conversation_history (Hermes docs, "JSON
+    # wire protocol"). Reading the top level alone is why this hook wrote INVOKED and nothing else
+    # for days: the keys were there, one level down. Top level is still read first for the
+    # in-process call path, then extra.
+    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+    user_msg = (payload.get("user_message") or extra.get("user_message") or "").strip()
+    reply = (payload.get("assistant_response") or extra.get("assistant_response") or "").strip()
     if not reply:
         # A silent return here is indistinguishable from a crash from outside (owner via main
         # 2026-12-16: two turns after the crash logger went in still wrote INVOKED and nothing
         # else). Name the shape instead: if the hook payload carries the reply under another
         # key, this line says which keys it did carry.
-        _log(log_path, "%s SKIPPED no assistant_response (keys: %s)" % (
+        _log(log_path, "%s SKIPPED no assistant_response (event=%s keys=%s extra_keys=%s)" % (
             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            ", ".join(sorted(payload))[:300]))
+            payload.get("hook_event_name") or "?", ", ".join(sorted(payload))[:200],
+            ", ".join(sorted(extra))[:200]))
         return 0
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     display = "%s turn" % time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
