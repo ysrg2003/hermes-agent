@@ -52,6 +52,29 @@ if out != text:
     print("gateway config: fallback ladder rebuilt to %d rungs (%s)" % (len(LADDER), ", ".join(LADDER)))
 PYEOF_LADDER
 echo "gateway config: restored from $(basename "$GWCFG") ($(wc -c < "$TARGET") bytes)"
+# Local speech-to-text, as CODE (owner via main 2026-12-16). The runtime config named the model
+# under stt.local but never selected a provider, and Hermes picks the provider from stt.provider
+# - so nothing chose local Whisper and the bot told him it cannot hear voice notes while
+# faster-whisper sat in the image unused. This runs after the restore so a known-good copy can
+# never take it back, and it is idempotent: it only ever adds the one missing line.
+python3 - <<'PYEOF_STT'
+import re
+
+path = ".hermes-memory/config.yaml"
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+if re.search(r"^stt:\n(?:[ \t]+.*\n)*?[ \t]+provider:", text, re.M):
+    raise SystemExit(0)
+if re.search(r"^stt:\n", text, re.M):
+    out = re.sub(r"^stt:\n", "stt:\n  provider: local\n", text, count=1, flags=re.M)
+else:
+    out = text.rstrip("\n") + "\n\nstt:\n  provider: local\n  local:\n    model: \"small\"\n"
+if out != text:
+    open(path, "w").write(out)
+    print("gateway config: stt.provider set to local (local Whisper, no API key)")
+PYEOF_STT
 # Point the filesystem MCP server at a directory that exists (owner via main 2026-12-15).
 # The 2026-12-15 boot parked it: "MCP server 'filesystem' failed initial connection after 3
 # attempts ... Connection closed". server-filesystem exits immediately when the directory it
