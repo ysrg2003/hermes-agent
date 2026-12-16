@@ -49,6 +49,13 @@ if [ -d /tmp/hermes-vault-restore/.git ]; then
   # routing, rules) would silently never reach the gateway. Re-apply
   # the repo versions AFTER the restore (bug found Dec 3: the cp at
   # boot was being overwritten by this rsync).
+  # Safety layer (owner via main 2026-12-16): snapshot config and state BEFORE anything here
+  # changes them, so the boot's own edits are undoable. One line in the boot log; the snapshot
+  # keeps 12 and the restore path is config/vault_backup.sh restore last, exercised on a fixture
+  # (bytes identical after a deliberate overwrite, dropped table and deleted session file).
+  bash config/vault_backup.sh backup boot >> .hermes-memory/logs/boot.log 2>&1 \
+    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) backup: boot snapshot FAILED rc=$?" >> .hermes-memory/logs/boot.log
+  bash config/vault_backup.sh prune 12 >> .hermes-memory/logs/boot.log 2>&1 || true
   # Gateway config is CODE, not state: re-apply it after the restore (2026-12-06).
   bash config/gateway_config.sh
 else
