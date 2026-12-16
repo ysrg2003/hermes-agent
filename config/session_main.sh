@@ -353,6 +353,40 @@ BROWSERPROBE
   # or download fails here, in a log, instead of in his chat.
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
+# The self-test suite gets its own profile (owner via main 2026-12-16): a cloned profile keeps
+# the same model route but its own home, so a suite turn cannot touch his session state, and its
+# .env has the chat credentials removed. The suite also blanks those variables in the turn's own
+# environment, and its no-send scenario fails loudly if a send tool ever appears in the tool list.
+# Three layers, none of them a promise about prompt wording.
+( docker exec -i hermes-live bash -lc '
+    if [ -d "$HOME/.hermes/profiles/selftest" ]; then
+      echo "selftest profile: present"
+    else
+      hermes profile create selftest --clone-all 2>&1 | tail -2 || echo "selftest profile: create failed"
+    fi' >> .hermes-memory/logs/boot.log 2>&1
+  docker exec -i hermes-live python3 - <<'PYPROFILE' >> .hermes-memory/logs/boot.log 2>&1
+import os
+import re
+base = os.path.expanduser("~/.hermes/profiles/selftest")
+if not os.path.isdir(base):
+    print("selftest profile: absent - the suite falls back to the default profile and its "
+          "no-send scenario still checks the tool list")
+    raise SystemExit(0)
+env = os.path.join(base, ".env")
+try:
+    text = open(env).read()
+except OSError:
+    text = ""
+keys = [k for k in ("TELEGRAM_TOKEN", "CHAT_ID", "MY_CHAT_ID", "TELEGRAM_CHAT_ID")
+        if re.search(r"^%s=" % k, text, re.M)]
+if keys:
+    out = re.sub(r"^(%s)=.*$" % "|".join(keys), r"\1=", text, flags=re.M)
+    open(env, "w").write(out)
+    print("selftest profile: chat credentials blanked in its .env (%s)" % ",".join(keys))
+else:
+    print("selftest profile: no chat credentials in its .env")
+PYPROFILE
+) &
 # Heartbeat turn (owner via main 2026-12-16): a scheduled prompt every 30 minutes through the
 # normal turn path, so the archive hook fires and the persisted /model rehydrate happens without
 # him having to send anything. Two properties are enforced after creation, not assumed:
@@ -416,12 +450,11 @@ selftest_run() {
     >> .hermes-memory/logs/selftest.log 2>&1 \
     || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$?" >> .hermes-memory/logs/selftest.log
 }
-# OFF by default until the suite cannot reach his chat at all (QA finding via main 2026-12-16):
-# today every one-shot runs with the bot's full tool set, so "it never sends" rests on the prompt
-# wording, and that is not good enough for something that runs unattended at 3am. The suite is
-# scheduled only when SELFTEST_ENABLE=1 is set for the session, after the send path is closed
-# structurally (a profile with no messaging platform, not a cleared token that the .env refills).
-if [ "${SELFTEST_ENABLE:-0}" = "1" ]; then
+# ON by default since the send path is closed structurally (owner via main 2026-12-16): the
+# suite's turns run in the selftest profile with the chat credentials blanked in both the
+# profile's .env and the turn's environment, and the no-send scenario fails loudly if a send tool
+# appears in the tool list. Set SELFTEST_ENABLE=0 to keep the suite out of a session.
+if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
   ( sleep 45; selftest_run
     while true; do sleep 7200; selftest_run; done ) &
 else
