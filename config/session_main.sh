@@ -219,8 +219,13 @@ docker run --rm --name hermes-live \
     git config --global credential.helper /tmp/git-cred-helper.sh
     # Owner via main 2026-12-04: real Chrome, headed on Xvfb, on the
     # restored profile. CDP is opened only for the toolset to attach.
-    bash config/browser.sh launch >>/tmp/chrome.log 2>&1 || echo "browser launch rc=$?" >>/tmp/chrome.log
-    echo "TIMING container-browser $(date -u +%T)"
+    # Chrome starts in the background (owner via main 2026-12-16): it cost 59 s of a 224 s
+    # boot, in front of the gateway, for a browser the first message almost never needs. The
+    # gateway no longer waits for it. Everything that does need the browser polls CDP with a
+    # ceiling - the proof, fingerprint and canary probes below already poll 60 times at 2 s -
+    # so a slow Chrome costs a log line and never the boot.
+    ( bash config/browser.sh launch >>/tmp/chrome.log 2>&1 || echo "browser launch rc=$?" >>/tmp/chrome.log ) &
+    echo "TIMING browser-dispatched $(date -u +%T)"
     # All tools/plugins/config are baked into the GHCR image (owner
     # 54320162) - zero runtime installs. On the upstream fallback
     # image, extra tools are simply unavailable (degraded, not fatal).
