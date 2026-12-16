@@ -1,0 +1,4 @@
+{
+  "_README": "Known-baseline issue labels for config/selftest.py. A label listed under a scenario's key is expected noise and does not fail that scenario; any label NOT listed here does. Add a label only after reading the evidence for it - never to make a run green.",
+  "doctor": []
+}
