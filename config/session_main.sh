@@ -330,6 +330,17 @@ BROWSERPROBE
   # fake credentials planted in /tmp, then read from the workspace side and from a real page.
   # One line per attempt in the vault log, so "not reachable" is evidence and not a claim.
   docker exec -i hermes-live python3 /opt/data/workspace/config/security_canary.py >> .hermes-memory/logs/security-canary.log 2>&1 || echo "security canary failed rc=$?" >> .hermes-memory/logs/security-canary.log
+  # Context-window proof (owner via main 2026-12-16, QA finding): the config now sets
+  # model.context_length, and the gateway still logged "Model context warmed: build-model ->
+  # 256000 tokens (default)". One line, taken from the process that warns, settles whether the
+  # value is seen at all - and if it is seen and ignored for a router alias, that is a Hermes bug
+  # worth reporting upstream rather than a config we can fix by guessing.
+  {
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe home=$(docker exec -i hermes-live python3 -c 'import os;print(os.path.realpath(os.path.expanduser("~/.hermes")))' 2>&1 | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe get=$(docker exec -i hermes-live hermes config get model.context_length 2>&1 | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe warmed=$(grep -h 'Model context warmed' .hermes-memory/logs/gateway.log 2>/dev/null | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe warn_lines=$(grep -hc 'Could not determine context length' .hermes-memory/logs/gateway.log 2>/dev/null | tail -1)"
+  } >> .hermes-memory/logs/boot.log 2>&1
   # Installed versions of the packages the bot depends on for BEHAVIOUR, logged every boot
   # (owner via main 2026-12-16). The STT breakage was an unpinned pair drifting; this line makes
   # the next drift visible in a log the same day instead of in his chat weeks later, and it is
