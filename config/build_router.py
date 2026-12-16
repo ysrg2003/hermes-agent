@@ -170,15 +170,89 @@ def _load_router_policy():
                 mpp = max(1, int(s.split(":", 1)[1].strip()))
         if order:
             pol["provider_order"] = order
+            pol["_order_source"] = "yaml"
         pol["models_per_provider"] = mpp
         return pol, "%s read" % path
     except Exception as exc:
         return pol, "%s unreadable (%r), built-in order" % (path, exc)
 
 
+def _order_state_path():
+    """Where the measured provider order lives: the vault tree, next to the other state."""
+    base = os.environ.get("HERMES_MEMORY_DIR") or ".hermes-memory"
+    return os.path.join(base, "state", "provider_order.json")
+
+
+def _measured_order():
+    """Read the last measured order. Read once, at import, never in front of the gateway."""
+    try:
+        with open(_order_state_path(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        order = [p for p in data.get("order", []) if isinstance(p, str) and p]
+        if order:
+            return order, "vault, measured %s" % (data.get("measured_at") or "at an unknown time",)
+    except FileNotFoundError:
+        return None, "nothing measured yet"
+    except Exception as exc:
+        return None, "vault order unreadable (%r)" % (exc,)
+    return None, "nothing measured yet"
+
+
+def _write_measured_order(tried, valid):
+    """Record who actually answered, per provider, as the order the next boot will read.
+
+    The measurement is the answer rate the verify pass just produced: of the candidates a
+    provider offered, how many returned a real completion. A provider that stopped answering
+    drops behind one that answers, and a provider that recovers climbs back on the next
+    refresh. Ties keep the current order. Called after the router is built, never before it.
+    """
+    tried_pairs = {(c[0], c[1]) for c in tried}
+    answered = {}
+    for c in valid:
+        if (c[0], c[1]) in tried_pairs:
+            answered[c[0]] = answered.get(c[0], 0) + 1
+    tried_n = {}
+    for c in tried:
+        tried_n[c[0]] = tried_n.get(c[0], 0) + 1
+    rows = []
+    for prov, n in tried_n.items():
+        got = answered.get(prov, 0)
+        rows.append({"provider": prov, "answered": got, "tried": n,
+                     "rate": round(got / n, 4) if n else 0.0})
+    if not rows:
+        return
+    rows.sort(key=lambda r: (-r["rate"], provider_rank(r["provider"])))
+    payload = {"measured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "order": [r["provider"] for r in rows],
+               "providers": rows,
+               "note": ("answer rate from the verify pass; read at the next boot and never "
+                        "computed in front of the gateway")}
+    path = _order_state_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=1, sort_keys=True)
+    print("router: provider order measured - "
+          + ", ".join("%s %d/%d" % (r["provider"], r["answered"], r["tried"]) for r in rows))
+
+
 _POLICY, _POLICY_NOTE = _load_router_policy()
+# Three layers (owner via main 2026-12-16): an explicit provider_order in router_policy.yaml is
+# a deliberate human override and wins; otherwise the order measured on the last verify is the
+# default; the built-in list stays as the floor when neither exists.
+if _POLICY.get("_order_source"):
+    _ORDER_SOURCE = "router_policy.yaml override"
+else:
+    _measured, _why = _measured_order()
+    if _measured:
+        _POLICY["provider_order"] = (_measured
+                                     + [q for q in _POLICY["provider_order"]
+                                        if q not in _measured])
+        _ORDER_SOURCE = _why
+    else:
+        _ORDER_SOURCE = "built-in list (%s)" % (_why,)
 PROVIDER_ORDER = _POLICY["provider_order"]
 PROVIDER_PRIORITY = {p: i for i, p in enumerate(PROVIDER_ORDER)}
+print("router: provider order from %s: %s" % (_ORDER_SOURCE, ",".join(PROVIDER_ORDER)))
 
 
 def provider_rank(provider):
@@ -672,8 +746,16 @@ def discover_all():
             print("router: scoped verify %s - %d rung(s) pinged, %d kept unpinged"
                   % (",".join(VERIFY_SCOPE), len(_ping), len(_rest)))
             valid = verify_candidates(_ping) + _rest
+            try:
+                _write_measured_order(_ping, valid)
+            except Exception as _e:
+                print("router: provider order not recorded (%r)" % (_e,))
         else:
             valid = verify_candidates(candidates)
+            try:
+                _write_measured_order(candidates, valid)
+            except Exception as _e:
+                print("router: provider order not recorded (%r)" % (_e,))
         os.makedirs("knowledge", exist_ok=True)
         with open(cache_path, "w") as cf:
             json.dump({"ts": time.time(),
