@@ -204,7 +204,33 @@ def _resolve_notebook(token, name):
         page_token = doc.get("nextPageToken") or ""
         if not page_token:
             break
-    return "", "no notebook named %r (visible: %s)" % (name, ", ".join(sorted(set(names))[:12]))
+    # Not there yet: create it rather than fail (owner via main 2026-12-16). The hook now reads
+    # its payload correctly and the only thing missing was the target notebook, so this is the
+    # configured feature completing itself, not a new decision: the name comes from the owner's
+    # own config, the notebook is in his own account, it starts empty, and he can delete it. The
+    # creation is logged either way, and the id is cached so the common path stays one GET.
+    try:
+        created = _call(token, "POST", API + "/notebooks", {"title": name})
+    except Exception as exc:
+        detail = ""
+        try:
+            detail = (exc.read().decode("utf-8", "replace")[:160]
+                      if hasattr(exc, "read") else "")
+        except Exception:
+            detail = ""
+        return "", ("no notebook named %r (visible: %s) and creating it failed: %s %s"
+                    % (name, ", ".join(sorted(set(names))[:12]), type(exc).__name__, detail))
+    nid = (created or {}).get("name", "")
+    if not nid:
+        return "", "no notebook named %r and the create call returned no id" % name
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump({"name": name, "id": nid, "ts": int(time.time())}, fh)
+    except Exception:
+        pass
+    _log(PROOF_LOG, "%s CREATED notebook %r id=%s"
+         % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), name, nid))
+    return nid, ""
 
 
 def main():
