@@ -8,5 +8,11 @@
 # models_per_provider: how many models each provider contributes to a chain. 1 means a
 # rate-limited model moves the chain to the NEXT provider instead of to that provider's
 # next model. Every key of the kept model still appears, because a key is a quota.
-provider_order: [cohere, nvidia, cloudflare-ai, groq, gemini]
+# provider_order: [cohere, nvidia, cloudflare-ai, groq, gemini]
+# Left EMPTY on purpose (owner via main 2026-12-16): an override that is always present is a
+# hardcoded list in disguise, and the order is supposed to be determined at runtime. Uncomment
+# the line above only when a human means to override the measured order for a reason, and say
+# the reason here. With it empty, build_router.py uses the order measured on the last verify
+# from .hermes-memory/state/provider_order.json, and the built-in list only if nothing has been
+# measured yet.
 models_per_provider: 1
