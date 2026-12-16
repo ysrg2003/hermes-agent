@@ -73,7 +73,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Deploy worker
-        run: npx -y wrangler@latest deploy
+        run: |
+          set -uo pipefail
+          # Captured before the deploy so the stamp names when this build went out; the secret
+          # step below publishes it, and /build serves it with no token.
+          echo "DEPLOY_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          npx -y wrangler@latest deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
@@ -88,6 +93,9 @@ jobs:
           # The build stamp: without it /edge_health can only name the feature generation, so a
           # cron check could pass on the PREVIOUS build's tick and prove nothing.
           printf '%s' "$GITHUB_SHA" | npx -y wrangler@latest secret put EDGE_BUILD
+          # When it went out. /build reports sha + time together, so "deployed" stops being a
+          # claim in a run log and becomes a value anyone can read back.
+          printf '%s' "${DEPLOY_TS:-unknown}" | npx -y wrangler@latest secret put EDGE_DEPLOYED_AT
           echo "edge secrets set: EDGE_MODEL_KEY (${#EDGE_KEY} chars), EDGE_MODEL=$EDGE_MODEL_ID"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
