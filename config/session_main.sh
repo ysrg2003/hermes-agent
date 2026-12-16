@@ -353,6 +353,24 @@ BROWSERPROBE
   # or download fails here, in a log, instead of in his chat.
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
+# ffmpeg install state (owner via main 2026-12-16): every hermes command prints
+# "install out of sync (ffmpeg: not installed or outdated) - this docker-managed install must
+# rebuild the artifact to fix", `hermes profile create` exits 1 because of it, and doctor counts it
+# as a warning on every run. The image has an apt ffmpeg; Hermes's PM records its own pinned build
+# and the two do not match, so the check stays red. The documented fix is the PM's own installer
+# (`hermes pm install ffmpeg`), which puts the pinned build in the store the check reads. It runs
+# here, synchronously and before the profile block, because profile creation is what the drift
+# breaks; if it fails the boot carries on and the log says so.
+# REMOVE THIS BLOCK once a base image built from Dockerfile.base satisfies the check on its own.
+( docker exec -i hermes-live bash -lc '
+    out=$(hermes pm doctor 2>&1 || true)
+    if printf "%s" "$out" | grep -qi "ffmpeg"; then
+      echo "pm: ffmpeg drift seen, installing the pinned build"
+      timeout 300 hermes pm install ffmpeg 2>&1 | tail -3
+    else
+      echo "pm: no ffmpeg drift"
+    fi' >> .hermes-memory/logs/boot.log 2>&1
+) || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" >> .hermes-memory/logs/boot.log
 # The self-test suite gets its own profile (owner via main 2026-12-16): a cloned profile keeps
 # the same model route but its own home, so a suite turn cannot touch his session state, and its
 # .env has the chat credentials removed. The suite also blanks those variables in the turn's own
