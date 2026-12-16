@@ -75,6 +75,79 @@ if out != text:
     open(path, "w").write(out)
     print("gateway config: stt.provider set to local (local Whisper, no API key)")
 PYEOF_STT
+# What the /model menu offers, as CODE (owner via main 2026-12-16). The menu is the router's
+# own /v1/models, and that lists every deployment in the built yaml - including the numbered
+# rungs (light-1, fast-3) that nobody should switch to, which is how a dead id got picked
+# before. The router yaml is untouched: its rungs carry the fallback maps the chains ride on.
+# Instead the gateway is told what to publish - the five aliases the config actually names -
+# and live discovery is turned off so the rungs cannot reappear. Merges into an existing
+# models map, so a hand-written pin is never thrown away, and it is idempotent.
+python3 - <<'PYEOF_MODELS'
+import re
+
+path = ".hermes-memory/config.yaml"
+ALIASES = ["build-model", "light-model", "fast-model", "heavy-model", "vision-model"]
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+
+lines = text.split("\n")
+# Locate the named provider entry the gateway routes through.
+start = None
+for i, ln in enumerate(lines):
+    if re.match(r"^  free-router:\s*$", ln):
+        start = i
+        break
+if start is None:
+    print("gateway config: no providers: free-router: entry, menu list left alone")
+    raise SystemExit(0)
+
+# Extent of that entry: every following line indented four or more spaces (blank lines stop it).
+end = start + 1
+while end < len(lines) and (lines[end].strip() == "" or lines[end].startswith("    ")):
+    if lines[end].strip() == "":
+        break
+    end += 1
+body = lines[start + 1:end]
+
+changed = False
+# discover_models: false - live discovery is what put the router's raw rungs in the menu.
+if not any(re.match(r"^    discover_models:\s*false\s*$", b) for b in body):
+    body = [b for b in body if not re.match(r"^    discover_models:", b)]
+    body.append("    discover_models: false")
+    changed = True
+
+# models: the five published aliases. Merge into an existing map rather than replace it,
+# so a per-model pin written by hand is never thrown away.
+midx = None
+for j, b in enumerate(body):
+    if re.match(r"^    models:\s*$", b):
+        midx = j
+        break
+if midx is None:
+    body.extend(["    models:"] + ["      %s: {}" % a for a in ALIASES])
+    changed = True
+else:
+    mend = midx + 1
+    while mend < len(body) and body[mend].startswith("      "):
+        mend += 1
+    have = set()
+    for b in body[midx + 1:mend]:
+        m = re.match(r"^      ([^:#\s]+):", b)
+        if m:
+            have.add(m.group(1))
+    missing = [a for a in ALIASES if a not in have]
+    if missing:
+        body[midx + 1:midx + 1] = ["      %s: {}" % a for a in missing]
+        changed = True
+
+if changed:
+    out = "\n".join(lines[:start + 1] + body + lines[end:])
+    open(path, "w").write(out)
+    print("gateway config: menu list set to %d aliases (%s), live discovery off"
+          % (len(ALIASES), ", ".join(ALIASES)))
+PYEOF_MODELS
 # Point the filesystem MCP server at a directory that exists (owner via main 2026-12-15).
 # The 2026-12-15 boot parked it: "MCP server 'filesystem' failed initial connection after 3
 # attempts ... Connection closed". server-filesystem exits immediately when the directory it
