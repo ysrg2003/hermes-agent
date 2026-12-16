@@ -74,6 +74,22 @@ tg_send() {
     curl -s --max-time 15 -X POST "${TG_API}/sendMessage" -d "chat_id=${cid}" -d "text=${text}" >/dev/null
   done
 }
+# Wait for the gateway to answer its own CLI instead of sleeping a guessed number of
+# seconds. Polls the real condition, has a ceiling, and continues (never blocks) when the
+# ceiling is reached, so a slow boot costs a log line and not the session.
+# Rule and checklist: docs/dynamic-values.md
+wait_for_gateway() {
+  local limit="${1:-120}" i=0
+  while [ "$i" -lt "$limit" ]; do
+    if docker exec hermes-live hermes cron list >/dev/null 2>&1; then
+      echo "wait_for_gateway: answered after ${i}s"
+      return 0
+    fi
+    sleep 2; i=$((i + 2))
+  done
+  echo "wait_for_gateway: no answer after ${limit}s, continuing anyway"
+  return 1
+}
 # Owner 54835925: every failure path logs error + location + timestamp
 # to session-logs/errors.log (pushed by saves/flush); critical ones
 # also alert on Telegram so postmortems never guess again.
@@ -267,7 +283,7 @@ if [ "$st" = "true" ]; then
     # (one-shot ISO timestamp, subcommands/cron.py) - the gateway's
     # in-process ticker fires it when due. Source-verified.
     BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
-    ( sleep 20; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
+    ( wait_for_gateway 120; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
     tg_send "📨 مهمة التشغيل وصلت للـ gateway."
   fi
   # Owner 2026-12-04: the live session owns the 08:00 Cairo briefing. A
@@ -292,7 +308,7 @@ if [ "$st" = "true" ]; then
     # background, so a failed create still read as success (the 10:38 message was this
     # line). The message now waits for the create's own exit code: success on rc=0, an
     # explicit failure line otherwise, so the user never gets a false "scheduled".
-    ( sleep 25
+    ( wait_for_gateway 120
       if docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live \
            hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 \
            > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1; then
@@ -362,7 +378,9 @@ flock -w 60 /tmp/git_sync.lock -c '
 
 if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
   tg_send "🔄 تجديد تلقائي للجلسة لإكمال المهام..."
-  sleep 10
+  # A delivery grace, not a readiness wait: tg_send already waited for Telegram's answer.
+  # Poll the API's own health for up to 10s instead of sleeping a flat 10.
+  for i in $(seq 1 5); do curl -s -m 2 "${TG_API}/getMe" >/dev/null 2>&1 && break; sleep 2; done
   # A queued task for the next session travels with this dispatch. GitHub keeps only
   # the newest pending run in the concurrency group, so a hand-dispatched run carrying
   # an initial_prompt is cancelled the moment the chain queues its successor (#125,
