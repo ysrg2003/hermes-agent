@@ -33,7 +33,12 @@ API = "https://notebook.googleapis.com/v1"
 STATE_FILE = ".hermes-memory/archive-state.json"
 # Absolute, because a hook subprocess runs with the gateway's cwd and this path is the one
 # place a line proves the hook ran at all (the vault checkout, same tree as boot.log).
-PROOF_LOG = "/opt/data/workspace/.hermes-memory/logs/archive.log"
+# One path variable instead of a literal (owner via main 2026-12-16): REPO_DIR is what the
+# container exports, HOME is /opt/data inside the image, and the last fallback is the image's
+# own layout, so this resolves the same way whether or not the hook inherited that env.
+WORKSPACE_DIR = (os.environ.get("REPO_DIR") or os.environ.get("HERMES_WORKSPACE")
+                 or os.path.join(os.environ.get("HOME") or "/opt/data", "workspace"))
+PROOF_LOG = os.path.join(WORKSPACE_DIR, ".hermes-memory", "logs", "archive.log")
 MAX_TEXT = 200000
 
 
