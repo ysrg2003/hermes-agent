@@ -323,6 +323,10 @@ BROWSERPROBE
   # fake credentials planted in /tmp, then read from the workspace side and from a real page.
   # One line per attempt in the vault log, so "not reachable" is evidence and not a claim.
   docker exec -i hermes-live python3 /opt/data/workspace/config/security_canary.py >> .hermes-memory/logs/security-canary.log 2>&1 || echo "security canary failed rc=$?" >> .hermes-memory/logs/security-canary.log
+  # Speech-to-text, proved the same way (owner via main 2026-12-16): a generated one-second clip
+  # through the same WhisperModel Hermes loads, one line in the vault. A model that cannot load
+  # or download fails here, in a log, instead of in his chat.
+  docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
