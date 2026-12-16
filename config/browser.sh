@@ -146,7 +146,11 @@ do_launch() {
   fi
 
   # A real display, like a desktop session (Xvfb keeps no window manager).
-  pgrep -f "Xvfb :$DISPLAY_NUM" >/dev/null 2>&1 || { Xvfb ":$DISPLAY_NUM" -screen 0 1280x900x24 >/tmp/xvfb.log 2>&1 & sleep 2; }
+  # Poll for the display's own socket instead of sleeping a guessed 2s: the socket is the
+  # condition, the sleep was a guess. Ceiling 10s, and it continues either way
+  # (docs/dynamic-values.md).
+  pgrep -f "Xvfb :$DISPLAY_NUM" >/dev/null 2>&1 || Xvfb ":$DISPLAY_NUM" -screen 0 1280x900x24 >/tmp/xvfb.log 2>&1 &
+  for _i in $(seq 1 10); do [ -S "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break; sleep 1; done
   export DISPLAY=":$DISPLAY_NUM"
 
   local ext=""
