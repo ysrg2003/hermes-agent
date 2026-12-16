@@ -18,6 +18,7 @@ import json
 import math
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -254,20 +255,38 @@ def s_vision():
 
 
 def s_stt():
-    path = "/tmp/selftest-stt.wav"
-    rate, frames = 16000, 16000
-    with wave.open(path, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * 440 * i / rate)))
-                               for i in range(frames)))
+    """Speech in, words out - not "no exception".
+
+    The first version fed the model a 440 Hz tone and passed on chars=0, which proves the decoder
+    loads and nothing else (QA via main 2026-12-16). He sends voice notes, so the check speaks a
+    known phrase with espeak-ng and requires words from it in the transcript, exactly as
+    config/stt_canary.py does at boot. A missing synthesizer fails the scenario instead of
+    quietly falling back to the tone: a check that cannot run must not read as a check that
+    passed.
+    """
+    phrase = "the quick brown fox jumps over the lazy dog"
+    expect = ("quick", "brown", "fox", "jumps", "lazy", "dog")
+    exe = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not exe:
+        return False, {"reason": "no espeak-ng in the image, so speech in/words out cannot be "
+                                 "checked (a tone would only prove the decoder)"}
+    path = "/tmp/selftest-stt-speech.wav"
+    try:
+        p = subprocess.run([exe, "-w", path, "-s", "150", phrase],
+                           capture_output=True, text=True, timeout=60)
+        if p.returncode != 0 or not os.path.exists(path) or os.path.getsize(path) < 2000:
+            return False, {"reason": "espeak-ng produced no usable wav (rc=%s)" % p.returncode}
+    except Exception as exc:
+        return False, {"reason": "espeak-ng failed: %s" % str(exc)[:100]}
     from faster_whisper import WhisperModel
     t0 = time.time()
-    model = WhisperModel("small")
-    segs, _ = model.transcribe(path, beam_size=1)
-    text = "".join(s.text for s in segs)
-    return True, {"loaded_in": round(time.time() - t0, 1), "chars": len(text)}
+    model = WhisperModel("small", device="cpu", compute_type="int8")
+    loaded = round(time.time() - t0, 1)
+    segs, _info = model.transcribe(path, beam_size=1)
+    text = "".join(seg.text for seg in segs).strip()
+    hit = [w for w in expect if w in text.lower()]
+    return bool(hit), {"loaded_in": loaded, "chars": len(text), "words": ",".join(hit) or "none",
+                       "heard": text[:120]}
 
 
 def s_memory(token):
