@@ -1211,10 +1211,17 @@ export default {
         const cd = await chainRes.json();
         const live = (cd.workflow_runs || []).filter(x => ["in_progress", "queued", "pending", "waiting"].includes(x.status));
         chainBusy = live.length;
-        chainFresh = live.some(x => x.created_at && (Date.now() - Date.parse(x.created_at)) < 120000);
+        // Chain freshness from the measured boot (owner via main 2026-12-16): 120 s sat BELOW
+        // the 145 s worst observed boot, so a chain dispatched inside its own boot was not
+        // treated as fresh - the same class of bug as reading a starting session as dead. The
+        // window is now above the worst boot with margin, and the value it used is logged with
+        // the verdict so a later change can be checked against a number.
+        const CHAIN_FRESH_MS = Number(env.CHAIN_FRESH_SECONDS || "300") * 1000;
+        chainFresh = live.some(x => x.created_at && (Date.now() - Date.parse(x.created_at)) < CHAIN_FRESH_MS);
       }
       if (chainFresh) {
-        console.log("tick: verdict=wedged run=" + wedged.id + " session_chain started seconds ago, letting it act");
+        console.log("tick: verdict=wedged run=" + wedged.id + " session_chain started inside the "
+          + (CHAIN_FRESH_MS / 1000) + "s freshness window, letting it act");
         return;
       }
       const asked = await nudgeChain(ghRepoApi, ghHeaders);
@@ -1285,10 +1292,13 @@ export default {
       console.log("watchdog: dispatch skipped, one was sent " + sinceDispatch + "s ago");
       return;
     }
-    // Same measured boots: a run younger than 180 s can still be inside its boot, and the KV
-    // dispatch marker uses the same 180 s window, so the two guards cannot disagree.
-    if (newestAge < 180) {
-      console.log("watchdog: dispatch skipped, the newest run is " + newestAge + "s old");
+    // Same measured boots, same rule (owner via main 2026-12-16): the worst observed boot is
+    // 145 s, so a run younger than 300 s can still be inside its own boot. 180 s sat only 35 s
+    // above the worst boot, which is the same thin margin that made the chain window wrong.
+    const DISPATCH_AGE_S = Number(env.DISPATCH_AGE_SECONDS || "300");
+    if (newestAge < DISPATCH_AGE_S) {
+      console.log("watchdog: dispatch skipped, the newest run is " + newestAge
+        + "s old, inside the " + DISPATCH_AGE_S + "s boot window");
       return;
     }
     const confirmLive = await sessionRuns(ghRepoApi, ghHeaders, 10);
