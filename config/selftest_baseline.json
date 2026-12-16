@@ -1,4 +1,11 @@
 {
-  "_README": "Known-baseline issue labels for config/selftest.py. A label listed under a scenario's key is expected noise and does not fail that scenario; any label NOT listed here does. Add a label only after reading the evidence for it - never to make a run green.",
-  "doctor": []
+  "_README": "Known-baseline labels for config/selftest.py, matched by prefix. A label listed under a scenario's key is expected on this box and does not fail that scenario; any label NOT listed here does, and stays red until someone reads the evidence for it. Never add a label just to make a run green. Current entries are facts about this deployment: the settings version trails the install, the four OAuth providers were deliberately never logged into, and OpenRouter is unconfigured because routing goes through the local free router.",
+  "doctor": [
+    "Config version outdated",
+    "Nous Portal auth (not logged in)",
+    "OpenAI Codex auth (not logged in)",
+    "MiniMax OAuth (not logged in)",
+    "xAI OAuth (not logged in)",
+    "OpenRouter API (not configured)"
+  ]
 }
