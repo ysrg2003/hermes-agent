@@ -875,6 +875,18 @@ export default {
 
     // What the deployed code is, and whether its cron has run since this build: this is how
     // "the reminder clock is wired" gets proved instead of inferred.
+    // Token-free build stamp (owner via main 2026-12-16): "is the commit I just pushed the one
+    // serving traffic?" is answered by reading a URL, with no BENCH_TOKEN in anyone's hands.
+    // It returns only the public repo's sha and the deploy time, nothing else.
+    if (url.pathname === "/build" && request.method === "GET") {
+      return new Response(JSON.stringify({
+        build: edgeBuild(env),
+        build_full: env && env.EDGE_BUILD ? String(env.EDGE_BUILD) : "dev",
+        deployed_at: env && env.EDGE_DEPLOYED_AT ? String(env.EDGE_DEPLOYED_AT) : null,
+        now: new Date().toISOString()
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
     if (url.pathname === "/edge_health" && request.method === "GET") {
       const tok = request.headers.get("x-bench-token") || "";
       const benchOk = Boolean(env.BENCH_TOKEN) && tok === env.BENCH_TOKEN;
@@ -1225,7 +1237,11 @@ export default {
     // this tick runs every five minutes. A paused bot gets no successor: /stop must mean stop.
     const running = allRuns.filter(r => r.status === "in_progress");
     const queued = allRuns.filter(r => r.status === "pending" || r.status === "queued" || r.status === "waiting");
-    if (running.length === 1 && queued.length === 0 && newestAge > 300) {
+    // Ages from measured boots, not a guess (owner via main 2026-12-16). Eight boots measured
+    // from run creation to the gateway answering: 309, 336, 364, 365, 373, 382, 383, 414 s.
+    // Median 369 s, worst 414 s. The successor guard sits above the WORST case so a boot in
+    // progress is never mistaken for a dead session, which is what armed two successors.
+    if (running.length === 1 && queued.length === 0 && newestAge > 600) {
       if (await vaultPaused(ghHeaders)) {
         console.log("successor: paused, not arming");
       } else {
@@ -1269,7 +1285,9 @@ export default {
       console.log("watchdog: dispatch skipped, one was sent " + sinceDispatch + "s ago");
       return;
     }
-    if (newestAge < 120) {
+    // Same measured boots: a run younger than 180 s can still be inside its boot, and the KV
+    // dispatch marker uses the same 180 s window, so the two guards cannot disagree.
+    if (newestAge < 180) {
       console.log("watchdog: dispatch skipped, the newest run is " + newestAge + "s old");
       return;
     }
