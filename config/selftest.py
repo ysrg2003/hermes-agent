@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Exercise the live bot from inside its own container and write one line per scenario.
+
+Owner via main 2026-12-16: the bot has to be able to test itself, without him and without his
+chat. This runs at boot and every two hours and appends to .hermes-memory/logs/selftest.log:
+
+  2026-12-16T14:10:00Z PASS plain-prompt elapsed=12.3s chars=4
+  2026-12-16T14:10:31Z FAIL cairo-time reason=answer had no date in it: 'I cannot...'
+
+Rules the suite keeps, because a test that breaks the bot is worse than no test:
+  * nothing here sends a message to a chat surface - every model call is a CLI one-shot
+    (`hermes chat -q`), which prints to stdout and has no delivery;
+  * every scenario is wrapped: its own subprocess timeout, its own try/except, and a failure
+    writes one FAIL line and the suite moves on;
+  * the whole run is bounded, so a hung provider costs one scenario, not the session.
+"""
+import json
+import math
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+import wave
+
+HOME = os.environ.get("HERMES_HOME") or "/opt/data/workspace/.hermes-memory"
+if not os.path.isdir(HOME):
+    HOME = os.path.expanduser("~/.hermes")
+LOG = os.path.join(HOME, "logs", "selftest.log")
+PUBLISHED = ["build-model", "light-model", "fast-model", "heavy-model", "vision-model"]
+ROUTER = os.environ.get("SELFTEST_ROUTER", "http://127.0.0.1:4000/v1")
+ROUTER_KEY = os.environ.get("FREE_LLM_API_KEY") or "free-llm"
+STAMP = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def emit(status, name, **fields):
+    parts = ["%s %s %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), status, name)]
+    for k, v in fields.items():
+        s = str(v).replace("\n", " ")[:300]
+        parts.append("%s=%s" % (k, s))
+    line = " ".join(parts)
+    print(line, flush=True)
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:
+        pass
+
+
+def one_shot(prompt, timeout=180):
+    """Run the CLI one-shot. Returns (text, elapsed_seconds). No chat delivery on this path."""
+    t0 = time.time()
+    p = subprocess.run(["hermes", "chat", "-q", prompt], capture_output=True, text=True,
+                       timeout=timeout, cwd="/opt/data/workspace")
+    out = (p.stdout or "") + (p.stderr or "")
+    return out.strip(), round(time.time() - t0, 1)
+
+
+def router_post(model, messages, timeout=120):
+    body = json.dumps({"model": model, "messages": messages, "max_tokens": 60}).encode()
+    req = urllib.request.Request(ROUTER + "/chat/completions", data=body, method="POST",
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + ROUTER_KEY})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+# --- scenarios ---------------------------------------------------------------------------
+
+def s_plain_prompt():
+    text, secs = one_shot("Reply with exactly one word: pong")
+    if "pong" not in text.lower():
+        return False, {"reason": "no pong in reply: %r" % text[-160:], "elapsed": secs}
+    return True, {"elapsed": secs, "chars": len(text)}
+
+
+def s_cairo_time():
+    import datetime
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.datetime.now(ZoneInfo("Africa/Cairo"))
+    except Exception:
+        now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
+    text, secs = one_shot(
+        "What is the current date and time in Cairo, Egypt right now? "
+        "Answer in one short line that includes the date as YYYY-MM-DD and the hour.")
+    want_date = now.strftime("%Y-%m-%d")
+    hours = {now.strftime("%H"), str(now.hour), now.strftime("%I").lstrip("0") or "12"}
+    has_date = want_date in text or now.strftime("%d %B %Y") in text
+    has_hour = any(re.search(r"(?<!\d)%s(?!\d)" % re.escape(h), text) for h in hours)
+    if not (has_date and has_hour):
+        return False, {"reason": "date_ok=%s hour_ok=%s want=%s reply=%r"
+                       % (has_date, has_hour, want_date, text[-160:]), "elapsed": secs}
+    return True, {"elapsed": secs, "want": want_date}
+
+
+def s_file_tool(token):
+    path = "/tmp/selftest-file-%s.txt" % token
+    try:
+        os.path.exists(path) and os.remove(path)
+    except Exception:
+        pass
+    one_shot("Use your file tools to write the exact text %s into the file %s. "
+             "Then read the file back with a tool and reply with only its contents." % (token, path),
+             timeout=240)
+    ok = os.path.exists(path) and token in open(path, encoding="utf-8", errors="replace").read()
+    return ok, {"path": path, "exists": os.path.exists(path)}
+
+
+def s_multi_step(token):
+    path = "/tmp/selftest-steps-%s.txt" % token
+    try:
+        os.path.exists(path) and os.remove(path)
+    except Exception:
+        pass
+    one_shot("Do this with your tools, in order: (1) create the file %s containing exactly the "
+             "text A (2) append the text B to that same file. Then reply with only the final "
+             "contents of the file." % path, timeout=240)
+    content = ""
+    if os.path.exists(path):
+        content = open(path, encoding="utf-8", errors="replace").read().strip()
+    return content == "AB", {"path": path, "content": content[:40]}
+
+
+def s_docmd(token):
+    which = subprocess.run(["bash", "-lc", "command -v docmd || true"],
+                           capture_output=True, text=True, timeout=30).stdout.strip()
+    if not which:
+        return False, {"reason": "no docmd CLI on PATH in the container"}
+    out = subprocess.run([which, "--version"], capture_output=True, text=True, timeout=60)
+    return out.returncode == 0, {"cli": which, "version": (out.stdout or out.stderr).strip()[:80]}
+
+
+def s_vision():
+    # 1x1 red PNG, inline. Proves the vision path end to end: router -> provider -> answer.
+    png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmM"
+           "IQAAAABJRU5ErkJggg==")
+    msgs = [{"role": "user", "content": [
+        {"type": "text", "text": "Reply with one word for the colour of this image."},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}}]}]
+    doc = router_post("vision-model", msgs)
+    txt = (doc.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return bool(txt.strip()), {"reply": str(txt)[:80]}
+
+
+def s_stt():
+    path = "/tmp/selftest-stt.wav"
+    rate, frames = 16000, 16000
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * 440 * i / rate)))
+                               for i in range(frames)))
+    from faster_whisper import WhisperModel
+    t0 = time.time()
+    model = WhisperModel("small")
+    segs, _ = model.transcribe(path, beam_size=1)
+    text = "".join(s.text for s in segs)
+    return True, {"loaded_in": round(time.time() - t0, 1), "chars": len(text)}
+
+
+def s_memory(token):
+    one_shot("Use your memory tool to remember this exact token for later: %s . "
+             "Then reply with only the word DONE." % token, timeout=240)
+    hits = []
+    for root, _dirs, files in os.walk(os.path.join(HOME, "memories")):
+        for f in files:
+            p = os.path.join(root, f)
+            try:
+                if token in open(p, encoding="utf-8", errors="replace").read():
+                    hits.append(p)
+            except Exception:
+                pass
+    return bool(hits), {"files": ",".join(hits)[:200] or "token not found under memories/"}
+
+
+def s_archive():
+    log = os.path.join(HOME, "logs", "archive.log")
+    recent = ""
+    try:
+        lines = [l for l in open(log, encoding="utf-8", errors="replace").read().split("\n")
+                 if "ARCHIVED" in l or "archived" in l]
+        if lines:
+            recent = lines[-1]
+    except Exception:
+        pass
+    if recent:
+        return True, {"proven_by": recent[:160]}
+    # No real turn has been archived: exercise the hook itself with a marked payload, so the
+    # whole path (token, notebook, outcome line) is proven rather than assumed.
+    payload = json.dumps({"user_message": "[selftest] archive hook check",
+                          "assistant_response": "[selftest] %s archive hook check" % STAMP})
+    before = 0
+    try:
+        before = len(open(log, encoding="utf-8", errors="replace").read().split("\n"))
+    except Exception:
+        pass
+    subprocess.run(["python3", "/opt/data/workspace/config/notebook_archive.py"],
+                   input=payload, capture_output=True, text=True, timeout=180,
+                   cwd="/opt/data/workspace")
+    try:
+        after_lines = open(log, encoding="utf-8", errors="replace").read().split("\n")
+    except Exception:
+        after_lines = []
+    new = [l for l in after_lines[before:] if l.strip()]
+    ok = any("ARCHIVED" in l or "archived" in l.lower() for l in new)
+    return ok, {"new_lines": " | ".join(new)[:220] or "hook wrote nothing"}
+
+
+def s_router_aliases():
+    req = urllib.request.Request(ROUTER + "/models",
+                                 headers={"Authorization": "Bearer " + ROUTER_KEY})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        doc = json.loads(r.read().decode())
+    ids = sorted({m.get("id") for m in doc.get("data", []) if m.get("id")})
+    ok = ids == sorted(PUBLISHED)
+    return ok, {"published": ",".join(ids)[:300]}
+
+
+SCENARIOS = [
+    ("plain-prompt", lambda: s_plain_prompt()),
+    ("cairo-time", lambda: s_cairo_time()),
+    ("file-tool", lambda: s_file_tool(STAMP.replace("-", "").replace(":", ""))),
+    ("multi-step", lambda: s_multi_step(STAMP.replace("-", "").replace(":", ""))),
+    ("docmd", lambda: s_docmd(STAMP)),
+    ("vision", lambda: s_vision()),
+    ("stt", lambda: s_stt()),
+    ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
+    ("archive-hook", lambda: s_archive()),
+    ("router-aliases", lambda: s_router_aliases()),
+]
+
+
+def main():
+    only = sys.argv[1] if len(sys.argv) > 1 else ""
+    print("%s === selftest start (%d scenarios)%s" % (STAMP, len(SCENARIOS),
+                                                      " only=" + only if only else ""), flush=True)
+    passed = failed = 0
+    results = {}
+    for name, fn in SCENARIOS:
+        if only and only != name:
+            continue
+        t0 = time.time()
+        try:
+            ok, fields = fn()
+        except subprocess.TimeoutExpired as exc:
+            ok, fields = False, {"reason": "timeout after %ss" % getattr(exc, "timeout", "?")}
+        except Exception as exc:
+            ok, fields = False, {"reason": "%s: %s | last=%s"
+                                 % (type(exc).__name__, str(exc)[:160],
+                                    traceback.format_exc().strip().split("\n")[-1][:120])}
+        fields["took"] = round(time.time() - t0, 1)
+        emit("PASS" if ok else "FAIL", name, **fields)
+        results[name] = {"ok": ok, "fields": fields}
+        passed, failed = (passed + 1, failed) if ok else (passed, failed + 1)
+    emit("SUMMARY", "selftest", passed=passed, failed=failed, total=passed + failed)
+    try:
+        with open(os.path.join(HOME, "logs", "selftest-latest.json"), "w", encoding="utf-8") as fh:
+            json.dump({"stamp": STAMP, "passed": passed, "failed": failed, "results": results},
+                      fh, indent=2)
+    except Exception:
+        pass
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        # The suite must never take the session down with it.
+        emit("FAIL", "selftest", reason="suite crashed: %s"
+             % traceback.format_exc().strip().split("\n")[-1][:200])
