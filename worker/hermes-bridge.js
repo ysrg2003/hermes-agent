@@ -1172,6 +1172,12 @@ export default {
     }
     const allRuns = runsNow.runs;
     const activeRun = allRuns.find(r => r.status !== "completed");
+    // How old the newest run is. A run created seconds ago is the one this tick must not
+    // duplicate: the session's own shutdown relay never touches the KV marker, and Cloudflare
+    // KV writes are eventually consistent, so the marker alone let a second dispatch through
+    // 16 seconds after the first (three runs in 21 seconds at 01:15-01:20Z on 2026-12-16).
+    const newestAt = allRuns.reduce((m, r) => Math.max(m, Date.parse(r.created_at || "") || 0), 0);
+    const newestAge = newestAt ? Math.round((Date.now() - newestAt) / 1000) : 1e9;
 
     // Wedged tail probe (read-only). A run whose gateway step has completed and sat past
     // the grace period holds the concurrency slot with no bot behind it; session_chain.yml
@@ -1219,7 +1225,7 @@ export default {
     // this tick runs every five minutes. A paused bot gets no successor: /stop must mean stop.
     const running = allRuns.filter(r => r.status === "in_progress");
     const queued = allRuns.filter(r => r.status === "pending" || r.status === "queued" || r.status === "waiting");
-    if (running.length === 1 && queued.length === 0) {
+    if (running.length === 1 && queued.length === 0 && newestAge > 300) {
       if (await vaultPaused(ghHeaders)) {
         console.log("successor: paused, not arming");
       } else {
@@ -1227,7 +1233,8 @@ export default {
         console.log("successor: running=" + running.length + " queued=0 dispatched=" + (armed ? "sent" : "FAILED"));
       }
     } else {
-      console.log("successor: running=" + running.length + " queued=" + queued.length + " nothing to do");
+      console.log("successor: running=" + running.length + " queued=" + queued.length +
+        " newest_age_s=" + newestAge + " nothing to do");
     }
 
     if (activeRun) {
@@ -1260,6 +1267,10 @@ export default {
     const sinceDispatch = await dispatchRecently(env);
     if (sinceDispatch < 180) {
       console.log("watchdog: dispatch skipped, one was sent " + sinceDispatch + "s ago");
+      return;
+    }
+    if (newestAge < 120) {
+      console.log("watchdog: dispatch skipped, the newest run is " + newestAge + "s old");
       return;
     }
     const confirmLive = await sessionRuns(ghRepoApi, ghHeaders, 10);
