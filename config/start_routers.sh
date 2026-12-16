@@ -12,6 +12,12 @@
 # same processes at shutdown.
 set -u
 
+# Phase clock (owner via main 2026-12-16): the router phase was 141 s of a 364 s boot and
+# nobody could say what was inside it. Every phase now stamps a TIMING line, so the next boot
+# attributes the seconds instead of guessing. Times are UTC, same clock as the pull lines.
+t() { echo "TIMING router-$1 $(date -u +%T)"; }
+t start
+
 # 1. Free-LLM router (last-resort fallback, port 4001).
 #    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
 #    from the environment; extra numbered keys are added explicitly.
@@ -24,22 +30,30 @@ python3 config/free_llm_catalog.py > /tmp/free-llm-catalog.log 2>&1 &
 echo $! > /tmp/hermes-free-catalog.pid
 sleep 4
 cat /tmp/free-llm-catalog.log
+t catalog
 npx -y github:nejib1/Free-LLM start --port 4001 >/tmp/free-llm.log 2>&1 &
 FREE_ROUTER_PID=$!
 echo "$FREE_ROUTER_PID" > /tmp/hermes-free-llm.pid
 sleep 6
+t free-llm-started
+KEYS_MAIN=0
 for var in $(env | grep -oE '^(GROQ|GEMINI|OPENROUTER|CEREBRAS)_KEY_[0-9]+' | sort -u); do
   provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
   [ "$provider" = "gemini" ] && provider="google"
   npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+  KEYS_MAIN=$((KEYS_MAIN+1))
 done
+t "keys-main($KEYS_MAIN)"
 # Sealed extra platforms (verifier 2026-12-03): the net claimed 8
 # extra providers but only 4 were wired. Feed every sealed key in.
+KEYS_SEALED=0
 for var in ROUTEWAY_API_KEY RUNCRATE_API_KEY HANZO_API_KEY PLUGSKY_API_KEY CHEAPLLM_API_KEY MEGANOVA_API_KEY GONKA_API_KEY LLMKIWI_API_KEY; do
   [ -n "${!var}" ] || continue
   provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
   npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+  KEYS_SEALED=$((KEYS_SEALED+1))
 done
+t "keys-sealed($KEYS_SEALED)"
 
 # 2. Capability-First Waterfall router (LiteLLM, port 4000)
 # Ordering rule gate (owner via main 2026-12-14): the quota rule has to keep a sidelined key
@@ -51,11 +65,14 @@ else
   echo "router: WARNING quota ordering tests failed"
   tail -6 /tmp/quota_tests.log
 fi
+t build-router-start
 python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
+t build-router-done
 pip install -q 'litellm[proxy]'
 litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 2>&1 | tee /tmp/litellm.log &
 LITELLM_PID=$!
 echo "$LITELLM_PID" > /tmp/hermes-litellm.pid
+t litellm-launched
 # Readiness gate: the gateway is useless without a live router, so
 # prove it before booting and dump diagnostics when it fails.
 ROUTER_OK=0
@@ -65,6 +82,7 @@ for i in $(seq 1 45); do
   fi
   sleep 2
 done
+t "litellm-ready($ROUTER_OK)"
 if [ "$ROUTER_OK" != "1" ]; then
   echo "=== LITELLM NOT LISTENING ON 4000 - DUMPING DIAGNOSTICS ==="
   echo "--- litellm.log ---"; cat /tmp/litellm.log || true
