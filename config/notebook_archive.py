@@ -25,6 +25,7 @@ import os
 import sys
 import time
 import urllib.error
+import traceback
 import urllib.parse
 import urllib.request
 
@@ -114,14 +115,23 @@ def _load_archive_config():
 
 
 def _log(path, line):
-    if not path:
-        return
-    try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(line.rstrip("\n") + "\n")
-    except Exception:
-        pass
+    """Append one line, and never lose it silently (owner via main 2026-12-16).
+
+    A relative configured path used to be written relative to the hook's cwd, so the outcome
+    landed somewhere nobody reads while the absolute proof log showed only INVOKED. A failure
+    to write now falls back to PROOF_LOG, so "invoked with no outcome" can no longer happen.
+    """
+    line = line.rstrip("\n") + "\n"
+    for target in (path, PROOF_LOG):
+        if not target:
+            continue
+        try:
+            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+            with open(target, "a", encoding="utf-8") as fh:
+                fh.write(line)
+            return
+        except Exception:
+            continue
 
 
 def _mint():
@@ -265,7 +275,22 @@ def main():
 
 
 if __name__ == "__main__":
+    # A hook must never raise into the turn, and it must never go quiet either (owner via main
+    # 2026-12-16): five INVOKED lines with no outcome is what a bare `except: exit(0)` looks
+    # like from outside. Anything that escapes main() is written to the proof log with its type,
+    # its message and the last line of the traceback, then the process still exits 0.
     try:
         sys.exit(main())
-    except Exception:
+    except SystemExit:
+        raise
+    except BaseException as _exc:
+        _last = ""
+        try:
+            _lines = traceback.format_exc().strip().splitlines()
+            _last = _lines[-1][:200] if _lines else ""
+        except Exception:
+            pass
+        _log(PROOF_LOG, "%s CRASHED %s: %s | last=%s" % (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            type(_exc).__name__, str(_exc)[:300], _last))
         sys.exit(0)
