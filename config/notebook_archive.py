@@ -31,6 +31,9 @@ import urllib.request
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://notebook.googleapis.com/v1"
+# First words of the self-test heartbeat's prompt (config/session_main.sh). Used to keep the
+# self-test's own turns out of the archive.
+HEARTBEAT_MARK = "Reply with exactly one short sentence"
 STATE_FILE = ".hermes-memory/archive-state.json"
 # Absolute, because a hook subprocess runs with the gateway's cwd and this path is the one
 # place a line proves the hook ran at all (the vault checkout, same tree as boot.log).
@@ -280,6 +283,15 @@ def main():
     extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
     user_msg = (payload.get("user_message") or extra.get("user_message") or "").strip()
     reply = (payload.get("assistant_response") or extra.get("assistant_response") or "").strip()
+    # The 30-minute heartbeat exists to exercise this hook, not to fill his notebook with test
+    # turns (owner via main 2026-12-16): once the hook was proven, every fire would archive one
+    # more "Reply with exactly one short sentence" turn - 48 a day of noise in a notebook he
+    # reads. Heartbeat turns are skipped by their own marker and the skip is logged, so the
+    # silence is evidence rather than an assumption.
+    if user_msg.startswith(HEARTBEAT_MARK) or HEARTBEAT_MARK in user_msg[:200]:
+        _log(log_path, "%s SKIPPED heartbeat turn (not archived on purpose)"
+             % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        return 0
     if not reply:
         # A silent return here is indistinguishable from a crash from outside (owner via main
         # 2026-12-16: two turns after the crash logger went in still wrote INVOKED and nothing
