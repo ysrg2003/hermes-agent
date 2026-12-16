@@ -55,9 +55,13 @@ ENV PATH="/opt/data/.local/bin:/opt/data/.npm-global/bin:${PATH}" \
 # work here (owner via main 2026-12-16). yt-dlp stays unpinned on purpose - its extractors have
 # to move when sites change, and freezing them protects nothing - and uv is a tool runner, not
 # bot behaviour. Bump a pin only after a boot's versions line shows the new one working.
+# firecrawl-anydoc is Hermes's own PDF/legacy-Office/RTF/EPUB converter for read_file
+# (docs: user-guide/features/document-extraction). Without it a PDF falls through to the
+# binary-file guard, so the bot cannot read a document he sends. poppler-utils above is already
+# there for the per-page text count that warns about scanned pages.
 RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
- && (python3 -m pip install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv \
-      || (python3 -m ensurepip --upgrade && python3 -m pip install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv) \
+ && (python3 -m pip install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" firecrawl-anydoc yt-dlp uv \
+      || (python3 -m ensurepip --upgrade && python3 -m pip install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" firecrawl-anydoc yt-dlp uv) \
       || pip3 install -q --break-system-packages "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv \
       || pip3 install -q "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" yt-dlp uv) \
  && python3 -c "import patchright, faster_whisper; print('py deps visible to runtime python: OK')" \
