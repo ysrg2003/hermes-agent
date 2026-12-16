@@ -339,7 +339,12 @@ if [ "$st" = "true" ]; then
     # (one-shot ISO timestamp, subcommands/cron.py) - the gateway's
     # in-process ticker fires it when due. Source-verified.
     BOOT_TS=$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%S+00:00)
-    ( wait_for_gateway 120; docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 > "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
+    # APPEND, never truncate (owner via main 2026-12-16): a redirect that overwrites loses the
+    # history we need to diagnose a create that failed on the previous boot. Each attempt is
+    # stamped, so the file reads as a log of boots rather than one boot's output.
+    ( wait_for_gateway 120
+      printf '=== %s boot-task create BOOT_TS=%s prompt_chars=%d\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$BOOT_TS" "${#INITIAL_PROMPT}" >> "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log"
+      docker exec -e BOOT_TS="$BOOT_TS" hermes-live hermes cron create "$BOOT_TS" "$INITIAL_PROMPT" --name boot-task --deliver origin --repeat 1 >> "$(pwd)/.hermes-memory/session-logs/boot-cron-create.log" 2>&1 || log_err boot-cron "cron create failed rc=$?" ) &
     tg_send "📨 مهمة التشغيل وصلت للـ gateway."
   fi
   # Owner 2026-12-04: the live session owns the 08:00 Cairo briefing. A
@@ -365,9 +370,10 @@ if [ "$st" = "true" ]; then
     # line). The message now waits for the create's own exit code: success on rc=0, an
     # explicit failure line otherwise, so the user never gets a false "scheduled".
     ( wait_for_gateway 120
+      printf '=== %s morning-briefing create BRIEF_TS=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$BRIEF_TS" >> "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log"
       if docker exec -e BRIEF_TS="$BRIEF_TS" -e BRIEF_PROMPT="$BRIEF_PROMPT" hermes-live \
            hermes cron create "$BRIEF_TS" "$BRIEF_PROMPT" --name morning-briefing --deliver origin --repeat 1 \
-           > "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1; then
+           >> "$(pwd)/.hermes-memory/session-logs/briefing-cron-create.log" 2>&1; then
         tg_send "⏰ التذكير الصباحي متجدول جوه الجلسة الحية."
       else
         log_err briefing-cron "cron create failed rc=$?"
