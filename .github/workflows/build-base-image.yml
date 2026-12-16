@@ -19,7 +19,26 @@ jobs:
       - name: Login to GHCR
         run: echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin
 
+      # The base image's FROM is a public Docker Hub image, and Docker Hub throttles the shared
+      # GitHub runner IP ranges: two runs on 2026-12-16 died at metadata load with
+      # "429 Too Many Requests: too many failed login attempts for username or IP address",
+      # before a single layer of ours was touched. That is an external rate limit, not a broken
+      # Dockerfile, so the step retries with backoff instead of reporting a red build that says
+      # nothing about our own changes. A failed metadata pull costs a second, so three attempts
+      # are cheap; a real Dockerfile error still fails on the first attempt with its own log.
       - name: Build and push base image
         run: |
-          docker build -f Dockerfile.base -t ghcr.io/ysrg2003/hermes-agent-base:latest .
-          docker push ghcr.io/ysrg2003/hermes-agent-base:latest
+          set -o pipefail
+          for attempt in 1 2 3; do
+            echo "=== attempt $attempt of 3"
+            if docker build -f Dockerfile.base -t ghcr.io/ysrg2003/hermes-agent-base:latest .; then
+              docker push ghcr.io/ysrg2003/hermes-agent-base:latest
+              echo "=== pushed on attempt $attempt"
+              exit 0
+            fi
+            wait_s=$((attempt * 120))
+            echo "=== attempt $attempt failed; waiting ${wait_s}s before retrying"
+            sleep "$wait_s"
+          done
+          echo "=== all three attempts failed"
+          exit 1
