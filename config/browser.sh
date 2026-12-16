@@ -156,8 +156,12 @@ do_launch() {
   for _i in $(seq 1 10); do [ -S "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break; sleep 1; done
   export DISPLAY=":$DISPLAY_NUM"
 
+  # No extension, and nothing whose purpose is to defeat bot detection (owner via main
+  # 2026-12-16): the buster captcha solver that used to load here is off. What stays is what
+  # makes this an ordinary browser - a real headed Chrome, the persistent profile, the
+  # locale and timezone, and a normal window size. If a site challenges us, we stop and say
+  # so rather than working around it.
   local ext=""
-  [ -f /opt/buster/manifest.json ] && ext="--load-extension=/opt/buster --disable-extensions-except=/opt/buster"
 
   try_launch() {
     # shellcheck disable=SC2086
