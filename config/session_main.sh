@@ -82,7 +82,7 @@ wait_for_gateway() {
   local limit="${1:-120}" i=0
   while [ "$i" -lt "$limit" ]; do
     if docker exec hermes-live hermes cron list >/dev/null 2>&1; then
-      echo "wait_for_gateway: answered after ${i}s"
+      echo "wait_for_gateway: answered after ${i}s at $(date -u +%T)"
       return 0
     fi
     sleep 2; i=$((i + 2))
@@ -200,6 +200,10 @@ docker run --rm --name hermes-live \
     # Owner 54342350: standard desktop layout - hermes user, HOME,
     # workspace and ~/.hermes exactly like a PC install. /opt/data IS the
     # upstream-standard home of the baked hermes user.
+    # Phase clock inside the container (owner via main 2026-12-16): the 130 s between the
+    # image being ready and the gateway answering had no attribution either. Every step below
+    # stamps a UTC line, so the next boot says where those seconds go.
+    echo "TIMING container-start $(date -u +%T)"
     mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
     # Owner 54330172: the agent itself commits+pushes from inside the
     # container (uid 1001 matches the runner, so mounts are writable).
@@ -216,6 +220,7 @@ docker run --rm --name hermes-live \
     # Owner via main 2026-12-04: real Chrome, headed on Xvfb, on the
     # restored profile. CDP is opened only for the toolset to attach.
     bash config/browser.sh launch >>/tmp/chrome.log 2>&1 || echo "browser launch rc=$?" >>/tmp/chrome.log
+    echo "TIMING container-browser $(date -u +%T)"
     # All tools/plugins/config are baked into the GHCR image (owner
     # 54320162) - zero runtime installs. On the upstream fallback
     # image, extra tools are simply unavailable (degraded, not fatal).
@@ -225,6 +230,7 @@ docker run --rm --name hermes-live \
     # Language guard: place it before the first outbound message; its
     # GUARD_PLACED / guard-boot lines go to this log as live proof.
     REPO_DIR=/opt/data/workspace bash config/guard/install_guard.sh 2>&1 | tee -a "$GWLOG" || true
+    echo "TIMING container-guard $(date -u +%T)"
     if [ "$BRIEFING_MODE" = "1" ]; then
       hermes chat -q "نفّذ المهام الصباحية في /opt/data/workspace/knowledge/daily_tasks.md وأرسل الملخص للمستخدم، ثم أنشئ /opt/data/outbox/.stop_signal" 2>&1 | tee "$GWLOG"
       TZ=Africa/Cairo date +%F >> "$HOME/workspace/.hermes-memory/session-logs/last-briefing.txt" 2>/dev/null || true
@@ -233,6 +239,7 @@ docker run --rm --name hermes-live \
       MODELREWRITE=$(python3 config/rewrite_chat_models.py 2>&1 || true)
       echo "$MODELREWRITE" | tee -a "$GWLOG"
       echo "chat-model: $MODELREWRITE"
+      echo "TIMING gateway-launch $(date -u +%T)"
       hermes gateway run 2>&1 | tee -a "$GWLOG"
     fi
     rc=$?
