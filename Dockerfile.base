@@ -16,6 +16,7 @@ RUN apt-get update -qq \
       fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-liberation \
       ripgrep tree wget less bc rsync iproute2 dnsutils lsof file nano sudo \
       xvfb x11vnc novnc websockify \
+      espeak-ng \
  && rm -rf /var/lib/apt/lists/*
 
 # --- Real Google Chrome (owner via main 2026-12-04): anything that touches a
@@ -57,6 +58,9 @@ RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
  && python3 -c "import patchright, faster_whisper; print('py deps visible to runtime python: OK')" \
  && (python3 -m patchright install chromium || patchright install chromium) \
  && (python3 -m patchright install-deps chromium || patchright install-deps chromium || true)
+
+# espeak-ng is in the OS list above so config/stt_canary.py can speak a known phrase and check
+# the transcript, not just the decoder (owner via main 2026-12-16). Free, open, a few MB.
 
 # --- STT model baked in: faster-whisper "small" (Arabic-capable, free, no key).
 # Pre-download so the first voice memo doesn't trigger a runtime download. ---
