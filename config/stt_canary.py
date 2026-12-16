@@ -14,6 +14,8 @@ fails here, in a log, instead of in his chat.
 """
 import math
 import os
+import shutil
+import subprocess
 import struct
 import sys
 import time
@@ -23,6 +25,29 @@ import wave
 STAMP = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 MODEL = os.environ.get("STT_CANARY_MODEL", "small")
 PATH = "/tmp/stt-canary.wav"
+# A tone proves the decoder; a spoken word proves the thing he actually does (owner via main
+# 2026-12-16). espeak-ng is baked into the image for exactly this, so the canary speaks a known
+# phrase and the transcript has to contain one of its words. If the synthesizer is missing the
+# canary FAILS rather than quietly falling back to a tone - a check that cannot run must not
+# read as a check that passed.
+PHRASE = "the quick brown fox jumps over the lazy dog"
+EXPECT = ("quick", "brown", "fox", "jumps", "lazy", "dog")
+SPEECH = "/tmp/stt-canary-speech.wav"
+
+
+def make_speech():
+    """Synthesize PHRASE with espeak-ng. Returns the path, or None if it cannot."""
+    exe = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not exe:
+        return None
+    try:
+        p = subprocess.run([exe, "-w", SPEECH, "-s", "150", PHRASE],
+                           capture_output=True, text=True, timeout=60)
+        if p.returncode != 0 or not os.path.exists(SPEECH) or os.path.getsize(SPEECH) < 2000:
+            return None
+        return SPEECH
+    except Exception:
+        return None
 
 
 def make_tone(seconds=1.0, rate=16000, freq=440.0):
@@ -37,7 +62,11 @@ def make_tone(seconds=1.0, rate=16000, freq=440.0):
 
 
 def main():
-    make_tone()
+    speech = make_speech()
+    if speech is None:
+        print("%s stt: FAILED speech check did not run: no espeak-ng in the image "
+              "(the tone below only proves the decoder)" % STAMP)
+        make_tone()
     t0 = time.time()
     try:
         from faster_whisper import WhisperModel
@@ -48,11 +77,22 @@ def main():
         model = WhisperModel(MODEL, device="cpu", compute_type="int8")
         load_s = time.time() - t0
         t1 = time.time()
-        segments, info = model.transcribe(PATH, beam_size=1)
+        segments, info = model.transcribe(speech or PATH, beam_size=1)
         text = "".join(s.text for s in segments).strip()
-        print("%s stt: provider=local model=%s loaded in %.1fs, transcribed %d chars in %.1fs "
-              "(language=%s)" % (STAMP, MODEL, load_s, len(text), time.time() - t1,
-                                 getattr(info, "language", "?")))
+        took = time.time() - t1
+        if speech is None:
+            print("%s stt: provider=local model=%s loaded in %.1fs, decoder only: %d chars in "
+                  "%.1fs (language=%s)" % (STAMP, MODEL, load_s, len(text), took,
+                                           getattr(info, "language", "?")))
+            return 0
+        hit = [w for w in EXPECT if w in text.lower()]
+        verdict = "PASS" if hit else "FAIL"
+        print("%s stt: %s provider=local model=%s loaded in %.1fs, %d chars in %.1fs, "
+              "heard=%r words=%s"
+              % (STAMP, verdict, MODEL, load_s, len(text), took, text[:120],
+                 ",".join(hit) or "none"))
+        if not hit:
+            print("%s stt: FAILED no expected word in the transcript" % STAMP)
     except Exception as exc:
         last = ""
         try:
@@ -62,10 +102,11 @@ def main():
             pass
         print("%s stt: FAILED %s: %s | last=%s" % (STAMP, type(exc).__name__, str(exc)[:200], last))
     finally:
-        try:
-            os.unlink(PATH)
-        except Exception:
-            pass
+        for p in (PATH, SPEECH):
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
     return 0
 
 
