@@ -150,23 +150,30 @@ wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_bas
 # on 2026-12-15, but that lands at the next image build). Masking the file here takes
 # the same narrowing now: sudo finds an empty include and the rule is gone.
 : > /tmp/empty-sudoers
+# One path variable for the container's data dir (the image's HOME) and the workspace inside
+# it (owner via main 2026-12-16). Every mount and env below derives from these two, with the
+# image's own layout as the literal fallback, and the resolved pair is printed once so a boot
+# log says which paths the session actually ran with.
+DATA_DIR=${HERMES_DATA_DIR:-/opt/data}
+WS_DIR=${HERMES_WORKSPACE_DIR:-$DATA_DIR/workspace}
+echo "paths: DATA_DIR=$DATA_DIR WS_DIR=$WS_DIR"
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
   --env-file "$(pwd)/.hermes-memory/.env" \
-  -e HOME=/opt/data \
+  -e HOME=$DATA_DIR \
   -e FREE_LLM_API_KEY -e FREE_LLM_PORT -e GITHUB_EVENT_NAME -e BRIEFING_MODE \
   -e EDGE_SNAPSHOT_WRITE \
-  -e PYTHONPATH=/opt/data/workspace/config/guard \
-  -e REPO_DIR=/opt/data/workspace \
+  -e PYTHONPATH=$WS_DIR/config/guard \
+  -e REPO_DIR=$WS_DIR \
   -e GUARD_STDOUT=1 \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
-  -v "$(pwd)/.hermes-memory:/opt/data" \
-  -v "$(pwd)/outbox:/opt/data/outbox" \
+  -v "$(pwd)/.hermes-memory:$DATA_DIR" \
+  -v "$(pwd)/outbox:$DATA_DIR/outbox" \
   -v /tmp/empty-sudoers:/etc/sudoers.d/hermes:ro \
-  -v "$(pwd):/opt/data/workspace" \
-  -w /opt/data/workspace \
+  -v "$(pwd):$WS_DIR" \
+  -w "$WS_DIR" \
   --entrypoint /bin/bash \
   "$IMG" \
   -lc '
@@ -238,6 +245,19 @@ if [ -s /tmp/container-env.raw ]; then
 else
   echo "container env: dump failed"
 fi
+# Which worker build is actually serving traffic (owner via main 2026-12-16): ask the worker
+# itself on the route that needs no secret and write the answer into the vault, so a deploy is
+# verifiable by reading a file instead of trusting a run's conclusion. One line per boot.
+( if [ -n "${WORKER_URL:-}" ]; then
+    B=""
+    for i in $(seq 1 20); do
+      B=$(curl -s -m 5 "${WORKER_URL%/}/build" 2>/dev/null || true)
+      [ -n "$B" ] && break
+      sleep 3
+    done
+    printf '%s | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${B:-no answer}" >> .hermes-memory/logs/edge-build.log 2>/dev/null || true
+  fi
+) &
 # Proof the browser works inside the live session, not just that the binary exists:
 # open a real public page over the same CDP endpoint the agent's tools attach to and
 # record the title, one line of text and the elapsed time. Backgrounded so a slow
