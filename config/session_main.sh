@@ -328,6 +328,18 @@ BROWSERPROBE
   # or download fails here, in a log, instead of in his chat.
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
+# Self-test suite (owner via main 2026-12-16): the bot exercises itself at boot and every two
+# hours, one line per scenario in .hermes-memory/logs/selftest.log, PASS or FAIL with the reason.
+# It runs inside the container because that is where `hermes` lives, it is backgrounded so a slow
+# provider can never hold the session open, and every model call it makes is a CLI one-shot, so
+# nothing it does can reach his chat. A scenario that fails writes FAIL and the suite moves on.
+selftest_run() {
+  docker exec -i hermes-live python3 /opt/data/workspace/config/selftest.py \
+    >> .hermes-memory/logs/selftest.log 2>&1 \
+    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$?" >> .hermes-memory/logs/selftest.log
+}
+( sleep 45; selftest_run
+  while true; do sleep 7200; selftest_run; done ) &
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
   # Deliver the dispatch task automatically (run 4 gap: the input
