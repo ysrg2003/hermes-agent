@@ -592,20 +592,41 @@ def discover_all():
         except Exception:
             cached = None
     valid = []
-    if cached and time.time() - cached.get("ts", 0) < 20 * 3600:
+    # Three layers (owner via main 2026-12-16): a fresh measurement first, the last measured
+    # ladder second, the built-in order last. A boot must never wait on a network probe to
+    # relearn what it already knew, so a ladder past its limit is used and labelled rather than
+    # thrown away, and the refresh happens behind the session: start_routers.sh reads
+    # /tmp/router-cache-state.txt and re-runs this script with FORCE_MODEL_VERIFY=1.
+    CACHE_TTL = 20 * 3600
+    _age = (time.time() - cached.get("ts", 0)) if cached else None
+    _usable = bool(cached) and bool(cached.get("valid") or cached.get("tool_ok"))
+    if _usable:
         for pm in cached.get("tool_ok", []):
             TOOL_OK[(pm[0], pm[1])] = True
         for provider, model, env_key in cached.get("valid", []):
             val = os.environ.get(env_key)
             if val:
                 valid.append((provider, model, env_key, val))
-        age_min = int((time.time() - cached.get("ts", 0)) / 60)
+        age_min = int(_age / 60)
         _before = len(valid)
         valid = _registry_filter_valid(valid)
         if len(valid) != _before:
             print(f"router: cache filtered {_before} -> {len(valid)} (withdrawn models dropped)")
-        print(f"model cache hit: reusing {len(valid)} verified models "
-              f"({age_min} min old), skipping live pings")
+        if _age < CACHE_TTL:
+            print(f"model cache hit: reusing {len(valid)} verified models "
+                  f"({age_min} min old), skipping live pings")
+            _state = "fresh"
+        else:
+            print(f"model cache STALE ({age_min} min old): reusing {len(valid)} rungs as the "
+                  f"last known good ladder, refresh runs in the background")
+            _state = "stale %.1fh" % (_age / 3600)
+    else:
+        _state = "none"
+    try:
+        with open("/tmp/router-cache-state.txt", "w") as _sf:
+            _sf.write(_state + "\n")
+    except Exception:
+        pass
     # Seat a provider that has a key but no cached rung (owner via main 2026-12-15). The
     # cache held 349 rungs while nvidia - which answered today - had none, so the chain
     # could not seat it no matter what order it used. This pings only the missing provider's
