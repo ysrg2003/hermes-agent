@@ -157,6 +157,19 @@ PYEOF_MODELS
 # build-model, and the before/after goes to boot.log, which is committed to the vault and can
 # actually be read back. Runs after the restore and before the gateway starts, so no session
 # can rehydrate a dead id, and it is idempotent: a second run repairs nothing.
+# Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
+# pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
+# rehydrates it at startup. On 2026-12-16 it rehydrated model=light-20, a rung the router no
+# longer publishes, so every turn in that session ran on a model that does not exist, and the
+# config rewrite could never see it because it is session state, not config. Rules, both
+# validated against the LIVE config: a stored model must be in the published set (else
+# build-model), and a stored provider must be one the config declares with an empty or matching
+# base_url (else the configured default provider with no base_url - the mirror carried
+# provider=gemini and Google's endpoint for a router alias, which is how a router alias ends up
+# sent to Google). Every before/after goes to boot.log, which is committed to the vault and can
+# be read back. Runs after the restore and before the gateway starts, so no session can
+# rehydrate a dead id or a dead route; transactional, backed up once, idempotent, and it can
+# never fail the boot.
 python3 - <<'PYEOF_OVERRIDE'
 import json
 import os
@@ -178,8 +191,39 @@ def _bl(line):
         pass
 
 
-def _fix(value):
-    """Return the replacement for a stored model name, or None when it is already published."""
+def _live_providers():
+    """Read the providers the live config actually declares, and the default provider.
+
+    Deliberately the same two-level line parse the other boot blocks use: this must work in
+    every environment the script runs in, and a missing key has to leave the check off rather
+    than rewrite a stored provider against a guess.
+    """
+    path = os.path.join(HOME, "config.yaml")
+    default = ""
+    apis = {}
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return default, apis
+    section = None
+    for raw in text.split("\n"):
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            section = line.split(":", 1)[0].strip()
+            continue
+        if section == "model" and line.strip().startswith("provider:"):
+            default = line.split(":", 1)[1].strip().strip("\"'")
+        elif section.startswith("providers"):
+            if line.startswith("  ") and not line.startswith("    ") and line.strip().endswith(":"):
+                section = "providers:" + line.strip()[:-1]
+            elif section.startswith("providers:") and line.strip().startswith("api:"):
+                apis[section.split(":", 1)[1]] = line.split(":", 1)[1].strip().strip("\"'")
+    return default, apis
+
+
+def _fix_model(value):
     if not isinstance(value, str):
         return None
     v = value.strip()
@@ -188,7 +232,31 @@ def _fix(value):
     return "build-model"
 
 
-def _repair_json(path):
+def _fix_route(provider, base_url, default, apis):
+    """Return (provider, base_url) when the stored route is wrong, else None.
+
+    A stored provider must be one the config declares, and a stored base_url must be empty or
+    point at that provider's own endpoint. The 2026-12-16 rehydrate carried provider=gemini and
+    Google's base_url for a router alias: the model check passed it and nothing checked the
+    route, so a router alias was sent to Google's API. Same principle as the model rule - a
+    stored name for something that changes is checked against the live config - so a mismatch
+    is corrected to the configured default with no base_url rather than carried forward.
+    """
+    p = (provider or "").strip() if isinstance(provider, str) else ""
+    b = (base_url or "").strip() if isinstance(base_url, str) else ""
+    if not apis or not default:
+        return None
+    ok = p in apis
+    if ok and b:
+        api = apis.get(p, "").strip().rstrip("/")
+        bb = b.rstrip("/")
+        ok = bool(api) and (bb == api or bb.startswith(api) or api.startswith(bb))
+    if ok:
+        return None
+    return default, ""
+
+
+def _repair_json(path, default, apis):
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -201,12 +269,19 @@ def _repair_json(path):
         if not isinstance(entry, dict):
             continue
         ov = entry.get("model_override")
-        if isinstance(ov, dict):
-            new = _fix(ov.get("model"))
-            if new:
-                _bl("session override: %s model %r -> %s" % (path, ov.get("model"), new))
-                ov["model"] = new
-                hits += 1
+        if not isinstance(ov, dict):
+            continue
+        new = _fix_model(ov.get("model"))
+        if new:
+            _bl("session override: %s model %r -> %s" % (path, ov.get("model"), new))
+            ov["model"] = new
+            hits += 1
+        route = _fix_route(ov.get("provider"), ov.get("base_url"), default, apis)
+        if route:
+            _bl("session override: %s route provider=%r base_url=%r -> provider=%r base_url=''"
+                % (path, ov.get("provider"), ov.get("base_url"), route[0]))
+            ov["provider"], ov["base_url"] = route
+            hits += 1
     if hits:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -215,7 +290,7 @@ def _repair_json(path):
     _bl("session override: %s checked, %d repaired" % (path, hits))
 
 
-def _repair_db(path):
+def _repair_db(path, default, apis):
     try:
         con = sqlite3.connect(path)
     except Exception as exc:
@@ -232,28 +307,38 @@ def _repair_db(path):
             except Exception:
                 continue
             plain = [c for c in cols if c in ("model", "model_name")]
+            prov = [c for c in cols if c in ("provider", "provider_name")]
+            base = [c for c in cols if c in ("base_url", "api_base")]
             tbl = t.lower()
             jsonish = [c for c in cols
                        if "override" in c.lower() or "routing" in c.lower()
                        or (("session" in tbl or "routing" in tbl)
                            and c.lower() in ("meta", "metadata", "state", "data",
                                              "payload", "config", "value"))]
-            if not plain and not jsonish:
+            if not plain and not prov and not jsonish:
                 continue
             seen.append("%s(%s)" % (t, ",".join(cols)))
-            for c in plain:
-                rows = con.execute(
-                    "SELECT rowid, %s FROM %s WHERE %s IS NOT NULL" % (c, t, c)).fetchall()
-                for rid, val in rows:
-                    new = _fix(val)
+            if plain:
+                for rid, val in con.execute(
+                        "SELECT rowid, %s FROM %s WHERE %s IS NOT NULL" % (plain[0], t, plain[0])):
+                    new = _fix_model(val)
                     if new:
-                        con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c), (new, rid))
-                        _bl("session override: %s.%s row %s %r -> %s" % (t, c, rid, val, new))
+                        con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, plain[0]), (new, rid))
+                        _bl("session override: %s.%s row %s %r -> %s" % (t, plain[0], rid, val, new))
+                        repaired += 1
+            if prov and base:
+                q = "SELECT rowid, %s, %s FROM %s" % (prov[0], base[0], t)
+                for rid, pv, bv in con.execute(q).fetchall():
+                    route = _fix_route(pv, bv, default, apis)
+                    if route:
+                        con.execute("UPDATE %s SET %s=?, %s=? WHERE rowid=?" % (t, prov[0], base[0]),
+                                    (route[0], route[1], rid))
+                        _bl("session override: %s row %s route provider=%r base_url=%r -> "
+                            "provider=%r base_url=''" % (t, rid, pv, bv, route[0]))
                         repaired += 1
             for c in jsonish:
-                rows = con.execute(
-                    "SELECT rowid, %s FROM %s WHERE %s IS NOT NULL" % (c, t, c)).fetchall()
-                for rid, val in rows:
+                for rid, val in con.execute(
+                        "SELECT rowid, %s FROM %s WHERE %s IS NOT NULL" % (c, t, c)).fetchall():
                     if not isinstance(val, str) or "model" not in val:
                         continue
                     try:
@@ -262,23 +347,31 @@ def _repair_db(path):
                         continue
                     if not isinstance(obj, dict):
                         continue
-                    new = _fix(obj.get("model"))
+                    touched = False
+                    new = _fix_model(obj.get("model"))
                     if new:
                         obj["model"] = new
-                        con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c),
-                                    (json.dumps(obj), rid))
+                        touched = True
                         _bl("session override: %s.%s row %s json model -> %s" % (t, c, rid, new))
-                        repaired += 1
                     ov = obj.get("model_override")
                     if isinstance(ov, dict):
-                        new = _fix(ov.get("model"))
+                        new = _fix_model(ov.get("model"))
                         if new:
                             ov["model"] = new
-                            con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c),
-                                        (json.dumps(obj), rid))
+                            touched = True
                             _bl("session override: %s.%s row %s json model_override -> %s"
                                 % (t, c, rid, new))
-                            repaired += 1
+                        route = _fix_route(ov.get("provider"), ov.get("base_url"), default, apis)
+                        if route:
+                            _bl("session override: %s.%s row %s json route provider=%r "
+                                "base_url=%r -> provider=%r base_url=''"
+                                % (t, c, rid, ov.get("provider"), ov.get("base_url"), route[0]))
+                            ov["provider"], ov["base_url"] = route
+                            touched = True
+                    if touched:
+                        con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c),
+                                    (json.dumps(obj), rid))
+                        repaired += 1
         con.commit()
     except Exception as exc:
         _bl("session override: %s repair aborted (%r), nothing written" % (path, exc))
@@ -296,6 +389,12 @@ def _repair_db(path):
 
 
 def main():
+    default, apis = _live_providers()
+    if apis:
+        _bl("session override: live providers %s, default %r"
+            % (",".join(sorted(apis)), default))
+    else:
+        _bl("session override: no providers block read from config, route check off")
     db = os.path.join(HOME, "state.db")
     mirror = os.path.join(HOME, "sessions", "sessions.json")
     found = False
@@ -309,10 +408,10 @@ def main():
         except Exception as exc:
             _bl("session override: backup of state.db failed (%r), repair skipped" % (exc,))
             return
-        _repair_db(db)
+        _repair_db(db, default, apis)
     if os.path.exists(mirror):
         found = True
-        _repair_json(mirror)
+        _repair_json(mirror, default, apis)
     if not found:
         _bl("session override: no session store under %s, nothing to check" % HOME)
 
