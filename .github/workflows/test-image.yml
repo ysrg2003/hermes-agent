@@ -38,6 +38,11 @@ jobs:
             test -f /usr/share/novnc/vnc.html && echo NOVNC_OK
             bash -n /opt/hermes-config/config/onboarding_browser.sh && echo ONBOARDING_SCRIPT_OK
           '
-      - name: Buster extension present
+      - name: No captcha-solver extension (owner via main 2026-12-16)
         run: |
-          docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc 'test -f /opt/buster/manifest.json && echo BUSTER_PRESENT'
+          # Repo side is a hard check: the download must never come back.
+          if grep -q 'dessant/buster' Dockerfile.base; then echo "DOCKERFILE_DOWNLOADS_BUSTER_AGAIN"; exit 1; fi
+          echo DOCKERFILE_CLEAN
+          # Image side: a published image keeps /opt/buster until the next base-image build, so
+          # this warns today and becomes the real assertion once that build lands.
+          docker run --rm --user hermes --entrypoint /bin/bash ghcr.io/ysrg2003/hermes-agent-base:latest -lc 'if [ -e /opt/buster ]; then echo "::warning::/opt/buster still present in this published image (expected until the next base-image build)"; else echo NO_EXTENSION_OK; fi'
