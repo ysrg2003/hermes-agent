@@ -226,7 +226,7 @@ fi
 # open a real public page over the same CDP endpoint the agent's tools attach to and
 # record the title, one line of text and the elapsed time. Backgrounded so a slow
 # browser can never hold the session open.
-( for i in $(seq 1 20); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
+( for i in $(seq 1 60); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
   docker exec -i hermes-live python3 - >> .hermes-memory/logs/browser-proof.log 2>&1 <<'BROWSERPROBE'
 import time, traceback
 t0 = time.time()
@@ -249,7 +249,7 @@ BROWSERPROBE
 ) &
 # What the browser tells a site about itself, and whether his own Payhip listing
 # challenges it. Runs after the proof above, same CDP endpoint, backgrounded.
-( for i in $(seq 1 20); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
+( for i in $(seq 1 60); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
   docker exec -i hermes-live python3 /opt/data/workspace/config/browser_fingerprint.py >> .hermes-memory/logs/browser-fingerprint.log 2>&1 || echo "browser fingerprint probe failed rc=$?" >> .hermes-memory/logs/browser-fingerprint.log
 ) &
 if [ "$st" = "true" ]; then
