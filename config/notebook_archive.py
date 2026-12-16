@@ -200,8 +200,9 @@ def _resolve_notebook(token, name):
             if display == name:
                 nid = nb.get("name", "")
                 try:
+                    state.update({"name": name, "id": nid, "ts": int(time.time())})
                     with open(STATE_FILE, "w", encoding="utf-8") as fh:
-                        json.dump({"name": name, "id": nid, "ts": int(time.time())}, fh)
+                        json.dump(state, fh)
                 except Exception:
                     pass
                 return nid, ""
@@ -277,6 +278,24 @@ SECRET_PATTERNS = (
 ATTACH_MARKS = ("[document:", "[image]", "[voice note]", "[EXTRACTION COVERAGE WARNING")
 # One turn is a conversation turn, not a transcript: anything this large is a paste or a dump.
 ARCHIVE_MAX_CHARS = 20000
+# Prompt text that can only have come from our own tests or from a scheduled job. The cleanup
+# deletes a source only when one of these is present in the source's own text, so a real turn -
+# his words, whatever they were - is never matched by accident. Each entry is a whole phrase from
+# a prompt that exists in config/selftest.py or config/session_main.sh, not a word.
+TEST_MARKS = (
+    "You are running as a scheduled cron job",
+    "Reply with exactly one short sentence",
+    "observe without tools",
+    "Reply with exactly one word: pong",
+    "What is the current date and time in Cairo",
+    "Use your file tools to write the exact text",
+    "Do this with your tools, in order",
+    "Use your memory tool to remember this exact token",
+    "[selftest]",
+    "reply with only the secret word",
+)
+# Skip lines are deduplicated per session so one wrong field name cannot fill the log.
+SKIP_STATE = ".hermes-memory/archive-skip.json"
 
 
 def _gate(payload, extra, user_msg, reply):
@@ -327,6 +346,105 @@ def _gate(payload, extra, user_msg, reply):
     return True, "", ""
 
 
+def _skip_log(path, reason, detail, session_id):
+    """Write a skip line at most once per session per reason (once per hour with no session).
+
+    A gate that fails closed will fail closed on every turn until the payload carries the field
+    it needs, and one identical line per turn is how a real signal gets lost. The first skip for
+    a session is the evidence; the repeats are noise.
+    """
+    now = time.time()
+    key = "%s|%s" % (session_id or "no-session", reason)
+    state = {}
+    try:
+        with open(SKIP_STATE, "r", encoding="utf-8") as fh:
+            state = json.load(fh) or {}
+    except Exception:
+        state = {}
+    last = float(state.get(key, 0) or 0)
+    window = 3600 if not session_id else 86400
+    if now - last < window:
+        return
+    state[key] = now
+    try:
+        os.makedirs(os.path.dirname(SKIP_STATE) or ".", exist_ok=True)
+        with open(SKIP_STATE, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+    except Exception:
+        pass
+    _log(path, "%s SKIPPED %s %s" % (
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), reason, detail))
+
+
+def _source_text(doc):
+    """The source's own text, or "" when the API does not return it (then we leave it alone)."""
+    for key in ("textContent", "content", "text", "extractedText"):
+        v = doc.get(key)
+        if isinstance(v, dict):
+            v = v.get("content") or v.get("text") or ""
+        if isinstance(v, str) and v.strip():
+            return v
+    return ""
+
+
+def _cleanup(token, notebook, log_path, dry_run):
+    """Delete only sources whose own text carries a test or cron marker; log every decision."""
+    deleted = kept = ambiguous = failed = 0
+    page_token = ""
+    for _ in range(10):
+        url = API + "/" + notebook + "/sources?pageSize=100"
+        if page_token:
+            url += "&pageToken=" + urllib.parse.quote(page_token)
+        doc = _call(token, "GET", url)
+        for src in doc.get("sources", []) or []:
+            sid = src.get("name", "")
+            if not sid:
+                continue
+            try:
+                full = _call(token, "GET", API + "/" + sid)
+            except Exception:
+                full = {}
+            text = _source_text(full) or _source_text(src)
+            if not text:
+                ambiguous += 1
+                _log(log_path, "%s CLEANUP kept %s reason=no-text-returned" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid))
+                continue
+            mark = next((m for m in TEST_MARKS if m in text), "")
+            if not mark:
+                kept += 1
+                continue
+            first = next((ln.strip() for ln in text.splitlines()
+                          if ln.strip() and ln.strip() not in ("**Owner**", "**Hermes**")), "")[:80]
+            if dry_run:
+                deleted += 1
+                _log(log_path, "%s CLEANUP would-delete %s match=%r first=%r" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid, mark, first))
+                continue
+            try:
+                try:
+                    _call(token, "DELETE", API + "/" + sid)
+                except urllib.error.HTTPError as exc:
+                    if exc.code != 400:
+                        raise
+                    _call(token, "DELETE", API + "/" + sid + "?force=true")
+                deleted += 1
+                _log(log_path, "%s CLEANUP deleted %s match=%r first=%r" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid, mark, first))
+            except Exception as exc:
+                failed += 1
+                _log(log_path, "%s CLEANUP failed %s (%s)" % (
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid, type(exc).__name__))
+        page_token = doc.get("nextPageToken") or ""
+        if not page_token:
+            break
+    _log(log_path, "%s CLEANUP done deleted=%d kept=%d ambiguous=%d failed=%d dry_run=%d" % (
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), deleted, kept, ambiguous, failed,
+        1 if dry_run else 0))
+    # A delete that errored keeps the pass unfinished so the next boot tries again.
+    return 0 if not failed else 4
+
+
 def main():
     # First line, unconditional: if the hook fires at all this lands before any config or
     # token step can fail, so "no archive.log" can only mean the hook never ran.
@@ -347,6 +465,21 @@ def main():
         _log(log_path, "%s FAILED notebook_archive.notebook_name is empty" %
              time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         return 0
+    if "--cleanup" in sys.argv:
+        # A non-zero exit is the signal the boot script uses to decide whether to mark the pass as
+        # done: a cleanup that could not authenticate or find the notebook must be retried, not
+        # recorded as finished.
+        token, err = _mint()
+        if err:
+            _log(log_path, "%s FAILED cleanup %s" % (
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), err))
+            return 3
+        notebook, err = _resolve_notebook(token, name)
+        if err:
+            _log(log_path, "%s FAILED cleanup %s" % (
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), err))
+            return 3
+        return _cleanup(token, notebook, log_path, "--dry-run" in sys.argv)
     try:
         payload = json.load(sys.stdin)
     except Exception:
@@ -362,10 +495,10 @@ def main():
     extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
     user_msg = (payload.get("user_message") or extra.get("user_message") or "").strip()
     reply = (payload.get("assistant_response") or extra.get("assistant_response") or "").strip()
+    session_id = str(payload.get("session_id") or extra.get("session_id") or "")
     gate_ok, gate_reason, gate_detail = _gate(payload, extra, user_msg, reply)
     if not gate_ok:
-        _log(log_path, "%s SKIPPED %s %s" % (
-            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), gate_reason, gate_detail))
+        _skip_log(log_path, gate_reason, gate_detail, session_id)
         return 0
     # The 30-minute heartbeat exists to exercise this hook, not to fill his notebook with test
     # turns (owner via main 2026-12-16): once the hook was proven, every fire would archive one
