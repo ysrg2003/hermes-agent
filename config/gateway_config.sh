@@ -148,6 +148,177 @@ if changed:
     print("gateway config: menu list set to %d aliases (%s), live discovery off"
           % (len(ALIASES), ", ".join(ALIASES)))
 PYEOF_MODELS
+# Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
+# pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
+# rehydrates it at startup. On 2026-12-16 it rehydrated model=light-20, a rung the router no
+# longer publishes, so every turn in that session ran on a model that does not exist and the
+# config rewrite could never see it because it is session state, not config. Rule, same as the
+# config rewrite: any stored override whose model is not in the published set becomes
+# build-model, and the before/after goes to boot.log, which is committed to the vault and can
+# actually be read back. Runs after the restore and before the gateway starts, so no session
+# can rehydrate a dead id, and it is idempotent: a second run repairs nothing.
+python3 - <<'PYEOF_OVERRIDE'
+import json
+import os
+import sqlite3
+
+PUBLISHED = ["build-model", "light-model", "fast-model", "heavy-model", "vision-model"]
+HOME = ".hermes-memory"
+LOG = os.path.join(HOME, "logs", "boot.log")
+
+
+def _bl(line):
+    """The boot log is committed to the vault, so it is the one place a boot decision can be
+    read back. A print alone proves nothing to anyone outside the runner."""
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as fh:
+            fh.write(str(line)[:600] + "\n")
+    except Exception:
+        pass
+
+
+def _fix(value):
+    """Return the replacement for a stored model name, or None when it is already published."""
+    if not isinstance(value, str):
+        return None
+    v = value.strip()
+    if not v or v in PUBLISHED:
+        return None
+    return "build-model"
+
+
+def _repair_json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except Exception as exc:
+        _bl("session override: %s unreadable (%r), left alone" % (path, exc))
+        return
+    hits = 0
+    entries = doc.values() if isinstance(doc, dict) else doc
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        ov = entry.get("model_override")
+        if isinstance(ov, dict):
+            new = _fix(ov.get("model"))
+            if new:
+                _bl("session override: %s model %r -> %s" % (path, ov.get("model"), new))
+                ov["model"] = new
+                hits += 1
+    if hits:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=2)
+        os.replace(tmp, path)
+    _bl("session override: %s checked, %d repaired" % (path, hits))
+
+
+def _repair_db(path):
+    try:
+        con = sqlite3.connect(path)
+    except Exception as exc:
+        _bl("session override: %s unreadable (%r), left alone" % (path, exc))
+        return
+    repaired = 0
+    seen = []
+    try:
+        tables = [r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        for t in tables:
+            try:
+                cols = [r[1] for r in con.execute("PRAGMA table_info(%s)" % t).fetchall()]
+            except Exception:
+                continue
+            plain = [c for c in cols if c in ("model", "model_name")]
+            tbl = t.lower()
+            jsonish = [c for c in cols
+                       if "override" in c.lower() or "routing" in c.lower()
+                       or (("session" in tbl or "routing" in tbl)
+                           and c.lower() in ("meta", "metadata", "state", "data",
+                                             "payload", "config", "value"))]
+            if not plain and not jsonish:
+                continue
+            seen.append("%s(%s)" % (t, ",".join(cols)))
+            for c in plain:
+                rows = con.execute(
+                    "SELECT rowid, %s FROM %s WHERE %s IS NOT NULL" % (c, t, c)).fetchall()
+                for rid, val in rows:
+                    new = _fix(val)
+                    if new:
+                        con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c), (new, rid))
+                        _bl("session override: %s.%s row %s %r -> %s" % (t, c, rid, val, new))
+                        repaired += 1
+            for c in jsonish:
+                rows = con.execute(
+                    "SELECT rowid, %s FROM %s WHERE %s IS NOT NULL" % (c, t, c)).fetchall()
+                for rid, val in rows:
+                    if not isinstance(val, str) or "model" not in val:
+                        continue
+                    try:
+                        obj = json.loads(val)
+                    except Exception:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    new = _fix(obj.get("model"))
+                    if new:
+                        obj["model"] = new
+                        con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c),
+                                    (json.dumps(obj), rid))
+                        _bl("session override: %s.%s row %s json model -> %s" % (t, c, rid, new))
+                        repaired += 1
+                    ov = obj.get("model_override")
+                    if isinstance(ov, dict):
+                        new = _fix(ov.get("model"))
+                        if new:
+                            ov["model"] = new
+                            con.execute("UPDATE %s SET %s=? WHERE rowid=?" % (t, c),
+                                        (json.dumps(obj), rid))
+                            _bl("session override: %s.%s row %s json model_override -> %s"
+                                % (t, c, rid, new))
+                            repaired += 1
+        con.commit()
+    except Exception as exc:
+        _bl("session override: %s repair aborted (%r), nothing written" % (path, exc))
+        try:
+            con.rollback()
+        except Exception:
+            pass
+        con.close()
+        return
+    con.close()
+    _bl("session override: %s checked (%d candidate tables), %d repaired"
+        % (path, len(seen), repaired))
+    for s in seen[:6]:
+        _bl("session override: table %s" % s)
+
+
+def main():
+    db = os.path.join(HOME, "state.db")
+    mirror = os.path.join(HOME, "sessions", "sessions.json")
+    found = False
+    if os.path.exists(db):
+        found = True
+        bak = db + ".pre-override-repair"
+        try:
+            if not os.path.exists(bak):
+                with open(db, "rb") as src, open(bak, "wb") as dst:
+                    dst.write(src.read())
+        except Exception as exc:
+            _bl("session override: backup of state.db failed (%r), repair skipped" % (exc,))
+            return
+        _repair_db(db)
+    if os.path.exists(mirror):
+        found = True
+        _repair_json(mirror)
+    if not found:
+        _bl("session override: no session store under %s, nothing to check" % HOME)
+
+
+main()
+PYEOF_OVERRIDE
 # Point the filesystem MCP server at a directory that exists (owner via main 2026-12-15).
 # The 2026-12-15 boot parked it: "MCP server 'filesystem' failed initial connection after 3
 # attempts ... Connection closed". server-filesystem exits immediately when the directory it
