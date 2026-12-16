@@ -22,6 +22,7 @@ written, and the process always exits 0 so it can never affect a reply.
 """
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -248,6 +249,84 @@ def _resolve_notebook(token, name):
     return nid, ""
 
 
+# --- what may be archived -----------------------------------------------------------------
+# What goes into this notebook is his own conversation with the bot, and nothing else (owner via
+# main 2026-12-16). The rule is fail-closed: every check below has to pass on metadata the hook
+# actually received, and anything the hook cannot establish - an event it does not recognise, a
+# missing platform or chat identity, an unconfigured owner id - is a skip, never a guess. The
+# earlier version decided by matching text in the prompt, which is how the heartbeat's 19:39 and
+# 20:09 turns and every selftest scenario ended up in the notebook: a prompt can be reworded, a
+# scheduled turn carries no chat at all, and text matching cannot tell the two apart.
+ALLOWED_EVENTS = ("post_llm_call",)
+# CHAT_ID may hold several comma-separated Telegram chat ids (config/session_main.sh), so it is
+# split rather than compared whole.
+OWNER_CHAT_IDS = tuple(x.strip() for x in ",".join(
+    os.environ.get(k, "") for k in ("CHAT_ID", "MY_CHAT_ID", "TELEGRAM_CHAT_ID")
+).split(",") if x.strip())
+SECRET_PATTERNS = (
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    r"\b(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})",
+    r"\bAIza[0-9A-Za-z_\-]{30,}",
+    r"\bxox[baprs]-[A-Za-z0-9-]{10,}",
+    r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b",
+    r"(?i)\b(password|passwd|passphrase|secret|api[_-]?key|access[_-]?token|client[_-]?secret)\b"
+    r"\s*[:=]\s*\S{6,}",
+)
+# Text a file or voice note leaves in the prompt. Attachment contents are not his words and do
+# not belong in a notebook; the same goes for Hermes's own extraction banner.
+ATTACH_MARKS = ("[document:", "[image]", "[voice note]", "[EXTRACTION COVERAGE WARNING")
+# One turn is a conversation turn, not a transcript: anything this large is a paste or a dump.
+ARCHIVE_MAX_CHARS = 20000
+
+
+def _gate(payload, extra, user_msg, reply):
+    """(ok, reason, detail) for one hook payload. ok=False means: do not archive."""
+    def pick(*names):
+        for n in names:
+            for src in (extra, payload):
+                v = src.get(n)
+                if isinstance(v, (str, int)) and str(v).strip():
+                    return str(v).strip()
+        return ""
+
+    event = pick("hook_event_name", "event")
+    platform = pick("platform").lower()
+    chat = pick("chat_id", "chatId", "sender_id", "user_id", "from_id")
+    task = pick("task_id", "job_id", "cron_job_id")
+    parent = pick("parent_session_id", "parent_turn_id", "subagent_id")
+    shape = "event=%s platform=%s keys=%s extra_keys=%s" % (
+        event or "?", platform or "?", ",".join(sorted(payload))[:140],
+        ",".join(sorted(extra))[:200])
+
+    if event not in ALLOWED_EVENTS:
+        return False, "not-a-finalized-turn", shape
+    if not platform:
+        return False, "no-platform-metadata", shape
+    if platform != "telegram":
+        return False, "platform-" + platform, shape
+    if not chat:
+        return False, "no-chat-identity", shape
+    if not OWNER_CHAT_IDS:
+        return False, "no-owner-chat-id-configured", shape
+    if chat not in OWNER_CHAT_IDS:
+        return False, "not-owner-chat", "chat=%s" % chat[:24]
+    if task:
+        return False, "scheduled-or-task-turn", "task_id=%s" % task[:24]
+    if parent:
+        return False, "subagent-turn", "parent=%s" % parent[:24]
+    blob = user_msg + "\n" + reply
+    for pat in SECRET_PATTERNS:
+        if re.search(pat, blob):
+            # The pattern is named, never the match: the log must not become the leak.
+            return False, "secret-shaped-content", "pattern=%s" % pat[:28]
+    for mark in ATTACH_MARKS:
+        if mark in blob:
+            return False, "attachment-content", "mark=%s" % mark[:24]
+    if len(blob) > ARCHIVE_MAX_CHARS:
+        return False, "too-long", "chars=%d" % len(blob)
+    return True, "", ""
+
+
 def main():
     # First line, unconditional: if the hook fires at all this lands before any config or
     # token step can fail, so "no archive.log" can only mean the hook never ran.
@@ -283,6 +362,11 @@ def main():
     extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
     user_msg = (payload.get("user_message") or extra.get("user_message") or "").strip()
     reply = (payload.get("assistant_response") or extra.get("assistant_response") or "").strip()
+    gate_ok, gate_reason, gate_detail = _gate(payload, extra, user_msg, reply)
+    if not gate_ok:
+        _log(log_path, "%s SKIPPED %s %s" % (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), gate_reason, gate_detail))
+        return 0
     # The 30-minute heartbeat exists to exercise this hook, not to fill his notebook with test
     # turns (owner via main 2026-12-16): once the hook was proven, every fire would archive one
     # more "Reply with exactly one short sentence" turn - 48 a day of noise in a notebook he
