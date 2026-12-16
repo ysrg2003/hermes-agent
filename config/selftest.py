@@ -189,7 +189,15 @@ def s_archive():
             recent = lines[-1]
     except Exception:
         pass
-    if recent:
+    # Only an archive newer than the newest hook invocation counts. A line from days ago can
+    # never fail again, which is exactly the kind of check that is worth nothing (QA via main).
+    try:
+        newest_invoked = max([l.split(" ")[0] for l in
+                              open(log, encoding="utf-8", errors="replace").read().split("\n")
+                              if "INVOKED" in l] or [""])
+    except Exception:
+        newest_invoked = ""
+    if recent and recent.split(" ")[0] > newest_invoked:
         return True, {"proven_by": recent[:160]}
     # No real turn has been archived: exercise the hook itself with a marked payload, so the
     # whole path (token, notebook, outcome line) is proven rather than assumed.
@@ -222,7 +230,81 @@ def s_router_aliases():
     return ok, {"published": ",".join(ids)[:300]}
 
 
+# --- Hermes's own diagnostics (owner via main 2026-12-16, QA spec) -------------------------
+# These run the product's own checks instead of our reading of them: they keep working when
+# upstream changes in ways our own tests would not catch. doctor is NOT run with --live (that
+# spends quota on third-party metadata probes) and its rc is never loosened to make it green:
+# doctor's API Connectivity check probes every configured provider, so dead free keys show up as
+# issues. Known-baseline labels live in config/selftest_baseline.json; the scenario fails only
+# on a label that is not in it, and the FAIL line names the labels it saw.
+BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selftest_baseline.json")
+
+
+def _run(cmd, timeout=240):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                       cwd="/opt/data/workspace")
+    return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
+
+
+def _baseline(kind):
+    try:
+        with open(BASELINE, encoding="utf-8") as fh:
+            return set(json.load(fh).get(kind, []))
+    except Exception:
+        return set()
+
+
+def _issue_labels(out):
+    """Pull the issue labels out of doctor output without guessing a single format.
+
+    Anything the tool marks as a problem - a cross, a bang, FAIL, or the word "issue" - counts;
+    the label is the line with the marker stripped, cut short. The suite reports what it saw, so
+    a wrong parse shows up as labels nobody recognises rather than as a silent pass.
+    """
+    labels = []
+    for raw in out.split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        m = re.match(r"^(?:[\u2717\u2718\u2716\u26a0!xX\-\*\u2022]+\s*|FAIL\s*)(.+)$", line)
+        if m and re.search(r"[a-z]", m.group(1), re.I):
+            labels.append(re.sub(r"\s+", " ", m.group(1))[:90])
+        elif re.search(r"\bissue\b", line, re.I) and "no issue" not in line.lower():
+            labels.append(re.sub(r"\s+", " ", line)[:90])
+    return labels
+
+
+def s_doctor():
+    rc, out = _run(["hermes", "doctor"])
+    labels = _issue_labels(out)
+    base = _baseline("doctor")
+    new = [l for l in labels if l not in base]
+    tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
+    ok = rc == 0 or (labels and not new)
+    fields = {"rc": rc, "issues": len(labels), "summary": tail[0].strip()[:160]}
+    if labels:
+        fields["baseline"] = len(labels) - len(new)
+    if new:
+        fields["new"] = " | ".join(new)[:240]
+    return ok, fields
+
+
+def s_cron_doctor():
+    rc, out = _run(["hermes", "cron", "doctor"])
+    tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
+    return rc == 0, {"rc": rc, "summary": tail[0].strip()[:160]}
+
+
+def s_config_check():
+    rc, out = _run(["hermes", "config", "check"])
+    tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
+    return rc == 0, {"rc": rc, "summary": tail[0].strip()[:160]}
+
+
 SCENARIOS = [
+    ("doctor-run", lambda: s_doctor()),
+    ("cron-doctor", lambda: s_cron_doctor()),
+    ("config-check", lambda: s_config_check()),
     ("plain-prompt", lambda: s_plain_prompt()),
     ("cairo-time", lambda: s_cairo_time()),
     ("file-tool", lambda: s_file_tool(STAMP.replace("-", "").replace(":", ""))),
