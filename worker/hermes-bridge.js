@@ -1211,12 +1211,9 @@ export default {
         const cd = await chainRes.json();
         const live = (cd.workflow_runs || []).filter(x => ["in_progress", "queued", "pending", "waiting"].includes(x.status));
         chainBusy = live.length;
-        // Chain freshness from the measured boot (owner via main 2026-12-16): 120 s sat BELOW
-        // the 145 s worst observed boot, so a chain dispatched inside its own boot was not
-        // treated as fresh - the same class of bug as reading a starting session as dead. The
-        // window is now above the worst boot with margin, and the value it used is logged with
-        // the verdict so a later change can be checked against a number.
-        const CHAIN_FRESH_MS = Number(env.CHAIN_FRESH_SECONDS || "300") * 1000;
+        // 420 s clears the 364 s worst boot - a cold pull inside a boot, since the pull alone is
+        // 89 s - so a chain still booting is never treated as stale; the value used is logged.
+        const CHAIN_FRESH_MS = Number(env.CHAIN_FRESH_SECONDS || "420") * 1000;
         chainFresh = live.some(x => x.created_at && (Date.now() - Date.parse(x.created_at)) < CHAIN_FRESH_MS);
       }
       if (chainFresh) {
@@ -1292,10 +1289,9 @@ export default {
       console.log("watchdog: dispatch skipped, one was sent " + sinceDispatch + "s ago");
       return;
     }
-    // Same measured boots, same rule (owner via main 2026-12-16): the worst observed boot is
-    // 145 s, so a run younger than 300 s can still be inside its own boot. 180 s sat only 35 s
-    // above the worst boot, which is the same thin margin that made the chain window wrong.
-    const DISPATCH_AGE_S = Number(env.DISPATCH_AGE_SECONDS || "300");
+    // 420 s clears the 364 s worst boot - a cold pull inside a boot, since the pull alone is
+    // 89 s - so a run younger than this can still be inside its own boot; the value is logged.
+    const DISPATCH_AGE_S = Number(env.DISPATCH_AGE_SECONDS || "420");
     if (newestAge < DISPATCH_AGE_S) {
       console.log("watchdog: dispatch skipped, the newest run is " + newestAge
         + "s old, inside the " + DISPATCH_AGE_S + "s boot window");
