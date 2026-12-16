@@ -42,18 +42,54 @@ def emit(status, name, **fields):
         s = str(v).replace("\n", " ")[:300]
         parts.append("%s=%s" % (k, s))
     line = " ".join(parts)
+    # One writer, one line: the boot wrapper redirects this process's stdout into LOG, so the
+    # suite must not append to the same file too - that wrote every line twice.
     print(line, flush=True)
-    try:
-        os.makedirs(os.path.dirname(LOG), exist_ok=True)
-        with open(LOG, "a", encoding="utf-8") as fh:
-            fh.write(line + "\n")
-    except Exception:
-        pass
 
 
 PROFILE = "selftest"
 PROFILE_READY = os.path.exists(os.path.expanduser("~/.hermes/profiles/" + PROFILE)) or \
     os.path.exists("/opt/data/.hermes/profiles/" + PROFILE)
+
+
+def ensure_profile():
+    """Create the suite's own profile once, then scrub the token out of its cloned .env.
+
+    `hermes profile create <name> --clone` copies config.yaml, .env, SOUL.md and memory into
+    ~/.hermes/profiles/<name>/ (docs: user-guide/profiles), so the clone inherits the Telegram
+    token in .env; those lines are removed straight after creation so a send path has neither
+    the tool nor the token. Creation can fail inside the container - with a gateway running the
+    CLI asks that gateway to make the agent - so a failure is logged and the suite falls back to
+    the default profile, where the env blanking and the tool-list check still hold.
+    """
+    global PROFILE_READY
+    out = {}
+    if PROFILE_READY:
+        return {"profile": PROFILE, "create": "existing"}
+    try:
+        p = subprocess.run(["hermes", "profile", "create", PROFILE, "--clone"],
+                           capture_output=True, text=True, timeout=180,
+                           stdin=subprocess.DEVNULL, cwd="/opt/data/workspace")
+        blob = ((p.stdout or "") + (p.stderr or "")).strip()
+        out["create_rc"] = p.returncode
+        out["create_note"] = (blob.split("\n")[-1] if blob else "")[:120]
+    except Exception as exc:
+        out["create_rc"] = "error"
+        out["create_note"] = "%s: %s" % (type(exc).__name__, str(exc)[:100])
+    home = os.path.expanduser("~/.hermes/profiles/" + PROFILE)
+    envfile = os.path.join(home, ".env")
+    if os.path.exists(envfile):
+        try:
+            keep = [ln for ln in open(envfile, encoding="utf-8", errors="replace")
+                    if not re.match(r"\s*(TELEGRAM_TOKEN|CHAT_ID|MY_CHAT_ID|TELEGRAM_CHAT_ID)\s*=", ln)]
+            with open(envfile, "w", encoding="utf-8") as fh:
+                fh.write("".join(keep))
+            out["env_scrubbed"] = 1
+        except Exception:
+            out["env_scrubbed"] = 0
+    PROFILE_READY = os.path.exists(home)
+    out["profile"] = PROFILE if PROFILE_READY else "default"
+    return out
 
 
 def one_shot(prompt, timeout=180):
@@ -89,6 +125,7 @@ def s_no_send():
     bad = [w for w in ("send_message", "telegram_send", "message_send", "send_telegram",
                        "whatsapp_send", "imessage_send") if w in out.lower()]
     return (not bad), {"profile": PROFILE if PROFILE_READY else "default",
+                       "isolation": "own-profile+env+tools" if PROFILE_READY else "env+tools",
                        "send_tools": ",".join(bad) or "none",
                        "rc": p.returncode}
 
@@ -287,7 +324,8 @@ def _baseline(kind):
         return set()
 
 
-ISSUE_GLYPHS = ("\u2717", "\u2718", "\u2716", "\u26a0")   # cross, heavy cross, X, warning
+ISSUE_GLYPHS = ("\u2717", "\u2718", "\u2716")   # cross, heavy cross, X - a real issue
+WARN_GLYPHS = ("\u26a0",)                     # warning - advisory, not in doctor's issue count
 
 
 def _doctor_stated_count(out):
@@ -309,7 +347,7 @@ def _issue_labels(out):
     So: glyph-anchored labels, the summary and "require manual intervention" lines skipped, and
     the caller fails when it parsed fewer labels than the summary says exist.
     """
-    labels = []
+    issues, warns = [], []
     for raw in out.split("\n"):
         line = raw.strip()
         if not line:
@@ -318,32 +356,48 @@ def _issue_labels(out):
             continue
         if re.search(r"require[sd]?\s+manual\s+intervention", line, re.I):
             continue
-        if not line.startswith(ISSUE_GLYPHS):
+        if line.startswith(ISSUE_GLYPHS):
+            target = issues
+        elif line.startswith(WARN_GLYPHS):
+            target = warns
+        else:
             continue
-        label = re.sub(r"\s+", " ", line.lstrip("".join(ISSUE_GLYPHS) + " ")).strip()[:90]
+        label = re.sub(r"\s+", " ", line.lstrip("".join(ISSUE_GLYPHS + WARN_GLYPHS) + " ")).strip()[:90]
         if label:
-            labels.append(label)
-    return labels
+            target.append(label)
+    return issues, warns
+
+
+def _in_baseline(label, base):
+    """Prefix match, because several labels carry a value that moves.
+
+    "Config version outdated (v0 -> v59) (new settings available)" changes text whenever the
+    settings version bumps; the baseline entry is the stable head of it.
+    """
+    return any(label.startswith(b) for b in base)
 
 
 def s_doctor():
     rc, out = _run(["hermes", "doctor"])
-    labels = _issue_labels(out)
+    issues, warns = _issue_labels(out)
+    labels = issues + warns
     stated = _doctor_stated_count(out)
     base = _baseline("doctor")
-    fresh = [l for l in labels if l not in base]
+    fresh = [l for l in labels if not _in_baseline(l, base)]
     tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
-    # A parse that found fewer labels than doctor says exist is a miss, not a pass: that is the
-    # one failure mode that would let something broken go green.
-    missed = stated is not None and len(labels) < stated
+    # A parse that found fewer ISSUES than doctor says exist is a miss, not a pass: that is the
+    # one failure mode that would let something broken go green. Warnings carry their own glyph
+    # and are not part of doctor's issue count, so they are compared separately.
+    missed = stated is not None and len(issues) < stated
     ok = (not missed) and (rc == 0 or (labels and not fresh))
-    fields = {"rc": rc, "issues": len(labels), "summary": tail[0].strip()[:160]}
+    fields = {"rc": rc, "issues": len(issues), "warnings": len(warns),
+              "summary": tail[0].strip()[:160]}
     if stated is not None:
         fields["stated"] = stated
     if labels:
         fields["baseline"] = len(labels) - len(fresh)
     if fresh:
-        fields["new"] = " | ".join(fresh)[:240]
+        fields["new"] = " | ".join(fresh)[:600]
     if missed:
         fields["reason"] = ("parsed %d labels but doctor states %d issues: an issue line did "
                             "not match the glyph anchor" % (len(labels), stated))
@@ -384,6 +438,7 @@ def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     print("%s === selftest start (%d scenarios)%s" % (STAMP, len(SCENARIOS),
                                                       " only=" + only if only else ""), flush=True)
+    emit("INFO", "profile", **ensure_profile())
     passed = failed = 0
     results = {}
     for name, fn in SCENARIOS:
