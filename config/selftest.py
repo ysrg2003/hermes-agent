@@ -51,13 +51,46 @@ def emit(status, name, **fields):
         pass
 
 
+PROFILE = "selftest"
+PROFILE_READY = os.path.exists(os.path.expanduser("~/.hermes/profiles/" + PROFILE)) or \
+    os.path.exists("/opt/data/.hermes/profiles/" + PROFILE)
+
+
 def one_shot(prompt, timeout=180):
-    """Run the CLI one-shot. Returns (text, elapsed_seconds). No chat delivery on this path."""
+    """Run the CLI one-shot in the suite's own profile, with the chat credentials removed.
+
+    "It cannot message him" has to be a property of the process, not a promise about the prompt
+    (owner via main 2026-12-16): the heartbeat cron got that from enabled_toolsets: [] and
+    deliver: local, and this is the CLI equivalent - a separate profile whose config disables the
+    outbound toolsets, plus an environment with the Telegram credentials blanked, so a turn that
+    decided to send would have neither the tool nor the token. The no-send scenario checks the
+    tool list and fails loudly if a send path ever appears there.
+    """
     t0 = time.time()
-    p = subprocess.run(["hermes", "chat", "-q", prompt], capture_output=True, text=True,
-                       timeout=timeout, cwd="/opt/data/workspace")
+    cmd = ["hermes", "chat", "-q", prompt]
+    if PROFILE_READY:
+        cmd = ["hermes", "-p", PROFILE, "chat", "-q", prompt]
+    env = dict(os.environ)
+    for k in ("TELEGRAM_TOKEN", "CHAT_ID", "MY_CHAT_ID", "TELEGRAM_CHAT_ID"):
+        env.pop(k, None)
+        env[k] = ""
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                       cwd="/opt/data/workspace", env=env)
     out = (p.stdout or "") + (p.stderr or "")
     return out.strip(), round(time.time() - t0, 1)
+
+
+def s_no_send():
+    """A turn must have no way to message him: check the tool list for a send path."""
+    cmd = ["hermes", "-p", PROFILE, "tools", "list"] if PROFILE_READY else ["hermes", "tools", "list"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                       cwd="/opt/data/workspace")
+    out = ((p.stdout or "") + (p.stderr or "")).strip()
+    bad = [w for w in ("send_message", "telegram_send", "message_send", "send_telegram",
+                       "whatsapp_send", "imessage_send") if w in out.lower()]
+    return (not bad), {"profile": PROFILE if PROFILE_READY else "default",
+                       "send_tools": ",".join(bad) or "none",
+                       "rc": p.returncode}
 
 
 def router_post(model, messages, timeout=120):
@@ -330,6 +363,7 @@ def s_config_check():
 
 
 SCENARIOS = [
+    ("no-send", lambda: s_no_send()),
     ("doctor-run", lambda: s_doctor()),
     ("cron-doctor", lambda: s_cron_doctor()),
     ("config-check", lambda: s_config_check()),
