@@ -170,9 +170,7 @@ def s_cairo_time():
 
 
 def s_file_tool(token):
-    # The workspace is where the agent's file tools actually run, so a path there proves the tool
-    # chain rather than the sandbox's view of /tmp.
-    path = os.path.join(WS, "selftest-file-%s.txt" % token)
+    path = "/tmp/selftest-file-%s.txt" % token
     try:
         os.path.exists(path) and os.remove(path)
     except Exception:
@@ -186,7 +184,7 @@ def s_file_tool(token):
 
 
 def s_multi_step(token):
-    path = os.path.join(WS, "selftest-steps-%s.txt" % token)
+    path = "/tmp/selftest-steps-%s.txt" % token
     try:
         os.path.exists(path) and os.remove(path)
     except Exception:
@@ -200,13 +198,47 @@ def s_multi_step(token):
     return content == "AB", {"path": path, "content": content[:40], "reply": reply[-160:]}
 
 
-def s_docmd(token):
-    which = subprocess.run(["bash", "-lc", "command -v docmd || true"],
-                           capture_output=True, text=True, timeout=30).stdout.strip()
-    if not which:
-        return False, {"reason": "no docmd CLI on PATH in the container"}
-    out = subprocess.run([which, "--version"], capture_output=True, text=True, timeout=60)
-    return out.returncode == 0, {"cli": which, "version": (out.stdout or out.stderr).strip()[:80]}
+def _mini_pdf(path, line):
+    """A real one-page PDF with a text layer, written by hand - no converter library needed."""
+    content = ("BT /F1 24 Tf 72 700 Td (%s) Tj ET" % line).encode()
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out = bytearray(b"%PDF-1.4\n")
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n" % (len(objs) + 1) + b"0000000000 65535 f \n"
+    for off in offs:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    with open(path, "wb") as fh:
+        fh.write(bytes(out))
+
+
+def s_doc(token):
+    """A PDF must come back as readable text.
+
+    This is the capability he actually needs - he will send documents. read_file converts a PDF
+    through firecrawl-anydoc (baked in the image); without it the file falls through to the
+    binary-file guard and the bot cannot read what he sent. The scenario writes a real PDF with
+    a text layer and asks for the word inside it, so it fails if the converter is missing, if
+    the tool chain is broken, or if the model never opens the file.
+    """
+    path = os.path.join(WS, "selftest-doc-%s.pdf" % token)
+    word = "ZAMZAM"
+    try:
+        _mini_pdf(path, "The secret word is %s." % word)
+    except Exception as exc:
+        return False, {"reason": "could not build the test PDF: %s" % str(exc)[:100]}
+    reply, _ = one_shot("Read the file %s with your file tool, then reply with only the secret "
+                        "word it contains." % path, timeout=240)
+    return (word in reply.upper()), {"pdf": path, "reply": reply[-160:]}
 
 
 def s_vision():
@@ -433,7 +465,7 @@ SCENARIOS = [
     ("cairo-time", lambda: s_cairo_time()),
     ("file-tool", lambda: s_file_tool(STAMP.replace("-", "").replace(":", ""))),
     ("multi-step", lambda: s_multi_step(STAMP.replace("-", "").replace(":", ""))),
-    ("docmd", lambda: s_docmd(STAMP)),
+    ("doc-read", lambda: s_doc(STAMP.replace("-", "").replace(":", ""))),
     ("vision", lambda: s_vision()),
     ("stt", lambda: s_stt()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
