@@ -118,6 +118,26 @@ fi
 # a readiness gate and a live smoke test. Extracted to
 # config/start_routers.sh to keep this run block under the 20,000-char
 # guard in config/check_workflow.py.
+# Image pull, started CONCURRENTLY with the routers (owner via main 2026-12-16). Measured on
+# run 49691737017: the pull was 78 s of a 364 s boot and sat in front of a 141 s router phase,
+# while the two are independent. Started here in the background so it costs nothing, joined
+# just before `docker run`. The upstream fallback still applies, a failed pull can never fail
+# the boot (the image name lands in /tmp/hermes-image.txt and `docker run` reports the real
+# error), and the phase is timed either way so the next measurement has both numbers.
+echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
+(
+  IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+  echo "TIMING pull-start $(date -u +%T)"
+  if ! docker pull "$IMG" >/tmp/hermes-pull.log 2>&1; then
+    echo "image: ghcr pull failed, falling back to upstream"
+    tail -3 /tmp/hermes-pull.log 2>/dev/null || true
+    IMG=nousresearch/hermes-agent:latest
+    docker pull "$IMG" >>/tmp/hermes-pull.log 2>&1 || { echo "image: upstream pull failed too"; tail -3 /tmp/hermes-pull.log 2>/dev/null || true; }
+  fi
+  echo "$IMG" > /tmp/hermes-image.txt
+  echo "TIMING pull-end $(date -u +%T)"
+) &
+PULL_PID=$!
 bash config/start_routers.sh
 FREE_ROUTER_PID=$(cat /tmp/hermes-free-llm.pid 2>/dev/null || true)
 LITELLM_PID=$(cat /tmp/hermes-litellm.pid 2>/dev/null || true)
@@ -126,12 +146,12 @@ LITELLM_PID=$(cat /tmp/hermes-litellm.pid 2>/dev/null || true)
 #    Data dir inside the image is /opt/data (NOT /root/.hermes).
 #    Pre-pull so the monitor never sees a missing container as dead.
 # Prebuilt base image (weekly GHCR build bakes OS tools,
-# patchright+chromium, cloudflared). Fall back to upstream.
-echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
-IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
-echo "TIMING pull-start $(date -u +%T)"
-docker pull "$IMG" || { IMG=nousresearch/hermes-agent:latest; docker pull "$IMG"; }
-echo "TIMING pull-end $(date -u +%T)"
+# patchright+chromium, cloudflared). The pull was started before the routers; this is where
+# the session joins it, so the image is ready without the router phase ever waiting on it.
+wait "$PULL_PID" 2>/dev/null || true
+IMG=$(cat /tmp/hermes-image.txt 2>/dev/null || true)
+[ -n "$IMG" ] || IMG=ghcr.io/ysrg2003/hermes-agent-base:latest
+echo "image: $IMG (pull joined at $(date -u +%T))"
 # 3b. Periodic safe-save loop, started BEFORE the gateway blocks (owner via main
 # 2026-12-06). It used to be launched after `docker run` returned, so it only ever
 # ran during shutdown and never saved anything mid-session. Interval 10 minutes,
