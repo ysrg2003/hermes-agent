@@ -184,6 +184,66 @@ if out != text:
     open(path, "w").write(out)
     print("gateway config: model.context_length set to %d (smallest window in the chain)" % WANT)
 PYEOF_CTX
+# Context length per published alias, as CODE (owner via main 2026-12-16). The boot proof settled
+# it: `hermes config get model.context_length` prints 131072 - the process sees the value - and
+# the gateway still logs "Model context warmed: build-model -> 256000 tokens (default)". So the
+# top-level key is read but not applied to a router ALIAS; what Hermes documents for a custom
+# endpoint is the per-model key under the provider, providers.<name>.models.<id>.context_length.
+# Same number and same reasoning as above: the smallest window in the chain, 131,072.
+python3 - <<'PYEOF_CTXLEN'
+import re
+
+path = ".hermes-memory/config.yaml"
+WANT = "131072"
+ALIASES = ["build-model", "light-model", "fast-model", "heavy-model", "vision-model"]
+try:
+    lines = open(path).read().split("\n")
+except OSError:
+    raise SystemExit(0)
+try:
+    start = next(i for i, l in enumerate(lines) if re.match(r"^  free-router:\s*$", l))
+except StopIteration:
+    print("gateway config: no providers: free-router: entry, per-model context length skipped")
+    raise SystemExit(0)
+try:
+    midx = next(i for i in range(start + 1, len(lines))
+                if re.match(r"^    models:\s*$", lines[i]))
+except StopIteration:
+    print("gateway config: no models map under free-router, per-model context length skipped")
+    raise SystemExit(0)
+changed = 0
+i = midx + 1
+while i < len(lines):
+    line = lines[i]
+    m = re.match(r"^      ([A-Za-z0-9_.-]+):\s*(\{\})?\s*$", line)
+    if not m:
+        break
+    alias = m.group(1)
+    if alias in ALIASES:
+        if m.group(2) is not None:
+            lines[i] = "      %s:" % alias
+            lines.insert(i + 1, "        context_length: %s" % WANT)
+            changed += 1
+            i += 1
+        else:
+            j = i + 1
+            has = False
+            while j < len(lines) and lines[j].startswith("        "):
+                if re.match(r"^        context_length:", lines[j]):
+                    has = True
+                    if lines[j].strip() != "context_length: %s" % WANT:
+                        lines[j] = "        context_length: %s" % WANT
+                        changed += 1
+                j += 1
+            if not has:
+                lines.insert(i + 1, "        context_length: %s" % WANT)
+                changed += 1
+                i += 1
+    i += 1
+if changed:
+    open(path, "w").write("\n".join(lines))
+    print("gateway config: per-model context_length=%s written for %d alias entries" % (WANT, changed))
+PYEOF_CTXLEN
 # Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
 # pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
 # rehydrates it at startup. On 2026-12-16 it rehydrated model=light-20, a rung the router no
