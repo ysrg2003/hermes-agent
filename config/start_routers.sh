@@ -79,6 +79,15 @@ fi
 t build-router-start
 python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
 t build-router-done
+# Ladder refresh behind the session (owner via main 2026-12-16): build_router.py writes which
+# layer it used to /tmp/router-cache-state.txt. A stale ladder keeps serving this session, and
+# the measurement that replaces it runs here, in the background, so the gateway never waits on
+# a few hundred pings. Its own TIMING line lands in /tmp/router-refresh.log.
+if grep -q '^stale' /tmp/router-cache-state.txt 2>/dev/null; then
+  echo "router: ladder $(cat /tmp/router-cache-state.txt), refreshing in the background"
+  ( FORCE_MODEL_VERIFY=1 python3 config/build_router.py > /tmp/router-refresh.log 2>&1 || true
+    echo "TIMING router-refresh-done $(date -u +%T)" >> /tmp/router-refresh.log ) &
+fi
 pip install -q 'litellm[proxy]'
 litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 2>&1 | tee /tmp/litellm.log &
 LITELLM_PID=$!
