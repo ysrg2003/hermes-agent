@@ -92,7 +92,13 @@ class BuildWiringTest(unittest.TestCase):
         text, head = self.run_build(True)
         self.assertIn("quota order - 1 rung(s)", text)
         self.assertIn("starting on the heavy tier", text)
-        self.assertTrue(head.startswith("1:heavy-1=cohere/"), (head, text[-400:]))
+        # The rule is "a sidelined key does not head the chain", not "cohere wins". Which
+        # provider heads it depends on what the registry still lists, and this test inherits
+        # the runner environment where the other providers' keys are present: on 2026-12-16
+        # the head was nvidia while this assertion still named cohere, so the test failed on a
+        # chain that was doing the right thing. Assert the rule and let the name vary.
+        self.assertTrue(head.startswith("1:heavy-1="), (head, text[-400:]))
+        self.assertNotIn("=gemini/", head, (head, text[-400:]))
 
     def test_healthy_gemini_key_still_heads_the_build_chain(self):
         text, head = self.run_build(False)
