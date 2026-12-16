@@ -78,7 +78,7 @@ Hermes اليوم **عامل مستقل قوي** (مسبار موديلات، م
 | الموديلات | ~9 منصات مجانية + شبكة Free-LLM كاحتياط في نهاية كل طبقة؛ موديل heavy غير مستقر (ردود فاضية في بعض الرنات) | `config/build_router.py`، `knowledge/capability_map.md`، `knowledge/parity.md` |
 | الذاكرة | `.hermes-memory/` في مستودع خاص، حفظ كل 15 دقيقة، MEMORY.md/USER.md، `session_search` نصّي، أرشفة الجلسات >60 يوم | `README.md`، `config/archive_db.py`، `knowledge/parity.md` |
 | المهارات | مكتبة كبيرة (برمجة، تصميم، تسويق، بريد، وسائط، إنتاج فيديو) + إنشاء مهارات وcurator | `custom_skills/`، `knowledge/parity.md` |
-| المتصفح | Chromium عبر CDP مع بروفايل محفوظ + Buster لـ reCAPTCHA الصوتي + google.com/ai كأداة بحث | `AGENTS.md`، `knowledge/google_ai_mode_search.md` |
+| المتصفح | Chromium عبر CDP مع بروفايل محفوظ + google.com/ai كأداة بحث (بدون حل تحديات أو كشف بوتات — قرار 2026-12-16) | `AGENTS.md`، `knowledge/google_ai_mode_search.md` |
 | MCP | filesystem، agentmail، github + خوادم lazy (serena, ipython, supabase, vercel, blender, mlt-video) | `config/optional_mcps.yaml`، `knowledge/parity.md` |
 | المشاريع | رن منفصل لكل مشروع بالتوازي، بوابة جودة (seo_check + PSI + إصلاح جولتين)، نشر Cloudflare/Vercel/gh-pages | `.github/workflows/hermes-project.yml`، `config/project_run.sh`، `knowledge/task_standards.md` |
 | الصوت | TTS (edge) و STT محلي (whisper small) — رسائل صوتية داخل/خارج، بدون مكالمات | `knowledge/parity.md` |
