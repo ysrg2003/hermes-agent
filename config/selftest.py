@@ -31,6 +31,7 @@ if not os.path.isdir(HOME):
     HOME = os.path.expanduser("~/.hermes")
 LOG = os.path.join(HOME, "logs", "selftest.log")
 PUBLISHED = ["build-model", "light-model", "fast-model", "heavy-model", "vision-model"]
+WS = "/opt/data/workspace"
 ROUTER = os.environ.get("SELFTEST_ROUTER", "http://127.0.0.1:4000/v1")
 ROUTER_KEY = os.environ.get("FREE_LLM_API_KEY") or "free-llm"
 STAMP = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -169,31 +170,34 @@ def s_cairo_time():
 
 
 def s_file_tool(token):
-    path = "/tmp/selftest-file-%s.txt" % token
+    # The workspace is where the agent's file tools actually run, so a path there proves the tool
+    # chain rather than the sandbox's view of /tmp.
+    path = os.path.join(WS, "selftest-file-%s.txt" % token)
     try:
         os.path.exists(path) and os.remove(path)
     except Exception:
         pass
-    one_shot("Use your file tools to write the exact text %s into the file %s. "
-             "Then read the file back with a tool and reply with only its contents." % (token, path),
-             timeout=240)
-    ok = os.path.exists(path) and token in open(path, encoding="utf-8", errors="replace").read()
-    return ok, {"path": path, "exists": os.path.exists(path)}
+    reply, _ = one_shot("Use your file tools to write the exact text %s into the file %s. "
+                        "Then read the file back with a tool and reply with only its contents."
+                        % (token, path), timeout=240)
+    exists = os.path.exists(path)
+    ok = exists and token in open(path, encoding="utf-8", errors="replace").read()
+    return ok, {"path": path, "exists": exists, "reply": reply[-160:]}
 
 
 def s_multi_step(token):
-    path = "/tmp/selftest-steps-%s.txt" % token
+    path = os.path.join(WS, "selftest-steps-%s.txt" % token)
     try:
         os.path.exists(path) and os.remove(path)
     except Exception:
         pass
-    one_shot("Do this with your tools, in order: (1) create the file %s containing exactly the "
-             "text A (2) append the text B to that same file. Then reply with only the final "
-             "contents of the file." % path, timeout=240)
+    reply, _ = one_shot("Do this with your tools, in order: (1) create the file %s containing "
+                        "exactly the text A (2) append the text B to that same file. Then reply "
+                        "with only the final contents of the file." % path, timeout=240)
     content = ""
     if os.path.exists(path):
         content = open(path, encoding="utf-8", errors="replace").read().strip()
-    return content == "AB", {"path": path, "content": content[:40]}
+    return content == "AB", {"path": path, "content": content[:40], "reply": reply[-160:]}
 
 
 def s_docmd(token):
@@ -296,8 +300,12 @@ def s_router_aliases():
     with urllib.request.urlopen(req, timeout=60) as r:
         doc = json.loads(r.read().decode())
     ids = sorted({m.get("id") for m in doc.get("data", []) if m.get("id")})
-    ok = ids == sorted(PUBLISHED)
-    return ok, {"published": ",".join(ids)[:300]}
+    # Subset, not equality: the router also publishes the fallback chain behind each build alias
+    # (fast-1, heavy-fallback, last-resort ...), and those are part of the routing design. What
+    # must hold is that every alias the bot's config names is actually served.
+    missing = [a for a in PUBLISHED if a not in ids]
+    return (not missing), {"published": ",".join(ids)[:300],
+                           "missing": ",".join(missing) or "none"}
 
 
 # --- Hermes's own diagnostics (owner via main 2026-12-16, QA spec) -------------------------
