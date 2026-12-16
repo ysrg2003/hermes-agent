@@ -254,38 +254,66 @@ def _baseline(kind):
         return set()
 
 
-def _issue_labels(out):
-    """Pull the issue labels out of doctor output without guessing a single format.
+ISSUE_GLYPHS = ("\u2717", "\u2718", "\u2716", "\u26a0")   # cross, heavy cross, X, warning
 
-    Anything the tool marks as a problem - a cross, a bang, FAIL, or the word "issue" - counts;
-    the label is the line with the marker stripped, cut short. The suite reports what it saw, so
-    a wrong parse shows up as labels nobody recognises rather than as a silent pass.
+
+def _doctor_stated_count(out):
+    """The count doctor's own summary states, or None if it states none."""
+    m = re.search(r"found\s+(\d+)\s+issue", out, re.I)
+    return int(m.group(1)) if m else None
+
+
+def _issue_labels(out):
+    """Labels anchored to the problem glyphs only, plus a guard against a silent miss.
+
+    The first version of this matched any line starting with x, X, -, * or ! and any line
+    containing the word "issue" (QA via main 2026-12-16). That made "xAI Model Retirement" a
+    label and made the summary line - "Found N issue(s) to address" - a label whose text
+    changes with the count, so the allowlist grew on every run and the FAIL line named a number
+    instead of a cause. Worse, a real issue printed without one of those prefixes slipped past
+    while everything else was baseline, and the scenario went green with something broken.
+
+    So: glyph-anchored labels, the summary and "require manual intervention" lines skipped, and
+    the caller fails when it parsed fewer labels than the summary says exist.
     """
     labels = []
     for raw in out.split("\n"):
         line = raw.strip()
         if not line:
             continue
-        m = re.match(r"^(?:[\u2717\u2718\u2716\u26a0!xX\-\*\u2022]+\s*|FAIL\s*)(.+)$", line)
-        if m and re.search(r"[a-z]", m.group(1), re.I):
-            labels.append(re.sub(r"\s+", " ", m.group(1))[:90])
-        elif re.search(r"\bissue\b", line, re.I) and "no issue" not in line.lower():
-            labels.append(re.sub(r"\s+", " ", line)[:90])
+        if re.search(r"found\s+\d+\s+issue", line, re.I):
+            continue
+        if re.search(r"require[sd]?\s+manual\s+intervention", line, re.I):
+            continue
+        if not line.startswith(ISSUE_GLYPHS):
+            continue
+        label = re.sub(r"\s+", " ", line.lstrip("".join(ISSUE_GLYPHS) + " ")).strip()[:90]
+        if label:
+            labels.append(label)
     return labels
 
 
 def s_doctor():
     rc, out = _run(["hermes", "doctor"])
     labels = _issue_labels(out)
+    stated = _doctor_stated_count(out)
     base = _baseline("doctor")
-    new = [l for l in labels if l not in base]
+    fresh = [l for l in labels if l not in base]
     tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
-    ok = rc == 0 or (labels and not new)
+    # A parse that found fewer labels than doctor says exist is a miss, not a pass: that is the
+    # one failure mode that would let something broken go green.
+    missed = stated is not None and len(labels) < stated
+    ok = (not missed) and (rc == 0 or (labels and not fresh))
     fields = {"rc": rc, "issues": len(labels), "summary": tail[0].strip()[:160]}
+    if stated is not None:
+        fields["stated"] = stated
     if labels:
-        fields["baseline"] = len(labels) - len(new)
-    if new:
-        fields["new"] = " | ".join(new)[:240]
+        fields["baseline"] = len(labels) - len(fresh)
+    if fresh:
+        fields["new"] = " | ".join(fresh)[:240]
+    if missed:
+        fields["reason"] = ("parsed %d labels but doctor states %d issues: an issue line did "
+                            "not match the glyph anchor" % (len(labels), stated))
     return ok, fields
 
 
