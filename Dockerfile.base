@@ -70,13 +70,10 @@ RUN npm install -g -q --prefix /usr/local repomix @playwright/mcp@latest \
 # Blender stays lazy: the blender-headless-mcp needs the ~300MB blender binary,
 # genuinely rare - install on demand (owner 53101403 exception).
 
-# --- Buster captcha solver (owner direction via parent, 2026-12-03):
-# solves reCAPTCHA audio challenges on signup flows. NOT Cloudflare Turnstile.
-# Loaded into the session chrome by hermes.yml via --load-extension. ---
-RUN curl -fsSL "https://github.com/dessant/buster/releases/download/v3.4.2/buster_captcha_solver_for_humans-3.4.2-chrome.zip" -o /tmp/buster.zip \
- && unzip -q /tmp/buster.zip -d /opt/buster \
- && rm /tmp/buster.zip \
- && test -f /opt/buster/manifest.json
+# --- No captcha solver, no stealth extension (owner via main 2026-12-16): the buster
+# extension that used to be baked here defeated a site's bot detection, which is out of scope
+# now, and the session browser no longer loads it (config/browser.sh). What stays is a real
+# headed Chrome on a persistent profile with the right locale and timezone. ---
 
 # --- agent-browser (owner via main 2026-12-04): the driving and reading layer.
 # It attaches to OUR Chrome over CDP (agent-browser --cdp <port>), so its own
@@ -120,17 +117,7 @@ COPY config/onboarding_browser.sh /opt/hermes-config/config/onboarding_browser.s
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN python3 -m patchright install chromium && rm -rf /root/.cache/ms-playwright
 
-# --- Build-time smoke test: the baked chromium must load /opt/buster and
-# register its extension target on CDP. Fails the build if it doesn't. ---
-RUN CHROME_BIN=$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome | head -1) \
- && ( "$CHROME_BIN" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
-      --remote-debugging-port=9333 --load-extension=/opt/buster \
-      --disable-extensions-except=/opt/buster about:blank >/tmp/buster-smoke.log 2>&1 & ) \
- && sleep 8 \
- && ( curl -sf http://127.0.0.1:9333/json/list | grep -q "chrome-extension://" \
-      && echo "BUSTER LOAD SMOKE: OK" \
-      || { echo "BUSTER LOAD SMOKE: FAIL"; cat /tmp/buster-smoke.log; exit 1; } ) \
- && pkill -f "remote-debugging-port=9333" || true
+# (The build-time smoke test that asserted /opt/buster loads went with the extension.)
 RUN groupmod -g 1001 hermes \
  && usermod -u 1001 -g 1001 hermes \
  && mkdir -p /opt/data/.cache /opt/data/.config /opt/data/.local \
