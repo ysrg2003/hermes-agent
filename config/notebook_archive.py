@@ -236,6 +236,13 @@ def main():
     user_msg = (payload.get("user_message") or "").strip()
     reply = (payload.get("assistant_response") or "").strip()
     if not reply:
+        # A silent return here is indistinguishable from a crash from outside (owner via main
+        # 2026-12-16: two turns after the crash logger went in still wrote INVOKED and nothing
+        # else). Name the shape instead: if the hook payload carries the reply under another
+        # key, this line says which keys it did carry.
+        _log(log_path, "%s SKIPPED no assistant_response (keys: %s)" % (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            ", ".join(sorted(payload))[:300]))
         return 0
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     display = "%s turn" % time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
