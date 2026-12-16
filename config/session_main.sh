@@ -451,6 +451,36 @@ if [ ! -f "$ARCHIVE_CLEANUP_MARK" ]; then
       >> .hermes-memory/logs/archive.log 2>&1 \
     && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) cleanup pass finished" > "$ARCHIVE_CLEANUP_MARK" ) &
 fi
+# PDF/Office converter, installed at boot only while the base image lacks it (owner via main
+# 2026-12-16). read_file converts a PDF through firecrawl-anydoc; without it a document he sends
+# falls through to the binary-file guard and the bot cannot read it. The base image is supposed to
+# carry it (Dockerfile.base pip line), but that rebuild is blocked by Docker Hub throttling the
+# runner IP ranges - three attempts, all 429 at metadata load - so this keeps the capability live
+# and logs which path it took, so drift is seen rather than inferred.
+# REMOVE THIS BLOCK once a base image built from Dockerfile.base is the one booting: the presence
+# check makes it a no-op, and the log line says "present in image" instead of "installed at boot".
+( docker exec -i hermes-live python3 - <<'PYCONV' >> .hermes-memory/logs/boot.log 2>&1
+import importlib.util
+import subprocess
+import sys
+
+PIN = "firecrawl-anydoc==0.2.5"   # PyPI latest at 2026-12-16; bump only after a doc-read passes
+NAMES = ("anydoc", "firecrawl_anydoc", "firecrawl_anydoc.converter")
+if any(importlib.util.find_spec(n) for n in NAMES):
+    print("converter: present in image")
+else:
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", PIN],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", PIN],
+                           capture_output=True, text=True, timeout=300)
+    if r.returncode == 0:
+        print("converter: installed at boot (%s)" % PIN)
+    else:
+        print("converter: boot install FAILED rc=%d %s"
+              % (r.returncode, (r.stderr or "").strip()[-160:]))
+PYCONV
+) &
 # Self-test suite (owner via main 2026-12-16): the bot exercises itself at boot and every two
 # hours, one line per scenario in .hermes-memory/logs/selftest.log, PASS or FAIL with the reason.
 # It runs inside the container because that is where `hermes` lives, it is backgrounded so a slow
