@@ -330,6 +330,13 @@ BROWSERPROBE
   # fake credentials planted in /tmp, then read from the workspace side and from a real page.
   # One line per attempt in the vault log, so "not reachable" is evidence and not a claim.
   docker exec -i hermes-live python3 /opt/data/workspace/config/security_canary.py >> .hermes-memory/logs/security-canary.log 2>&1 || echo "security canary failed rc=$?" >> .hermes-memory/logs/security-canary.log
+  # Installed versions of the packages the bot depends on for BEHAVIOUR, logged every boot
+  # (owner via main 2026-12-16). The STT breakage was an unpinned pair drifting; this line makes
+  # the next drift visible in a log the same day instead of in his chat weeks later, and it is
+  # what a pin gets written from - a version read, never guessed.
+  docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/dev/null \
+    | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: /" >> .hermes-memory/logs/boot.log \
+    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$?" >> .hermes-memory/logs/boot.log
   # Speech-to-text, proved the same way (owner via main 2026-12-16): a generated one-second clip
   # through the same WhisperModel Hermes loads, one line in the vault. A model that cannot load
   # or download fails here, in a log, instead of in his chat.
