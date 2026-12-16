@@ -314,6 +314,10 @@ BROWSERPROBE
 # challenges it. Runs after the proof above, same CDP endpoint, backgrounded.
 ( for i in $(seq 1 60); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
   docker exec -i hermes-live python3 /opt/data/workspace/config/browser_fingerprint.py >> .hermes-memory/logs/browser-fingerprint.log 2>&1 || echo "browser fingerprint probe failed rc=$?" >> .hermes-memory/logs/browser-fingerprint.log
+  # The boundary, proved with dummies rather than asserted (owner via main 2026-12-16):
+  # fake credentials planted in /tmp, then read from the workspace side and from a real page.
+  # One line per attempt in the vault log, so "not reachable" is evidence and not a claim.
+  docker exec -i hermes-live python3 /opt/data/workspace/config/security_canary.py >> .hermes-memory/logs/security-canary.log 2>&1 || echo "security canary failed rc=$?" >> .hermes-memory/logs/security-canary.log
 ) &
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
