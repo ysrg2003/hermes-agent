@@ -388,7 +388,18 @@ def _source_text(doc):
 
 
 def _cleanup(token, notebook, log_path, dry_run):
-    """Delete only sources whose own text carries a test or cron marker; log every decision."""
+    """Delete only sources this hook created that are ours by evidence; log every decision."""
+    # Sources named by the hook's own ARCHIVED lines, and the cutoff main set: he last messaged the
+    # bot at 11:06 on 2026-12-16, so every source created after that is the hook's test output.
+    logged_ids = set()
+    try:
+        for line in open(log_path, encoding="utf-8", errors="replace"):
+            for part in line.split():
+                if part.startswith("source=notebooks/"):
+                    logged_ids.add(part[len("source="):])
+    except Exception:
+        pass
+    cutoff = os.environ.get("ARCHIVE_CLEANUP_AFTER", "2026-12-16T11:06:00+02:00")
     deleted = kept = ambiguous = failed = 0
     page_token = ""
     for _ in range(10):
@@ -405,17 +416,34 @@ def _cleanup(token, notebook, log_path, dry_run):
             except Exception:
                 full = {}
             text = _source_text(full) or _source_text(src)
+            mark = next((m for m in TEST_MARKS if m in text), "") if text else ""
             if not text:
-                ambiguous += 1
-                _log(log_path, "%s CLEANUP kept %s reason=no-text-returned" % (
-                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid))
-                continue
-            mark = next((m for m in TEST_MARKS if m in text), "")
-            if not mark:
+                # The Notebook API does not return a source's text (proven on 2026-12-16: twelve
+                # sources, all "no-text-returned"), so the fallback is two facts we do have: the
+                # hook's own log names every source it created, and the source carries a
+                # createTime. A source is ours when it is in that log AND it was created after the
+                # cutoff - the moment he last messaged the bot - because anything the hook wrote
+                # after that is ours by definition (owner via main 2026-12-16).
+                mine = sid in logged_ids
+                created = (full.get("createTime") or src.get("createTime") or "")
+                if not mine:
+                    kept += 1
+                    _log(log_path, "%s CLEANUP kept %s reason=not-in-archive-log" % (
+                        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid))
+                    continue
+                if not created or created < cutoff:
+                    kept += 1
+                    _log(log_path, "%s CLEANUP kept %s reason=created-before-cutoff created=%s" % (
+                        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid, created))
+                    continue
+                mark = "archive-log+created>=%s" % cutoff
+            elif not mark:
                 kept += 1
                 continue
             first = next((ln.strip() for ln in text.splitlines()
                           if ln.strip() and ln.strip() not in ("**Owner**", "**Hermes**")), "")[:80]
+            if not first:
+                first = (full.get("displayName") or src.get("displayName") or "")[:80]
             if dry_run:
                 deleted += 1
                 _log(log_path, "%s CLEANUP would-delete %s match=%r first=%r" % (
@@ -438,9 +466,10 @@ def _cleanup(token, notebook, log_path, dry_run):
         page_token = doc.get("nextPageToken") or ""
         if not page_token:
             break
-    _log(log_path, "%s CLEANUP done deleted=%d kept=%d ambiguous=%d failed=%d dry_run=%d" % (
+    _log(log_path, "%s CLEANUP done deleted=%d kept=%d ambiguous=%d failed=%d logged=%d "
+                  "cutoff=%s dry_run=%d" % (
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), deleted, kept, ambiguous, failed,
-        1 if dry_run else 0))
+        len(logged_ids), cutoff, 1 if dry_run else 0))
     # A delete that errored keeps the pass unfinished so the next boot tries again.
     return 0 if not failed else 4
 
