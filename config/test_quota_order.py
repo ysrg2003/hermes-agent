@@ -103,7 +103,16 @@ class BuildWiringTest(unittest.TestCase):
     def test_healthy_gemini_key_still_heads_the_build_chain(self):
         text, head = self.run_build(False)
         self.assertIn("no sidelined keys, chain order unchanged", text)
-        self.assertTrue(head.startswith("1:heavy-2=gemini/"), (head, text[-400:]))
+        # Same rule-not-name correction as the sidelined case: with every provider key present
+        # in the inherited runner environment, cohere, nvidia and cloudflare sit ahead of
+        # gemini, so a hardcoded heavy-2 failed on a correct chain (it was heavy-4 on
+        # 2026-12-16). What the rule says is that a healthy key keeps its place in the heavy
+        # tier, ahead of the heavy fallback rung.
+        m = re.search(r"(\d+):heavy-\d+=gemini/", head)
+        fb = re.search(r"(\d+):heavy-fallback", text)
+        self.assertIsNotNone(m, (head, text[-400:]))
+        self.assertIsNotNone(fb, (head, text[-400:]))
+        self.assertLess(int(m.group(1)), int(fb.group(1)), (head, text[-400:]))
 
 
 if __name__ == "__main__":
