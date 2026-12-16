@@ -342,6 +342,43 @@ BROWSERPROBE
   # or download fails here, in a log, instead of in his chat.
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
+# Heartbeat turn (owner via main 2026-12-16): a scheduled prompt every 30 minutes through the
+# normal turn path, so the archive hook fires and the persisted /model rehydrate happens without
+# him having to send anything. Two properties are enforced after creation, not assumed:
+# deliver=local (the job delivers nowhere) and enabled_toolsets=[] (it has no tools at all, so
+# there is no messaging path for it to take). A cron job that could message his chat is exactly
+# the thing we are not doing.
+( docker exec -i hermes-live bash -lc '
+    if hermes cron list 2>/dev/null | grep -q selftest-heartbeat; then
+      echo "heartbeat: job already present"
+    else
+      hermes cron create "every 30m" "Reply with exactly one short sentence about anything you can observe without tools. Do not call any tool, do not write any file, do not send any message." --name selftest-heartbeat --deliver local 2>&1 | tail -3
+    fi' >> .hermes-memory/logs/boot.log 2>&1
+  docker exec -i hermes-live python3 - <<'PYHEARTBEAT' >> .hermes-memory/logs/boot.log 2>&1
+import json
+p = "/opt/data/workspace/.hermes-memory/cron/jobs.json"
+try:
+    with open(p) as fh:
+        doc = json.load(fh)
+except Exception as exc:
+    print("heartbeat: store unreadable (%r), job NOT locked down" % (exc,))
+    raise SystemExit(0)
+changed = []
+for job in doc.get("jobs", []):
+    if job.get("name") != "selftest-heartbeat":
+        continue
+    if job.get("enabled_toolsets") != []:
+        job["enabled_toolsets"] = []
+        changed.append("enabled_toolsets=[]")
+    if job.get("deliver") != "local":
+        job["deliver"] = "local"
+        changed.append("deliver=local")
+if changed:
+    with open(p, "w") as fh:
+        json.dump(doc, fh, indent=2)
+print("heartbeat: %s" % ("updated " + ", ".join(changed) if changed else "already locked down"))
+PYHEARTBEAT
+) &
 # Self-test suite (owner via main 2026-12-16): the bot exercises itself at boot and every two
 # hours, one line per scenario in .hermes-memory/logs/selftest.log, PASS or FAIL with the reason.
 # It runs inside the container because that is where `hermes` lives, it is backgrounded so a slow
