@@ -338,8 +338,18 @@ selftest_run() {
     >> .hermes-memory/logs/selftest.log 2>&1 \
     || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$?" >> .hermes-memory/logs/selftest.log
 }
-( sleep 45; selftest_run
-  while true; do sleep 7200; selftest_run; done ) &
+# OFF by default until the suite cannot reach his chat at all (QA finding via main 2026-12-16):
+# today every one-shot runs with the bot's full tool set, so "it never sends" rests on the prompt
+# wording, and that is not good enough for something that runs unattended at 3am. The suite is
+# scheduled only when SELFTEST_ENABLE=1 is set for the session, after the send path is closed
+# structurally (a profile with no messaging platform, not a cleared token that the .env refills).
+if [ "${SELFTEST_ENABLE:-0}" = "1" ]; then
+  ( sleep 45; selftest_run
+    while true; do sleep 7200; selftest_run; done ) &
+else
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: not scheduled (SELFTEST_ENABLE unset); suite present, send-path guard not yet proven" \
+    >> .hermes-memory/logs/selftest.log
+fi
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
   # Deliver the dispatch task automatically (run 4 gap: the input
