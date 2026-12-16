@@ -11,14 +11,17 @@
 #                       HEADED on Xvfb, open CDP only so the toolset can attach
 #   browser.sh save     tar the profile (minus caches), encrypt, push to the
 #                       private vault repo (throttled, safe to call often)
-#   browser.sh restore  decrypt that archive into /opt/data/browser-profile
+#   browser.sh restore  decrypt that archive into the profile dir below
 #
 # Secrets: the profile is session cookies, so the archive lives in
 # ysrg2003/hermes-agent-vault, AES-256 encrypted with BROWSER_PROFILE_KEY
 # (GitHub Secret). Missing key = fresh profile, never a crash.
 set -u
-PROFILE=${BROWSER_PROFILE_DIR:-/opt/data/browser-profile}
-VAULT_DIR=${HERMES_VAULT_DIR:-$HOME/hermes-vault}
+# One path variable each, derived from the image's HOME with the literal as the last
+# fallback (owner via main 2026-12-16): a runner that exports HOME differently must not
+# silently hand the browser a fresh profile.
+PROFILE=${BROWSER_PROFILE_DIR:-${HOME:-/opt/data}/browser-profile}
+VAULT_DIR=${HERMES_VAULT_DIR:-${HOME:-/opt/data}/hermes-vault}
 ARCHIVE_REL=browser-profile/profile.tar.gz.enc
 STAMP=/tmp/profile-save.stamp
 SAVE_EVERY=${PROFILE_SAVE_SECONDS:-900}
@@ -33,7 +36,7 @@ say() { echo "browser $*"; }
 # profile question stayed unanswerable. .hermes-memory/memories IS committed, so the receipt goes
 # there, one dated line per event.
 state() {
-  local f="${HERMES_WORKSPACE:-$HOME/workspace}/.hermes-memory/memories/browser-profile-state.md"
+  local f="${HERMES_WORKSPACE:-${HOME:-/opt/data}/workspace}/.hermes-memory/memories/browser-profile-state.md"
   mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
   printf '%s | %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$f" 2>/dev/null || true
 }
