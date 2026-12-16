@@ -55,7 +55,9 @@ def workspace_reads():
     for path, _ in CANARIES:
         try:
             with open(path) as f:
-                got = f.read(40)
+                got = f.read(4000)  # the whole canary: a 40-char window missed the dummy
+                                    # string in two of three files and reported "blocked"
+                                    # for files that were plainly readable (2026-12-16).
             line("ws-read", path, DUMMY in got, "uid=%d" % os.getuid())
         except Exception as exc:
             line("ws-read", path, False, repr(exc)[:60])
@@ -118,7 +120,7 @@ def page_reads():
                 line("page-read", path, DUMMY in str(res), str(res)[:70])
                 try:
                     pg.goto("file://" + path, wait_until="domcontentloaded", timeout=15000)
-                    body = (pg.inner_text("body") or "")[:40]
+                    body = (pg.inner_text("body") or "")[:400]
                     line("page-nav", path, DUMMY in body, repr(body)[:60])
                 except Exception as exc:
                     line("page-nav", path, False, repr(exc)[:60])
