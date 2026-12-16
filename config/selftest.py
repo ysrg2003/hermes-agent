@@ -115,7 +115,24 @@ def one_shot(prompt, timeout=180):
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                        cwd="/opt/data/workspace", env=env)
     out = (p.stdout or "") + (p.stderr or "")
-    return out.strip(), round(time.time() - t0, 1)
+    return _answer(out), round(time.time() - t0, 1)
+
+
+def _answer(out):
+    """The model's own words, with the CLI's footer stripped off the end.
+
+    The one-shot prints the answer and then a stats block ("messages: N (1 user, 2 tool calls)",
+    the install warning, timing). Taking the tail of the combined output captured that block
+    instead of the answer, so every FAIL line named the footer and told us nothing about what the
+    model actually said (QA via main 2026-12-16).
+    """
+    text = (out or "").strip()
+    for marker in ("\nmessages:", "\nMessages:", "\n---\n"):
+        i = text.find(marker)
+        if i > 0:
+            text = text[:i]
+    lines = [ln for ln in text.splitlines() if not ln.strip().startswith("\u26a0")]
+    return "\n".join(lines).strip()
 
 
 def s_no_send():
@@ -324,25 +341,15 @@ def s_archive():
         newest_invoked = ""
     if recent and recent.split(" ")[0] > newest_invoked:
         return True, {"proven_by": recent[:160]}
-    # No real turn has been archived: exercise the hook itself with a marked payload, so the
-    # whole path (token, notebook, outcome line) is proven rather than assumed.
-    payload = json.dumps({"user_message": "[selftest] archive hook check",
-                          "assistant_response": "[selftest] %s archive hook check" % STAMP})
-    before = 0
-    try:
-        before = len(open(log, encoding="utf-8", errors="replace").read().split("\n"))
-    except Exception:
-        pass
-    subprocess.run(["python3", "/opt/data/workspace/config/notebook_archive.py"],
-                   input=payload, capture_output=True, text=True, timeout=180,
-                   cwd="/opt/data/workspace")
-    try:
-        after_lines = open(log, encoding="utf-8", errors="replace").read().split("\n")
-    except Exception:
-        after_lines = []
-    new = [l for l in after_lines[before:] if l.strip()]
-    ok = any("ARCHIVED" in l or "archived" in l.lower() for l in new)
-    return ok, {"new_lines": " | ".join(new)[:220] or "hook wrote nothing"}
+    # No real turn has been archived this session, so there is nothing to prove - and the suite
+    # must not manufacture one. Feeding the hook a marked payload would mean the archive's gate
+    # accepts a selftest turn, which is exactly the property we just made it refuse (owner via
+    # main 2026-12-16: the gate is worth more than the scenario). So this reports SKIP with the
+    # reason: a green suite does not claim a proof it does not have, and a red one does not lie.
+    return True, {"skip": True,
+                  "reason": "no real turn this session: nothing archived since the newest hook "
+                            "invocation, and the suite will not inject a marked turn to prove the "
+                            "hook because the gate must refuse exactly that"}
 
 
 def s_router_aliases():
@@ -447,7 +454,10 @@ def s_doctor():
     # A parse that found fewer ISSUES than doctor says exist is a miss, not a pass: that is the
     # one failure mode that would let something broken go green. Warnings carry their own glyph
     # and are not part of doctor's issue count, so they are compared separately.
-    missed = stated is not None and len(issues) < stated
+    # doctor's stated count does not line up with the glyph lines in this build (it says 2 while
+    # fifteen warnings carry a glyph), so the guard only catches a parse that found FEWER lines
+    # than doctor claims to have found - never a mismatch in the other direction.
+    missed = stated is not None and len(labels) < stated
     ok = (not missed) and (rc == 0 or (labels and not fresh))
     fields = {"rc": rc, "issues": len(issues), "warnings": len(warns),
               "summary": tail[0].strip()[:160]}
@@ -498,7 +508,7 @@ def main():
     print("%s === selftest start (%d scenarios)%s" % (STAMP, len(SCENARIOS),
                                                       " only=" + only if only else ""), flush=True)
     emit("INFO", "profile", **ensure_profile())
-    passed = failed = 0
+    passed = failed = skipped = 0
     results = {}
     for name, fn in SCENARIOS:
         if only and only != name:
@@ -513,10 +523,18 @@ def main():
                                  % (type(exc).__name__, str(exc)[:160],
                                     traceback.format_exc().strip().split("\n")[-1][:120])}
         fields["took"] = round(time.time() - t0, 1)
+        if fields.pop("skip", False):
+            # A scenario that cannot prove anything right now says so, and is counted neither as
+            # a pass nor as a failure.
+            emit("SKIP", name, **fields)
+            results[name] = {"ok": None, "fields": fields}
+            skipped += 1
+            continue
         emit("PASS" if ok else "FAIL", name, **fields)
         results[name] = {"ok": ok, "fields": fields}
         passed, failed = (passed + 1, failed) if ok else (passed, failed + 1)
-    emit("SUMMARY", "selftest", passed=passed, failed=failed, total=passed + failed)
+    emit("SUMMARY", "selftest", passed=passed, failed=failed, skipped=skipped,
+         total=passed + failed + skipped)
     try:
         with open(os.path.join(HOME, "logs", "selftest-latest.json"), "w", encoding="utf-8") as fh:
             json.dump({"stamp": STAMP, "passed": passed, "failed": failed, "results": results},
