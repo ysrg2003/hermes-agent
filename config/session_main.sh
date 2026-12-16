@@ -463,7 +463,10 @@ PYHEARTBEAT
 # carries a marker from a test or cron prompt, logs every decision with the source id and the line
 # it matched, and leaves anything ambiguous alone. The marker file is the record that it ran, and
 # it is written only when the pass exits clean, so a failed pass retries at the next boot.
-ARCHIVE_CLEANUP_MARK=.hermes-memory/archive-cleanup.done
+# Second generation of the marker: the first pass ran and deleted nothing because the Notebook API
+# returns no source text, so it classified everything as ambiguous. The pass now decides on the
+# hook's own log plus each source's createTime, and this marker makes it run once more.
+ARCHIVE_CLEANUP_MARK=.hermes-memory/archive-cleanup2.done
 if [ ! -f "$ARCHIVE_CLEANUP_MARK" ]; then
   ( docker exec -i hermes-live python3 /opt/data/workspace/config/notebook_archive.py --cleanup \
       >> .hermes-memory/logs/archive.log 2>&1 \
