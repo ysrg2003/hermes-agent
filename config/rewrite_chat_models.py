@@ -45,6 +45,40 @@ def dead_ids():
     return ids
 
 
+def published_ids():
+    """Every id the router actually publishes right now: aliases and model names.
+
+    Owner via main 2026-12-16: a stored per-chat model must never be an id the router does not
+    publish. The dead-id list could not catch `light-20` because nothing calls it dead - it is a
+    tier alias this build never published - so every message paid a fallback and printed a
+    notice into his chat. The rule is now the positive one: if the stored id is not in the
+    published list, it is not a model this bot can serve, and it gets rewritten.
+    """
+    out = set()
+    for path in ("/tmp/dynamic_router.yaml", "knowledge/dynamic_router.yaml"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.split("#", 1)[0].strip()
+                    if "model_name:" in line:
+                        name = line.split("model_name:", 1)[1].strip().strip("\"'")
+                        if name:
+                            out.add(name)
+        except Exception:
+            continue
+    try:
+        with open("knowledge/model_cache.json", encoding="utf-8") as f:
+            data = json.load(f)
+        for row in data.get("valid", []):
+            if len(row) >= 2:
+                out.add(str(row[1]))
+    except Exception:
+        pass
+    # Aliases this build always serves, whatever the router file says.
+    out.update({"build-model", "light-model", "fast-model", "heavy-model"})
+    return out
+
+
 def roots():
     out = []
     for base in (os.environ.get("HERMES_HOME"), os.path.expanduser("~"), "/opt/data"):
@@ -55,7 +89,7 @@ def roots():
     return out
 
 
-def rewrite_json(path, ids, hits):
+def rewrite_json(path, ids, hits, published=frozenset()):
     try:
         if os.path.getsize(path) > 4_000_000:
             return
@@ -65,14 +99,20 @@ def rewrite_json(path, ids, hits):
         return
     changed = []
 
-    def walk(node):
+    def walk(node, key=""):
         if isinstance(node, dict):
-            return {k: walk(v) for k, v in node.items()}
+            return {k: walk(v, k) for k, v in node.items()}
         if isinstance(node, list):
-            return [walk(v) for v in node]
-        if isinstance(node, str) and node.split("/")[-1] in ids:
-            changed.append(node)
-            return TARGET
+            return [walk(v, key) for v in node]
+        if isinstance(node, str):
+            # Only values under a model key, never any string in the file: an unrelated string
+            # that happens to look like an id must not be rewritten.
+            k = (key or "").lower()
+            if k == "model" or k.endswith("_model") or k == "default_model":
+                bare = node.split("/")[-1]
+                if bare and (bare in ids or (published and bare not in published)):
+                    changed.append(node)
+                    return TARGET
         return node
 
     out = walk(data)
@@ -134,8 +174,11 @@ def main(argv=None):
     ap.add_argument("--root", action="append", default=None)
     args = ap.parse_args(argv)
     ids = dead_ids()
-    if not ids:
-        print("chat model rewrite: no dead-id list available, nothing scanned")
+    published = published_ids()
+    # Rewrite when a stored model is dead OR is not published at all. With neither list there is
+    # nothing to compare against, and saying so beats scanning blind.
+    if not ids and not published:
+        print("chat model rewrite: no dead-id or published-model list available, nothing scanned")
         return 0
     hits, files, dbs = [], 0, 0
     for root in (args.root or roots()):
@@ -146,7 +189,7 @@ def main(argv=None):
                 try:
                     if name.endswith(".json"):
                         files += 1
-                        rewrite_json(path, ids, hits)
+                        rewrite_json(path, ids, hits, published)
                     elif name.endswith(".db") or name.endswith(".sqlite"):
                         dbs += 1
                         rewrite_db(path, ids, hits)
