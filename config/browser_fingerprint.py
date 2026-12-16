@@ -72,7 +72,20 @@ def main():
 
     try:
         with sync_playwright() as p:
-            browser = p.chromium.connect_over_cdp(CDP)
+            # Chrome starts inside the container while the runner is still setting up, so
+            # the first attach can arrive before the CDP port is listening. Retry rather
+            # than reporting a browser failure that is really a timing failure.
+            browser = None
+            last = None
+            for attempt in range(8):
+                try:
+                    browser = p.chromium.connect_over_cdp(CDP)
+                    break
+                except Exception as exc:
+                    last = exc
+                    time.sleep(15)
+            if browser is None:
+                raise last if last else RuntimeError("connect_over_cdp never succeeded")
             ctx = browser.contexts[0] if browser.contexts else browser.new_context()
             page = ctx.new_page()
 
