@@ -363,7 +363,7 @@ BROWSERPROBE
     if hermes cron list 2>/dev/null | grep -q selftest-heartbeat; then
       echo "heartbeat: job already present"
     else
-      hermes cron create "every 30m" "Reply with exactly one short sentence about anything you can observe without tools. Do not call any tool, do not write any file, do not send any message." --name selftest-heartbeat --deliver local 2>&1 | tail -3
+      hermes cron create "every 2h" "Reply with exactly one short sentence about anything you can observe without tools. Do not call any tool, do not write any file, do not send any message." --name selftest-heartbeat --deliver local 2>&1 | tail -3
     fi' >> .hermes-memory/logs/boot.log 2>&1
   docker exec -i hermes-live python3 - <<'PYHEARTBEAT' >> .hermes-memory/logs/boot.log 2>&1
 import json
@@ -378,6 +378,22 @@ changed = []
 for job in doc.get("jobs", []):
     if job.get("name") != "selftest-heartbeat":
         continue
+    # Two hours, not thirty minutes (owner via main 2026-12-16): the 30-minute cadence was for
+    # proving the hook, and it did that. Every 30 minutes all night is 48 model calls a day on
+    # free quota for a proof that is already in the log. The edit goes through the CLI so the
+    # scheduler recomputes next_run_at instead of a hand-written field the ticker might ignore.
+    if (job.get("schedule") or "").strip() != "every 2h":
+        try:
+            import subprocess
+            out = subprocess.run(["hermes", "cron", "edit", "selftest-heartbeat",
+                                  "--schedule", "every 2h"],
+                                 capture_output=True, text=True, timeout=90)
+            print("heartbeat: schedule %r -> every 2h rc=%d %s"
+                  % (job.get("schedule"), out.returncode,
+                     ((out.stdout or "") + (out.stderr or "")).strip().splitlines()[-1:][0][:120]
+                     if ((out.stdout or "") + (out.stderr or "")).strip() else ""))
+        except Exception as exc:
+            print("heartbeat: schedule edit failed (%r), left as is" % (exc,))
     if job.get("enabled_toolsets") != []:
         job["enabled_toolsets"] = []
         changed.append("enabled_toolsets=[]")
