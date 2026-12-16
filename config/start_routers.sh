@@ -21,6 +21,17 @@ t start
 # 1. Free-LLM router (last-resort fallback, port 4001).
 #    Auto-imports GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
 #    from the environment; extra numbered keys are added explicitly.
+# One network resolution instead of one per key (owner via main 2026-12-16). Measured on this
+# box: a single `npx -y github:nejib1/Free-LLM ...` costs 4.5 s cold and 1.7 s warm, while the
+# same binary called directly costs 0.05 s, and installing the package once costs 2.8 s. The
+# key feed below calls the CLI once per key, so this is the difference between a boot that
+# spends a minute and a half on npm resolution and one that spends seconds. If the install
+# fails, FLL falls back to npx and the old path runs exactly as before.
+FLL_BIN=/tmp/free-llm-cli/node_modules/.bin/free-llm
+[ -x "$FLL_BIN" ] || npm i --prefix /tmp/free-llm-cli --no-audit --no-fund github:nejib1/Free-LLM >/tmp/free-llm-install.log 2>&1 || true
+if [ -x "$FLL_BIN" ]; then FLL="$FLL_BIN"; else FLL="npx -y github:nejib1/Free-LLM"; tail -3 /tmp/free-llm-install.log 2>/dev/null || true; fi
+echo "free-llm cli: $FLL"
+t free-llm-cli
 # Catalog filter (owner via main 2026-12-14): the net refetches its model catalog from the
 # network every few hours, so patching its files cannot hold. This filters the catalog, leaves
 # it as the net's own cache with a pinned refresh window, and serves our copy for any manual
@@ -31,7 +42,7 @@ echo $! > /tmp/hermes-free-catalog.pid
 sleep 4
 cat /tmp/free-llm-catalog.log
 t catalog
-npx -y github:nejib1/Free-LLM start --port 4001 >/tmp/free-llm.log 2>&1 &
+$FLL start --port 4001 >/tmp/free-llm.log 2>&1 &
 FREE_ROUTER_PID=$!
 echo "$FREE_ROUTER_PID" > /tmp/hermes-free-llm.pid
 sleep 6
@@ -40,7 +51,7 @@ KEYS_MAIN=0
 for var in $(env | grep -oE '^(GROQ|GEMINI|OPENROUTER|CEREBRAS)_KEY_[0-9]+' | sort -u); do
   provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
   [ "$provider" = "gemini" ] && provider="google"
-  npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+  $FLL keys add "$provider" "${!var}" >/dev/null 2>&1 || true
   KEYS_MAIN=$((KEYS_MAIN+1))
 done
 t "keys-main($KEYS_MAIN)"
@@ -50,7 +61,7 @@ KEYS_SEALED=0
 for var in ROUTEWAY_API_KEY RUNCRATE_API_KEY HANZO_API_KEY PLUGSKY_API_KEY CHEAPLLM_API_KEY MEGANOVA_API_KEY GONKA_API_KEY LLMKIWI_API_KEY; do
   [ -n "${!var}" ] || continue
   provider=$(echo "$var" | cut -d_ -f1 | tr 'A-Z' 'a-z')
-  npx -y github:nejib1/Free-LLM keys add "$provider" "${!var}" >/dev/null 2>&1 || true
+  $FLL keys add "$provider" "${!var}" >/dev/null 2>&1 || true
   KEYS_SEALED=$((KEYS_SEALED+1))
 done
 t "keys-sealed($KEYS_SEALED)"
