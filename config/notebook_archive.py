@@ -288,9 +288,14 @@ def main():
     # more "Reply with exactly one short sentence" turn - 48 a day of noise in a notebook he
     # reads. Heartbeat turns are skipped by their own marker and the skip is logged, so the
     # silence is evidence rather than an assumption.
-    if user_msg.startswith(HEARTBEAT_MARK) or HEARTBEAT_MARK in user_msg[:200]:
-        _log(log_path, "%s SKIPPED heartbeat turn (not archived on purpose)"
-             % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    # The first version of this matched only the prompt's opening words, and the 20:37 fire on
+    # 2ea0839 still archived a heartbeat turn: whatever Hermes puts in user_message for a cron
+    # turn is not that string at position 0. So the match is widened to the phrase that survives
+    # any prefix, and the line carries a fingerprint of what actually arrived - the next fire
+    # then says whether the skip is right rather than leaving it to a guess.
+    if HEARTBEAT_MARK in user_msg[:400] or "observe without tools" in user_msg[:400]:
+        _log(log_path, "%s SKIPPED heartbeat turn um=%r" % (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), user_msg[:60]))
         return 0
     if not reply:
         # A silent return here is indistinguishable from a crash from outside (owner via main
@@ -351,8 +356,8 @@ def main():
         except Exception:
             break
     if state and state != "PROCESSING":
-        _log(log_path, "%s ARCHIVED source=%s state=%s chars=%d polls=%d" % (
-            stamp, src_name, state, len(body_text), attempts))
+        _log(log_path, "%s ARCHIVED source=%s state=%s chars=%d polls=%d um=%r" % (
+            stamp, src_name, state, len(body_text), attempts, user_msg[:60]))
     else:
         _log(log_path, "%s FAILED source %s still %s after %d polls" % (
             stamp, src_name or "?", state or "unknown", attempts))
