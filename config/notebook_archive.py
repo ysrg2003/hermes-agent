@@ -334,8 +334,28 @@ def main():
     except Exception as exc:
         _log(log_path, "%s FAILED create_source (%s)" % (stamp, type(exc).__name__))
         return 0
-    _log(log_path, "%s turn=%s state=%s name=%s chars=%d" % (
-        stamp, display, doc.get("state", "?"), doc.get("name", "?"), len(body_text)))
+    # The create call only says the source was accepted. It is not stored until its state leaves
+    # PROCESSING, and "turn=... state=PROCESSING" is not a marker anything should call archived
+    # (owner via main 2026-12-16, QA): the suite needs a line that appears only when the note
+    # really landed. Poll a bounded number of times - the hook has a 90 s timeout and must never
+    # hang on a stuck source - then write exactly one outcome line either way.
+    src_name = doc.get("name", "")
+    state = (doc.get("state") or "").upper()
+    attempts = 0
+    while src_name and state in ("", "PROCESSING") and attempts < 6:
+        time.sleep(3)
+        attempts += 1
+        try:
+            cur = _call(token, "GET", API + "/" + src_name)
+            state = (cur.get("state") or state).upper()
+        except Exception:
+            break
+    if state and state != "PROCESSING":
+        _log(log_path, "%s ARCHIVED source=%s state=%s chars=%d polls=%d" % (
+            stamp, src_name, state, len(body_text), attempts))
+    else:
+        _log(log_path, "%s FAILED source %s still %s after %d polls" % (
+            stamp, src_name or "?", state or "unknown", attempts))
     return 0
 
 
