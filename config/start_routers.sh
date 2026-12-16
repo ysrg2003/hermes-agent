@@ -67,15 +67,6 @@ done
 t "keys-sealed($KEYS_SEALED)"
 
 # 2. Capability-First Waterfall router (LiteLLM, port 4000)
-# Ordering rule gate (owner via main 2026-12-14): the quota rule has to keep a sidelined key
-# off the head of a chain, and the build has to say the rule ran instead of "skipped". About
-# half a second; a failure is loud in the boot log but never costs the session.
-if python3 config/test_quota_order.py > /tmp/quota_tests.log 2>&1; then
-  echo "router: quota ordering tests: $(grep -c ' ok$' /tmp/quota_tests.log) passed"
-else
-  echo "router: WARNING quota ordering tests failed"
-  tail -6 /tmp/quota_tests.log
-fi
 t build-router-start
 python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
 t build-router-done
@@ -116,3 +107,17 @@ echo "=== ROUTER SMOKE TEST ==="
 curl -s -m 90 -X POST http://127.0.0.1:4000/v1/chat/completions             -H "Content-Type: application/json"             -d '{"model":"fast-model","messages":[{"role":"user","content":"say ok"}],"max_tokens":8}'             | head -c 2000 || true
 echo
 echo "=== END SMOKE TEST ==="
+
+# Ordering rule check, moved BEHIND the router (owner via main 2026-12-16). It used to run
+# before build_router and cost 36 s of a 248 s boot; its assertion also named a provider
+# rather than the rule, so it failed on a correct chain. It runs here, in the background, and
+# still writes its line to the boot log: the rule keeps a sidelined key off the head of a
+# chain, and the build says the rule ran instead of "skipped".
+( t quota-tests-start
+  if python3 config/test_quota_order.py > /tmp/quota_tests.log 2>&1; then
+    echo "router: quota ordering tests: $(grep -c ' ok$' /tmp/quota_tests.log) passed"
+  else
+    echo "router: WARNING quota ordering tests failed"
+    tail -6 /tmp/quota_tests.log
+  fi
+  t quota-tests-done ) &
