@@ -43,19 +43,30 @@ ENV PATH="/opt/data/.local/bin:/opt/data/.npm-global/bin:${PATH}" \
     PIP_BREAK_SYSTEM_PACKAGES=1
 
 # --- Python tooling: browser automation, STT, media, utils ---
+# STT is a PINNED PAIR, not a latest-install (owner via main 2026-12-16, from the QA agent's
+# evidence): PyAV 19 removed the `metadata_errors` argument from av.open(), and faster-whisper
+# 1.2.1 still passes it, so every unpinned install decodes nothing and the bot says it cannot
+# hear voice notes. The fix is on faster-whisper's main branch but not on PyPI (latest is still
+# 1.2.1), so the pair is pinned to what actually works: faster-whisper 1.2.1 with av 18.1.1.
+# Bump both together, and only after config/stt_canary.py passes on the new pair.
 RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
- && (python3 -m pip install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml \
-      || (python3 -m ensurepip --upgrade && python3 -m pip install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml) \
-      || pip3 install -q --break-system-packages patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml \
-      || pip3 install -q patchright faster-whisper yt-dlp uv requests beautifulsoup4 lxml) \
+ && (python3 -m pip install -q patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml \
+      || (python3 -m ensurepip --upgrade && python3 -m pip install -q patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml) \
+      || pip3 install -q --break-system-packages patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml \
+      || pip3 install -q patchright "faster-whisper==1.2.1" "av==18.1.1" yt-dlp uv requests beautifulsoup4 lxml) \
  && python3 -c "import patchright, faster_whisper; print('py deps visible to runtime python: OK')" \
  && (python3 -m patchright install chromium || patchright install chromium) \
  && (python3 -m patchright install-deps chromium || patchright install-deps chromium || true)
 
 # --- STT model baked in: faster-whisper "small" (Arabic-capable, free, no key).
 # Pre-download so the first voice memo doesn't trigger a runtime download. ---
+# The build fails loudly if the pinned pair cannot decode: a one-second tone through the real
+# decode path (av.open), so a broken pair can never reach the image again. This is the exact
+# call that failed in his chat on 2026-12-12 with "open() got an unexpected keyword argument
+# 'metadata_errors'".
 RUN python3 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')" \
- && python3 -c "import faster_whisper; print('faster-whisper import OK', faster_whisper.__version__)"
+ && python3 -c "import faster_whisper, av; print('faster-whisper', faster_whisper.__version__, 'av', av.__version__)" \
+ && python3 -c "import math, struct, wave; p='/tmp/decode-check.wav'; w=wave.open(p,'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b''.join(struct.pack('<h', int(2000*math.sin(2*math.pi*440*i/16000))) for i in range(16000))); w.close(); from faster_whisper import decode_audio; print('decode path OK', len(decode_audio(p, sampling_rate=16000)), 'samples')"
 
 # --- Query tier + media MCPs: pre-pull the uvx/npx packages used by
 # config/optional_mcps.yaml so first activation is seconds, not minutes. ---
