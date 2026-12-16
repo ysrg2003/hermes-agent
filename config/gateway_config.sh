@@ -148,6 +148,42 @@ if changed:
     print("gateway config: menu list set to %d aliases (%s), live discovery off"
           % (len(ALIASES), ", ".join(ALIASES)))
 PYEOF_MODELS
+# Context window for the router alias, as CODE (owner via main 2026-12-16). Hermes logs
+# "Could not determine context length for model 'build-model' ... falling back to 256,000 tokens":
+# build-model is a router alias, not a model id, so no provider publishes a window for it and
+# Hermes guesses. A guess that is too big 400s the first long conversation mid-way. So the window
+# is set to the SMALLEST among the models the chain can actually pick - the safe direction:
+#   qwen/qwen3.8-27b on Groq       131,072  (console.groq.com/docs/models, read 2026-12-16)
+#   openai/gpt-oss-120b           131,072  (developers.openai.com model page, read 2026-12-16)
+#   nvidia/nemotron-3-ultra-550b  up to 1M  (build.nvidia.com model card, read 2026-12-16)
+# build-model resolves to the NVIDIA rung today (knowledge/available_models.md, 2026-12-16), but
+# the alias can move, so it gets the smallest. Under-promising costs compaction headroom;
+# over-promising costs a broken turn. Revisit this number when the chain changes.
+python3 - <<'PYEOF_CTX'
+import re
+
+path = ".hermes-memory/config.yaml"
+WANT = 131072
+try:
+    text = open(path).read()
+except OSError:
+    raise SystemExit(0)
+m = re.search(r"^model:\n((?:[ \t]+.*\n)*)", text, re.M)
+if not m:
+    print("gateway config: no model: block, context_length left alone")
+    raise SystemExit(0)
+body = m.group(1)
+if re.search(r"^  context_length:\s*%d\s*$" % WANT, body, re.M):
+    raise SystemExit(0)
+if re.search(r"^  context_length:", body, re.M):
+    new_body = re.sub(r"^  context_length:.*$", "  context_length: %d" % WANT, body, count=1, flags=re.M)
+else:
+    new_body = body + "  context_length: %d\n" % WANT
+out = text[:m.start(1)] + new_body + text[m.end(1):]
+if out != text:
+    open(path, "w").write(out)
+    print("gateway config: model.context_length set to %d (smallest window in the chain)" % WANT)
+PYEOF_CTX
 # Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
 # pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
 # rehydrates it at startup. On 2026-12-16 it rehydrated model=light-20, a rung the router no
