@@ -210,7 +210,11 @@ def _resolve_notebook(token, name):
     # own config, the notebook is in his own account, it starts empty, and he can delete it. The
     # creation is logged either way, and the id is cached so the common path stays one GET.
     try:
-        created = _call(token, "POST", API + "/notebooks", {"title": name})
+        # display_name, not title: the repository's own working probe
+        # (.github/workflows/notebook-api-probe.yml) creates a notebook with
+        # {"display_name": ...} and gets 200, so that is the body this API accepts. A wrong key
+        # here is a 400 that reads like a permissions problem.
+        created = _call(token, "POST", API + "/notebooks", {"display_name": name})
     except Exception as exc:
         detail = ""
         try:
@@ -218,8 +222,16 @@ def _resolve_notebook(token, name):
                       if hasattr(exc, "read") else "")
         except Exception:
             detail = ""
-        return "", ("no notebook named %r (visible: %s) and creating it failed: %s %s"
-                    % (name, ", ".join(sorted(set(names))[:12]), type(exc).__name__, detail))
+        # Two lines, not one: the visible-name list already eats most of the 600-char log
+        # budget, and the first version of this cut the HTTP body off exactly where it mattered
+        # (archive.log 2026-12-16T17:05Z ends at "creating it failed: HTTPError {"). The body is
+        # what names the real obstacle - scope, permission or body shape - so it gets its own.
+        _log(PROOF_LOG, "%s FAILED create notebook %r %s: %s"
+             % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), name,
+                type(exc).__name__, detail[:400]))
+        return "", ("no notebook named %r (visible: %s) and creating it failed (%s, body logged "
+                    "on the line above)" % (name, ", ".join(sorted(set(names))[:12]),
+                                            type(exc).__name__))
     nid = (created or {}).get("name", "")
     if not nid:
         return "", "no notebook named %r and the create call returned no id" % name
