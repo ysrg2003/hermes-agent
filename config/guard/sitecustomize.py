@@ -36,10 +36,18 @@ def _log_path():
 def _note(line):
     # GUARD_STDOUT=1 makes the note visible in a job log too, so the proof does
     # not depend on waiting for the session to end and the vault flush.
+    #
+    # STDERR, never stdout (owner via main 2026-12-16). A Hermes shell hook's stdout is a JSON
+    # channel owned by Hermes: it reads what the hook prints there as the hook's result. This
+    # note on stdout corrupted that channel on every hook run - "shell hook stdout was not valid
+    # JSON (event=post_llm_call): guard-boot: ..." - which with the 30-minute heartbeat is 48
+    # warnings a day in errors.log, burying real ones. Silence is the guard's right default on a
+    # channel it does not own; stderr keeps the same visibility in a job log and cannot be
+    # mistaken for a result.
     if os.environ.get("GUARD_STDOUT") == "1":
         try:
-            sys.stdout.write(line.rstrip() + "\n")
-            sys.stdout.flush()
+            sys.stderr.write(line.rstrip() + "\n")
+            sys.stderr.flush()
         except Exception:
             pass
     path = _log_path()
