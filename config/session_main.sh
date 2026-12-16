@@ -362,7 +362,7 @@ BROWSERPROBE
     if [ -d "$HOME/.hermes/profiles/selftest" ]; then
       echo "selftest profile: present"
     else
-      hermes profile create selftest --clone-all 2>&1 | tail -2 || echo "selftest profile: create failed"
+      hermes profile create selftest --clone 2>&1 | tail -2 || echo "selftest profile: create failed"
     fi' >> .hermes-memory/logs/boot.log 2>&1
   docker exec -i hermes-live python3 - <<'PYPROFILE' >> .hermes-memory/logs/boot.log 2>&1
 import os
@@ -440,6 +440,17 @@ if changed:
 print("heartbeat: %s" % ("updated " + ", ".join(changed) if changed else "already locked down"))
 PYHEARTBEAT
 ) &
+# Archive cleanup, one pass ever (owner via main 2026-12-16): the archive hook's first day wrote
+# cron turns and selftest prompts into his notebook. This deletes only sources whose own text
+# carries a marker from a test or cron prompt, logs every decision with the source id and the line
+# it matched, and leaves anything ambiguous alone. The marker file is the record that it ran, and
+# it is written only when the pass exits clean, so a failed pass retries at the next boot.
+ARCHIVE_CLEANUP_MARK=.hermes-memory/archive-cleanup.done
+if [ ! -f "$ARCHIVE_CLEANUP_MARK" ]; then
+  ( docker exec -i hermes-live python3 /opt/data/workspace/config/notebook_archive.py --cleanup \
+      >> .hermes-memory/logs/archive.log 2>&1 \
+    && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) cleanup pass finished" > "$ARCHIVE_CLEANUP_MARK" ) &
+fi
 # Self-test suite (owner via main 2026-12-16): the bot exercises itself at boot and every two
 # hours, one line per scenario in .hermes-memory/logs/selftest.log, PASS or FAIL with the reason.
 # It runs inside the container because that is where `hermes` lives, it is backgrounded so a slow
