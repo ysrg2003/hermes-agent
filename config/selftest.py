@@ -378,7 +378,28 @@ def s_vision():
     msgs = [{"role": "user", "content": [
         {"type": "text", "text": "Reply with one word for the colour of this image."},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}}]}]
+    # Read the router timeline around this call (owner via main 2026-12-17): when a rung answers
+    # 200 with nothing, the useful next move is which rung was skipped and which one answered, and
+    # that is only in the router log. Bracket the call by line count so the lines read are this
+    # scenario's own.
+    _log = os.path.join(WS, ".hermes-memory", "logs", "tool-timings.log")
+    try:
+        _before = sum(1 for _ in open(_log, encoding="utf-8")) if os.path.exists(_log) else 0
+    except OSError:
+        _before = 0
     status, raw, took = router_post_full("vision-model", msgs, timeout=90)
+    _skipped = []
+    try:
+        if os.path.exists(_log):
+            with open(_log, encoding="utf-8") as fh:
+                _new = fh.readlines()[_before:]
+            for _ln in _new:
+                if "router-req: EMPTY" in _ln or ("router-fallback: FAIL" in _ln and "group=" in _ln):
+                    _g = _ln.split("group=", 1)[1].split()[0] if "group=" in _ln else "?"
+                    if _g not in _skipped:
+                        _skipped.append(_g)
+    except OSError:
+        pass
     txt, served = "", ""
     try:
         doc = json.loads(raw)
@@ -387,6 +408,9 @@ def s_vision():
     except Exception:
         pass
     fields = {"http": status, "served": served or "unknown", "reply": str(txt)[:60], "took": took}
+    if _skipped:
+        # visible in the suite output, not only in the router log
+        fields["skipped"] = ",".join(_skipped[:6])
     if str(txt).strip():
         return True, fields
     if status in (0, 408, 429, 500, 502, 503, 504):
