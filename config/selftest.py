@@ -1195,13 +1195,15 @@ def s_archive_cleanup():
     open, so this drives notebook_archive._cleanup with a stub API and a synthetic archive set:
     one source inside the window carrying a test mark (must be deleted), one created before the
     cutoff (kept, reason=created-before-cutoff), one not named in the archive log (kept,
-    reason=not-in-archive-log), and one that is ours by the log but carries no createTime at all
-    (kept, and its line shows created= empty). It asserts the done line's counts, that each kept
-    row names its reason, and that the archive log is still readable and complete afterwards.
+    reason=not-in-archive-log), and one that is ours by the log but carries no createTime at all,
+    which is the one contradictory state the pass can honestly detect: our log says we made it and
+    the API will not say when, so the cutoff cannot be applied either way. That row must be counted
+    as ambiguous, kept, and named in its own line. It asserts the done line's counts, that each
+    kept row names its reason, and that the archive log is still readable and complete afterwards.
 
-    The ambiguous= counter is asserted to stay 0 because nothing in _cleanup increments it: the
-    done line reports a state the code cannot reach, and this keeps that visible instead of
-    reading as a measured zero.
+    ambiguous= is a number the pass can produce: the no-createTime branch increments it. This
+    scenario is what keeps that true - if the branch is removed the done line drops back to
+    ambiguous=0 and this goes red.
 
     What it does NOT prove: that Google accepts the delete for a real source. That needs a live
     pass; this keeps the decision logic from quietly becoming a no-op in the meantime.
@@ -1257,8 +1259,8 @@ def s_archive_cleanup():
         rc = mod._cleanup("stub-token", nb, log, False)
         text = open(log, encoding="utf-8", errors="replace").read()
         lines = [l for l in text.split("\n") if l.strip()]
-        fields = {"cases": "deleted=1 kept=3 ambiguous=0 logged=3",
-                  "reasons": "deleted+created-before-cutoff+not-in-archive-log+undated"}
+        fields = {"cases": "deleted=1 kept=2 ambiguous=1 logged=3",
+                  "reasons": "deleted+created-before-cutoff+not-in-archive-log+no-create-time"}
         if rc != 0:
             return False, {"reason": "cleanup returned rc=%r with no failures to report" % (rc,)}
         if deleted != [mine_new]:
@@ -1267,7 +1269,7 @@ def s_archive_cleanup():
         done = [l for l in lines if "CLEANUP done" in l]
         if not done:
             return False, {"reason": "no CLEANUP done line written"}
-        want = ("deleted=1 kept=3 ambiguous=0 failed=0 logged=3 cutoff=%s dry_run=0" % cutoff)
+        want = ("deleted=1 kept=2 ambiguous=1 failed=0 logged=3 cutoff=%s dry_run=0" % cutoff)
         if want not in done[-1]:
             return False, {"reason": "done line does not carry %r: %s" % (want, done[-1][:200])}
         kept_old = [l for l in lines if mine_old in l and "CLEANUP kept" in l
@@ -1277,9 +1279,12 @@ def s_archive_cleanup():
         kept_other = [l for l in lines if other in l and "reason=not-in-archive-log" in l]
         if not kept_other:
             return False, {"reason": "the source outside the archive log was not kept as such"}
-        kept_undated = [l for l in lines if undated in l and "created-before-cutoff created=" in l]
-        if not kept_undated:
-            return False, {"reason": "the undated source was not kept with an empty created="}
+        amb_undated = [l for l in lines if undated in l and "CLEANUP ambiguous" in l
+                       and "reason=no-create-time" in l]
+        if not amb_undated:
+            return False, {"reason": "the undated source was not counted ambiguous with its reason"}
+        if [l for l in lines if undated in l and "CLEANUP kept" in l]:
+            return False, {"reason": "the undated source was counted as kept as well as ambiguous"}
         # The log the pass reads must still be readable and end with its own verdict.
         reread = open(log, encoding="utf-8", errors="replace").read()
         if "CLEANUP done" not in reread.split("\n")[-2]:
