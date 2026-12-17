@@ -1015,7 +1015,11 @@ def discover_all():
               ""]
     steps = {}
     step_of = {}
-    _cap = {"rungs": [], "fallbacks": [], "aliases": []}
+    # Named _cap_counts, not _cap: the chain-shortening loop below iterates `for _cap in
+    # (2, 3, 4, 6, 99)`, which left _cap holding an int and made this block raise
+    # TypeError at the published-count line - so build_router died before writing
+    # /tmp/dynamic_router.yaml and the proxy never started (boot of 2026-12-17T23:15Z).
+    _cap_counts = {"rungs": [], "fallbacks": [], "aliases": []}
     for t in ["light", "fast", "heavy"]:
         names = []
         for idx, (provider, model, env_key, _) in enumerate(chains[t], 1):
@@ -1035,7 +1039,7 @@ def discover_all():
                 # from taste: light/fast 30 s, heavy 45 s, env-overridable.
                 f"      timeout: %s" % _tier_timeout(t),
             ]
-            _cap["rungs"].append(sname)
+            _cap_counts["rungs"].append(sname)
             if provider == "cloudflare-ai":
                 entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
             if provider == "nvidia":
@@ -1066,7 +1070,7 @@ def discover_all():
             f"      api_key: os.environ/FREE_LLM_API_KEY",
             f"      timeout: %s" % _tier_timeout(t),
         ])
-        _cap["fallbacks"].append(fb)
+        _cap_counts["fallbacks"].append(fb)
         names.append(fb)
         steps[t] = names
 
@@ -1371,7 +1375,7 @@ def discover_all():
         _alias_tier = {"light-model": "light", "fast-model": "fast",
                        "heavy-model": "heavy"}.get(alias) or tier(model)
         entry.append("      timeout: %s" % _tier_timeout(_alias_tier))
-        _cap["aliases"].append(alias)
+        _cap_counts["aliases"].append(alias)
         lines.extend(entry)
 
     # Where the cap actually sits, as a number a later reader can check (owner via main
@@ -1381,7 +1385,8 @@ def discover_all():
     # ran to 85.0 s against a 30 s cap. Counts, not a promise.
     _cap_msg = ("router: per-attempt timeout applied to %d tier rung(s), %d tier fallback(s), "
                 "%d alias(es) (light=%ss fast=%ss heavy=%ss, last-resort uncapped)"
-                % (len(_cap["rungs"]), len(_cap["fallbacks"]), len(_cap["aliases"]),
+                % (len(_cap_counts["rungs"]), len(_cap_counts["fallbacks"]),
+                   len(_cap_counts["aliases"]),
                    _tier_timeout("light"), _tier_timeout("fast"), _tier_timeout("heavy")))
     print(_cap_msg)
     _boot_note(_cap_msg)
