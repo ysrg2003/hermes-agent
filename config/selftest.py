@@ -113,9 +113,13 @@ def one_shot(prompt, timeout=180):
     # fourteen-scenario pass took half an hour and barely fit inside a session. A scenario tests a
     # capability, not the agent's whole personality; the ones that need memory or rules say so and
     # run without this flag.
-    cmd = ["hermes", "chat", "-q", "--ignore-rules", prompt]
+    # Flag order matters: argparse takes the token after -q as its value, so "--ignore-rules"
+    # placed there was swallowed as the query and every one-shot died with
+    # "argument -q/--query: expected one argument" - 5 of 14 scenarios in the 03:02Z pass
+    # (owner via main 2026-12-17). Options first, then -q with its prompt, in both branches.
+    cmd = ["hermes", "chat", "--ignore-rules", "-q", prompt]
     if PROFILE_READY:
-        cmd = ["hermes", "-p", PROFILE, "chat", "-q", prompt]
+        cmd = ["hermes", "-p", PROFILE, "chat", "--ignore-rules", "-q", prompt]
     env = dict(os.environ)
     for k in ("TELEGRAM_TOKEN", "CHAT_ID", "MY_CHAT_ID", "TELEGRAM_CHAT_ID"):
         env.pop(k, None)
