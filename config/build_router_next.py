@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# self-improve finding: 'FAIL plain-prompt reason=timeout after Ns took=N' seen 3 times in this bot's own logs (e.g. '2026-12-17T17:07:22Z FAIL plain-prompt reason=timeout after 180s took=180.1')
 """Task-weight-aware Capability-First Waterfall router builder.
 
 Discovers every free LLM key in the environment, lists the models each key
