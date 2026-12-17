@@ -213,24 +213,29 @@ done
 # so it survives and is readable), and never fetch it again: the gateway runs with HF_HOME pointed
 # there and HF_HUB_OFFLINE=1. Guarded: a failure prints a line and the boot continues.
 STT_CACHE="$(pwd)/.hermes-memory/.cache/huggingface"
-if [ -d "$STT_CACHE/hub" ]; then
-  echo "stt-cache: present host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1)" | tee -a .hermes-memory/logs/boot.log
-else
+if [ ! -d "$STT_CACHE/hub" ]; then
   set +e
   docker run --rm --user root -v "$(pwd)/.hermes-memory:$DATA_DIR" "$IMG" -c '
+    echo "stt-cache: image /root/.cache: $(ls /root/.cache 2>&1 | tr "\n" " ")"
+    echo "stt-cache: model files: $(find /root /opt -path "*faster-whisper*" -name "model.bin" 2>/dev/null | head -3 | tr "\n" " ")"
     mkdir -p /opt/data/.cache 2>/dev/null
-    cp -a /root/.cache/huggingface /opt/data/.cache/ 2>/dev/null
+    cp -a /root/.cache/huggingface /opt/data/.cache/ 2>&1 | tail -2
     chmod -R a+rX /opt/data/.cache/huggingface 2>/dev/null
-    du -sh /opt/data/.cache/huggingface 2>/dev/null' > /tmp/stt-cache.out 2>&1
+    echo "stt-cache: after copy $(du -sh /opt/data/.cache/huggingface 2>/dev/null)"' > /tmp/stt-cache.out 2>&1
   stt_rc=$?
   set -e
   if [ "$stt_rc" -eq 0 ]; then
-    echo "stt-cache: copied from the image $(tail -1 /tmp/stt-cache.out 2>/dev/null) (copy, chmod a+rX)" | tee -a .hermes-memory/logs/boot.log
+    echo "stt-cache: copy from the image done rc=0 (copy, chmod a+rX)" | tee -a .hermes-memory/logs/boot.log
   else
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-cache: copy failed rc=$stt_rc (boot continues; voice may need a download)" | tee -a .hermes-memory/logs/boot.log
-    tail -3 /tmp/stt-cache.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-cache: copy rc=$stt_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
   fi
+  sed -n '1,6p' /tmp/stt-cache.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
 fi
+# Offline only when the cache is actually there (owner via main 2026-12-17): the first version set
+# HF_HUB_OFFLINE=1 unconditionally and, with an empty cache, turned a slow download into a hard
+# LocalEntryNotFoundError - voice failed instead of merely being rate-limited.
+if [ -d "$STT_CACHE/hub" ]; then STT_OFFLINE=1; else STT_OFFLINE=0; fi
+echo "stt-cache: host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1) offline=$STT_OFFLINE" | tee -a .hermes-memory/logs/boot.log
 
 docker run --rm --name hermes-live \
   --user hermes \
@@ -245,7 +250,7 @@ docker run --rm --name hermes-live \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
   -e HF_HOME=$DATA_DIR/.cache/huggingface \
-  -e HF_HUB_OFFLINE=1 \
+  -e HF_HUB_OFFLINE=$STT_OFFLINE \
   -v "$(pwd)/.hermes-memory:$DATA_DIR" \
   -v "$(pwd)/outbox:$DATA_DIR/outbox" \
   -v /tmp/empty-sudoers:/etc/sudoers.d/hermes:ro \
