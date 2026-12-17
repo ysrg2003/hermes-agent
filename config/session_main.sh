@@ -579,16 +579,25 @@ selftest_run() {
 # motivated it. No PAT, no lookup, no read - the line says which.
 mkdir -p .hermes-memory/logs
 if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
-  ( PREV_RUN=$(curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT:-}" \
+  ( PREV_LIST=$(curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT:-}" \
         "https://api.github.com/repos/${GITHUB_REPO}/actions/workflows/hermes.yml/runs?per_page=20" 2>/dev/null \
         | jq -r --arg cur "${GITHUB_RUN_ID:-}" \
-            '[.workflow_runs[] | select((.id|tostring) != $cur) | select(.status=="completed")] | .[0].id // empty' 2>/dev/null)
-    if [ -n "${PREV_RUN:-}" ]; then
-      echo "joblog: previous completed run is $PREV_RUN (this run ${GITHUB_RUN_ID:-unknown})"
-      fetch_job_log "$PREV_RUN" ".hermes-memory/logs/selftest-run-$PREV_RUN.log" || true
-      grep -aE "PASS |FAIL |SKIP |SUMMARY|file-identity" ".hermes-memory/logs/selftest-run-$PREV_RUN.log" 2>/dev/null | tail -20 || true
+            '[.workflow_runs[] | select((.id|tostring) != $cur) | select(.status=="completed")] | .[0:6] | .[].id' 2>/dev/null)
+    # A completed run can still have no job at all - a queued successor cancelled before it
+    # started is exactly that - so the newest completed run is not necessarily readable. Walk
+    # back until one of them actually yields a live-session job (first live use, 2026-12-17:
+    # #297 picked #296, which never started, and stopped there).
+    FETCHED=""
+    for PREV_RUN in $(printf '%s' "${PREV_LIST:-}"); do
+      echo "joblog: trying previous run $PREV_RUN (this run ${GITHUB_RUN_ID:-unknown})"
+      if fetch_job_log "$PREV_RUN" ".hermes-memory/logs/selftest-run-$PREV_RUN.log"; then
+        FETCHED="$PREV_RUN"; break
+      fi
+    done
+    if [ -n "$FETCHED" ]; then
+      grep -aE "PASS |FAIL |SKIP |SUMMARY|file-identity" ".hermes-memory/logs/selftest-run-$FETCHED.log" 2>/dev/null | tail -20 || true
     else
-      echo "joblog: no previous completed run found; historical read skipped"
+      echo "joblog: no completed run with a live-session job found; historical read skipped"
     fi
   ) 2>&1 | tee -a .hermes-memory/logs/boot.log
   # Liveness (QA via main 2026-12-17): a loop that dies writes nothing, which is indistinguishable
