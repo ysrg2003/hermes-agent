@@ -1016,18 +1016,20 @@ def s_router_client_timeout():
         except Exception:
             return False, {"reason": "loader returned non-numbers: timeout=%r retries=%r "
                                      "cycles=%r" % (val_txt, ret_txt, cyc_txt)}
-        fields = {"timeout": val, "retries": ret, "cycles": cyc,
-                  "worst_case": val * ret, "via": py}
-        if abs(val - 45) > 0.01:
-            return False, dict(fields, reason="client timeout is %ss, wanted 45s" % val)
+        # Our budget is attempts x timeout; the core's ungated primary-transport rebuild can add
+        # one more attempt (NousResearch/hermes-agent#150580), so the ceiling is that plus one.
+        fields = {"timeout": val, "retries": ret, "cycles": cyc, "budget": val * ret,
+                  "ceiling": val * (ret + 1), "via": py}
+        if abs(val - 30) > 0.01:
+            return False, dict(fields, reason="client timeout is %ss, wanted 30s" % val)
         if ret != 2:
             return False, dict(fields, reason="api_max_retries is %d, wanted 2" % ret)
-        if abs(val * ret - 90) > 0.01:
-            return False, dict(fields, reason="attempts x timeout is %ss, wanted 90s"
+        if abs(val * ret - 60) > 0.01:
+            return False, dict(fields, reason="our budget (attempts x timeout) is %ss, wanted 60s"
                                % (val * ret))
         if cyc != 0:
             return False, dict(fields, reason="auto_recovery_cycles is %d, wanted 0 - with it "
-                                             "set the turn can sit far past the 90 s budget" % cyc)
+                                             "set the turn can sit far past the 60 s budget" % cyc)
         return True, fields
     return False, {"reason": "could not ask the loader: %s" % "; ".join(tried)}
 
