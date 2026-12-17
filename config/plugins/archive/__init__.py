@@ -1,3 +1,4 @@
+# self-improve: first gated proposal (proof: suite green afterwards)
 """archive plugin: record the turn's identity, then let notebook_archive decide.
 
 Why a plugin and not the shell hook: the shell-hook payload carries hook_event_name, platform,
