@@ -33,6 +33,9 @@ if not os.path.isdir(HOME):
 LOG = os.path.join(HOME, "logs", "selftest.log")
 PUBLISHED = ["build-model", "light-model", "fast-model", "heavy-model", "vision-model"]
 WS = "/opt/data/workspace"
+# Scratch files live here, never in the workspace root: the session's periodic save commits the
+# repo tree, and a test PDF landed in the public repo that way on 2026-12-17 (owner via main).
+SCRATCH = os.path.join(WS, ".selftest-scratch")
 ROUTER = os.environ.get("SELFTEST_ROUTER", "http://127.0.0.1:4000/v1")
 ROUTER_KEY = os.environ.get("FREE_LLM_API_KEY") or "free-llm"
 STAMP = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -188,7 +191,7 @@ def s_cairo_time():
 
 
 def s_file_tool(token):
-    path = "/tmp/selftest-file-%s.txt" % token
+    path = os.path.join(SCRATCH, "file-%s.txt" % token)
     try:
         os.path.exists(path) and os.remove(path)
     except Exception:
@@ -202,7 +205,7 @@ def s_file_tool(token):
 
 
 def s_multi_step(token):
-    path = "/tmp/selftest-steps-%s.txt" % token
+    path = os.path.join(SCRATCH, "steps-%s.txt" % token)
     try:
         os.path.exists(path) and os.remove(path)
     except Exception:
@@ -248,7 +251,7 @@ def s_doc(token):
     a text layer and asks for the word inside it, so it fails if the converter is missing, if
     the tool chain is broken, or if the model never opens the file.
     """
-    path = os.path.join(WS, "selftest-doc-%s.pdf" % token)
+    path = os.path.join(SCRATCH, "doc-%s.pdf" % token)
     word = "ZAMZAM"
     try:
         _mini_pdf(path, "The secret word is %s." % word)
@@ -287,7 +290,7 @@ def s_stt():
     if not exe:
         return False, {"reason": "no espeak-ng in the image, so speech in/words out cannot be "
                                  "checked (a tone would only prove the decoder)"}
-    path = "/tmp/selftest-stt-speech.wav"
+    path = os.path.join(SCRATCH, "stt-speech.wav")
     try:
         p = subprocess.run([exe, "-w", path, "-s", "150", phrase],
                            capture_output=True, text=True, timeout=60)
@@ -507,6 +510,10 @@ def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     print("%s === selftest start (%d scenarios)%s" % (STAMP, len(SCENARIOS),
                                                       " only=" + only if only else ""), flush=True)
+    try:
+        os.makedirs(SCRATCH, exist_ok=True)
+    except Exception:
+        pass
     emit("INFO", "profile", **ensure_profile())
     passed = failed = skipped = 0
     results = {}
