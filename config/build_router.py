@@ -1485,6 +1485,12 @@ def discover_all():
         # while plain-prompt answered in 18.4s, errors.log carrying httpcore.ReadTimeout
         # and httpx.ReadTimeout). stream_timeout caps the streaming read, and the retries
         # let the proxy walk to the next rung itself instead of handing the stall back.
+        # Router-level wall for one attempt. It is 45 to match the client's
+        # providers.free-router.request_timeout_seconds (gateway_config.sh), so the two layers
+        # agree instead of differing by a few seconds.
+        # worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, the
+        # core retry is the second (agent.api_max_retries=2, same file). Change one of the three
+        # numbers and this line is wrong - change it too.
         "  timeout: %s" % os.environ.get("ROUTER_TIMEOUT", "45"),
         # Kill switch: ROUTER_STREAM_TIMEOUT=0 omits the key entirely, so a proxy that does not
         # accept it can be brought back with an env change instead of a code push.
