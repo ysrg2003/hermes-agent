@@ -550,12 +550,15 @@ selftest_run() {
 if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
   # Liveness (QA via main 2026-12-17): a loop that dies writes nothing, which is indistinguishable
   # from a loop that has not come due. Every cycle announces itself, and the exit is recorded.
-  ( echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop started interval=7200s first_run=+45s" \
+  # Interval 1200s, not 7200s (owner via main 2026-12-17): no session here has lived two hours, so
+  # a two-hour loop was coverage that never happened - one boot run per session and nothing else.
+  # Twenty minutes gives a normal session two or three real runs, and the boot run stays.
+  ( echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop started interval=1200s first_run=+45s" \
       >> .hermes-memory/logs/selftest.log
     sleep 45; selftest_run
     n=1
     while true; do
-      sleep 7200
+      sleep 1200
       n=$((n + 1))
       echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop tick $n" >> .hermes-memory/logs/selftest.log
       selftest_run
