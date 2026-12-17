@@ -139,6 +139,40 @@ while true; do
         # project folders (minus runtime home/outbox) + only the
         # non-secret memory subpaths. Runtime state (state.db, caches,
         # locks, session stores) is gitignored and never staged.
+        # A self-improve gate in flight owns one file (owner via main 2026-12-17): a save that
+        # commits it turns half-finished work into "chore(hermes): periodic memory save", which is
+        # how a comment patch to config/build_router_next.py entered history unnamed. If the lock
+        # names a live pid, skip the repo commit. If it names a dead one, restore the backup the
+        # lock carries and say so, rather than commit whatever is on disk.
+        _gate_lock="${HOME}/self-improve/gate.lock"
+        _gate_busy=0
+        _gate_pid=""
+        if [ -f "$_gate_lock" ]; then
+          _gate_pid=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('pid',''))" "$_gate_lock" 2>/dev/null)
+          if [ -n "$_gate_pid" ] && kill -0 "$_gate_pid" 2>/dev/null; then
+            _gate_busy=1
+            echo "tick: self-improve gate in flight pid=$_gate_pid, repo commit skipped"
+          else
+            python3 - "$_gate_lock" <<'PYRESTORE'
+import json, os, shutil, sys
+lock = sys.argv[1]
+try:
+    d = json.load(open(lock))
+    target = d.get("target") or ""
+    bdir = d.get("backup_dir") or ""
+    src = os.path.join(bdir, os.path.basename(target)) if bdir and target else ""
+    if src and os.path.exists(src):
+        shutil.copy2(src, target)
+        print("save-loop: stale gate lock pid=%s restored %s from %s" % (d.get("pid"), target, bdir))
+    else:
+        print("save-loop: stale gate lock, backup missing for %s" % (target,))
+except Exception as exc:
+    print("save-loop: stale gate lock unreadable: %r" % (exc,))
+PYRESTORE
+            rm -f "$_gate_lock"
+          fi
+        fi
+        if [ "$_gate_busy" = "0" ]; then
         timeout 120 git add -A -- . ":(exclude).hermes-memory" ":(exclude)outbox" 2>&1
         if ! git diff --staged --quiet; then
           git config user.name "Hermes Agent"
@@ -152,6 +186,7 @@ while true; do
           echo "tick: committed and pushed $(git rev-parse --short HEAD 2>/dev/null)"
         else
           echo "tick: no repo-root changes to commit (.hermes-memory goes to the vault sync below)"
+        fi
         fi
         # Private vault repo (hermes-agent-vault): full state mirror -
         # state.db, memories, session logs, credentials registry.
