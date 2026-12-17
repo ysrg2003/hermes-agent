@@ -517,6 +517,27 @@ PYCONV
 # It runs inside the container because that is where `hermes` lives, it is backgrounded so a slow
 # provider can never hold the session open, and every model call it makes is a CLI one-shot, so
 # nothing it does can reach his chat. A scenario that fails writes FAIL and the suite moves on.
+# Full job logs, fetched with the PAT the runner already holds (owner via main 2026-12-17). The
+# console window is a few thousand characters and the vault delivery was broken, so a finished
+# run's verdicts were unreachable even though they existed. The logs endpoint returns a zip
+# redirect, so this downloads and unzips it. The PAT never leaves the runner.
+fetch_job_log() {   # $1 = run id, $2 = output file
+  [ -n "${1:-}" ] || { echo "joblog: no run id, skipped"; return 1; }
+  [ -n "${MY_GITHUB_PAT:-}" ] || { echo "joblog: MY_GITHUB_PAT not set, skipped"; return 1; }
+  jid=$(curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
+        "https://api.github.com/repos/${GITHUB_REPO}/actions/runs/$1/jobs?per_page=20" 2>/dev/null \
+        | jq -r '[.jobs[] | select(.name | test("live-session|build"; "i"))] | .[0].id // empty' 2>/dev/null)
+  [ -n "$jid" ] || { echo "joblog: no job id for run $1"; return 1; }
+  if curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
+       "https://api.github.com/repos/${GITHUB_REPO}/actions/jobs/${jid}/logs" -o "/tmp/joblog-$1.zip" 2>/dev/null; then
+    if unzip -p "/tmp/joblog-$1.zip" > "$2" 2>/dev/null; then :; else cp "/tmp/joblog-$1.zip" "$2"; fi
+    echo "joblog: run $1 job $jid -> $2 ($(wc -c < "$2" | tr -d ' ') bytes)"
+    return 0
+  fi
+  echo "joblog: download FAILED for run $1 job $jid"
+  return 1
+}
+
 selftest_run() {
   # tee, not append (owner via main 2026-12-17): the scenario lines were readable only after a
   # vault push that may never happen, so a finished run could be invisible for hours. With tee they
@@ -533,6 +554,9 @@ selftest_run() {
   # file it failed to push reports nothing. tee puts it in the run console, where nothing can
   # swallow it, and in the log for the record.
   say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: $*" | tee -a .hermes-memory/logs/selftest.log; }
+  # Its own full log too, so a pass can be read back after the session is gone.
+  fetch_job_log "${GITHUB_RUN_ID:-}" ".hermes-memory/logs/selftest-job-${GITHUB_RUN_ID:-unknown}.log" || true
+  grep -aE "PASS |FAIL |SKIP |SUMMARY" ".hermes-memory/logs/selftest-job-${GITHUB_RUN_ID:-unknown}.log" 2>/dev/null | tail -20 || true
   if [ -n "${HERMES_VAULT_PAT:-}" ]; then
     # Same lock the save loop and the shutdown flush take: a vault sync running beside a save
     # tick is a git lock collision, and a collision is how a push ends with no line anywhere.
@@ -549,7 +573,13 @@ selftest_run() {
 # suite's turns run in the selftest profile with the chat credentials blanked in both the
 # profile's .env and the turn's environment, and the no-send scenario fails loudly if a send tool
 # appears in the tool list. Set SELFTEST_ENABLE=0 to keep the suite out of a session.
+# The 02:30Z pass that was cancelled still ran and its lines are in that job's log - the closest
+# thing to a real result from tonight, so it is fetched before this session's own suite runs.
+mkdir -p .hermes-memory/logs
 if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
+  ( fetch_job_log 49959109060 .hermes-memory/logs/selftest-run-49959109060.log
+    grep -aE "PASS |FAIL |SKIP |SUMMARY|file-identity" .hermes-memory/logs/selftest-run-49959109060.log 2>/dev/null | tail -20
+  ) 2>&1 | tee -a .hermes-memory/logs/boot.log
   # Liveness (QA via main 2026-12-17): a loop that dies writes nothing, which is indistinguishable
   # from a loop that has not come due. Every cycle announces itself, and the exit is recorded.
   # Interval 1200s, not 7200s (owner via main 2026-12-17): no session here has lived two hours, so
