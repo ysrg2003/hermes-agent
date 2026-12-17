@@ -887,6 +887,11 @@ if not ok:
 print('archive plugin: enabled in config.yaml (%s)' % why)
 PYEOF
   echo "archive plugin: files in .hermes-memory/plugins/archive: $(ls .hermes-memory/plugins/archive 2>/dev/null | tr '\n' ' ')"
+  # Which file did the edit land in, and is it the one the gateway reads? Print both resolved
+  # paths and the entry count, so "enabled" is never again a claim about a file nobody loaded.
+  echo "archive plugin: TARGET=$TARGET resolved=$(readlink -f "$TARGET" 2>/dev/null) archive_entries=$(grep -c '^ *- *archive$' "$TARGET" 2>/dev/null || echo 0)"
+  echo "archive plugin: data-config=$(readlink -f /opt/data/config.yaml 2>/dev/null || echo absent) memory-config=$(readlink -f .hermes-memory/config.yaml 2>/dev/null || echo absent) same=$([ "$(readlink -f /opt/data/config.yaml 2>/dev/null)" = "$(readlink -f .hermes-memory/config.yaml 2>/dev/null)" ] && echo yes || echo no)"
+  echo "archive plugin: loaded-by-hermes=$(hermes plugins list 2>&1 | grep -ci archive || echo 0)"
   echo "archive plugin: doctor says $(hermes doctor 2>&1 | grep -iE "plugin selection|could not parse|formatting error" | head -1 | cut -c1-160 || echo 'no parse complaint')"
 else
   echo "archive plugin: source missing in repo, not installed"
