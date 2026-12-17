@@ -525,22 +525,20 @@ selftest_run() {
   # inside the runner is lost when the run ends, which is exactly how a whole night of verdicts
   # went unreadable. sync_vault.sh is the proven vault path - it clones/updates the private repo
   # with HERMES_VAULT_PAT and commits the tree - so the suite reuses it instead of inventing a
-  # second push mechanism. The outcome is written into the same log, so "did the push work" is
-  # answered by the log itself rather than inferred later.
+  # Console first, log second (owner via main 2026-12-17): a status line that lives only inside the
+  # file it failed to push reports nothing. tee puts it in the run console, where nothing can
+  # swallow it, and in the log for the record.
+  say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: $*" | tee -a .hermes-memory/logs/selftest.log; }
   if [ -n "${HERMES_VAULT_PAT:-}" ]; then
     # Same lock the save loop and the shutdown flush take: a vault sync running beside a save
-    # tick is a git lock collision, and a collision is how a push ends with no line in the log it
-    # was pushing.
+    # tick is a git lock collision, and a collision is how a push ends with no line anywhere.
     if flock -w 90 /tmp/git_sync.lock -c "bash config/sync_vault.sh" >/tmp/vault_push.out 2>&1; then
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log pushed to the vault" \
-        >> .hermes-memory/logs/selftest.log
+      say "log pushed to the vault"
     else
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log push FAILED rc=$? $(tail -2 /tmp/vault_push.out 2>/dev/null | tr '\n' ' ' | cut -c1-160)" \
-        >> .hermes-memory/logs/selftest.log
+      say "log push FAILED rc=$? $(tail -2 /tmp/vault_push.out 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
     fi
   else
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log push skipped, HERMES_VAULT_PAT not set" \
-      >> .hermes-memory/logs/selftest.log
+    say "log push skipped, HERMES_VAULT_PAT not set"
   fi
 }
 # ON by default since the send path is closed structurally (owner via main 2026-12-16): the
@@ -554,13 +552,13 @@ if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
   # a two-hour loop was coverage that never happened - one boot run per session and nothing else.
   # Twenty minutes gives a normal session two or three real runs, and the boot run stays.
   ( echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop started interval=1200s first_run=+45s" \
-      >> .hermes-memory/logs/selftest.log
+      | tee -a .hermes-memory/logs/selftest.log
     sleep 45; selftest_run
     n=1
     while true; do
       sleep 1200
       n=$((n + 1))
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop tick $n" >> .hermes-memory/logs/selftest.log
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop tick $n" | tee -a .hermes-memory/logs/selftest.log
       selftest_run
     done
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop exited after $n ticks" >> .hermes-memory/logs/selftest.log ) &
