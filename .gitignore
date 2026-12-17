@@ -11,3 +11,11 @@ __pycache__/
 node_modules/
 browser-profile/
 .worktrees/
+# Test artifacts must never reach the public repo (owner via main 2026-12-17):
+# the suite wrote a PDF into the workspace root and the session's periodic save
+# committed it here. Scratch files now live in .selftest-scratch/, which is ignored,
+# and the pattern below catches any stray file from an older suite version.
+.selftest-scratch/
+selftest-*.pdf
+selftest-*.txt
+selftest-*.wav
