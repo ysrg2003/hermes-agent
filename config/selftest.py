@@ -970,6 +970,47 @@ def s_router_timeout_placement():
     return True, fields
 
 
+def s_router_client_timeout():
+    """The client timeout must be readable by the loader that applies it, at 60 s.
+
+    Owner via main 2026-12-18. Hermes hands a timeout to its OpenAI client only when
+    hermes_cli.timeouts.get_provider_request_timeout returns a value, so a key written where that
+    loader does not look reads as no timeout at all - which is how the client ended up on the SDK
+    default while an attempt ran to 85.0 s to its first token. This asks the loader itself, in the
+    interpreter that runs Hermes, instead of grepping the yaml: green here means the number
+    reached the code path that gives it to the client.
+
+    What it does NOT prove: that a stalled attempt is actually cut at 60 s. That needs a live slow
+    attempt; this proves the number is where the client reads it.
+    """
+    code = ("from hermes_cli.timeouts import get_provider_request_timeout as g;"
+            "print('value=%r' % (g('free-router'),))")
+    tried = []
+    for py in ("/opt/hermes/.venv/bin/python3", sys.executable, "python3"):
+        if not py:
+            continue
+        try:
+            rc, out = _run([py, "-c", code], timeout=90)
+        except Exception as exc:
+            tried.append("%s raised %s" % (py, type(exc).__name__))
+            continue
+        tried.append("%s rc=%d" % (py, rc))
+        if "value=" not in out:
+            continue
+        val = out.split("value=")[-1].strip().split("\n")[0]
+        if val in ("None", ""):
+            return False, {"reason": "the loader returned no timeout for free-router (%s)"
+                           % "; ".join(tried)}
+        try:
+            got = float(val)
+        except Exception:
+            return False, {"reason": "loader returned a non-number: %r" % val}
+        if abs(got - 60) > 0.01:
+            return False, {"value": got, "reason": "client timeout is %ss, wanted 60s" % got}
+        return True, {"value": got, "via": py}
+    return False, {"reason": "could not ask the loader: %s" % "; ".join(tried)}
+
+
 def s_router_first_token_cap():
     """A first token past the tier cap must be reported, not silently accepted.
 
@@ -1378,6 +1419,7 @@ SCENARIOS = [
     ("router-empty-completion", lambda: s_router_empty_completion()),
     ("router-first-token-cap", lambda: s_router_first_token_cap()),
     ("router-timeout-placement", lambda: s_router_timeout_placement()),
+    ("router-client-timeout", lambda: s_router_client_timeout()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("archive-cleanup", lambda: s_archive_cleanup()),
