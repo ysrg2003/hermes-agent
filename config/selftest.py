@@ -683,6 +683,81 @@ def s_self_improve_gate():
     return True, {"cases": ",".join(seen)}
 
 
+def s_self_improve_gate_e2e():
+    """The whole gate, twice, in a scratch clone: green keeps the change, red puts it back.
+
+    Owner via main 2026-12-17 (QA): the check_patch_targets scenario proves the decision function
+    and nothing else. The gate itself - backup, apply, run, keep-or-restore, the line it writes -
+    was only ever proven by a run in a message. This runs it end to end against a throwaway repo
+    with a stub suite, so it costs nothing, touches no live file, and a regression turns the suite
+    red instead of contradicting a report.
+    """
+    import importlib.util
+    import tempfile
+    saved = {k: os.environ.get(k) for k in ("SELF_IMPROVE_WS", "HOME", "SELF_IMPROVE_SUITE")}
+    results = []
+    try:
+        for name, summary, want_accept in (
+            ("green", "SUMMARY selftest passed=14 failed=0 skipped=0 total=14", True),
+            ("red", "SUMMARY selftest passed=13 failed=1 skipped=0 total=14", False),
+        ):
+            tmp = tempfile.mkdtemp(prefix="si-e2e-%s-" % name)
+            ws = os.path.join(tmp, "ws")
+            home = os.path.join(tmp, "home")
+            os.makedirs(home, exist_ok=True)
+            target = os.path.join(ws, "config", "plugins", "archive", "__init__.py")
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write("print('archive ok')\n")
+            for cmd in (["git", "init", "-q", ws],
+                        ["git", "-C", ws, "add", "-A"],
+                        ["git", "-C", ws, "-c", "user.email=selftest@local",
+                         "-c", "user.name=selftest", "commit", "-qm", "init"]):
+                subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            before = open(target, encoding="utf-8").read()
+            stub = os.path.join(tmp, "stub_suite.py")
+            with open(stub, "w", encoding="utf-8") as fh:
+                fh.write("#!/usr/bin/env python3\nprint(%r)\n" % summary)
+            os.environ["SELF_IMPROVE_WS"] = ws
+            os.environ["HOME"] = home
+            os.environ["SELF_IMPROVE_SUITE"] = stub
+            spec = importlib.util.spec_from_file_location(
+                "self_improve_e2e_%s" % name, os.path.join(WS, "config", "self_improve.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            prop = {
+                "id": "si-e2e-%s" % name,
+                "target": "config/plugins/archive/__init__.py",
+                "observed": "gate end-to-end", "change": "add a comment line",
+                "proof": summary,
+                "patch": ("--- a/config/plugins/archive/__init__.py\n"
+                          "+++ b/config/plugins/archive/__init__.py\n@@ -1 +1,2 @@\n+# e2e\n"),
+                "new_text": before + "# e2e line\n",
+            }
+            accepted = mod.gate(prop)
+            after = open(target, encoding="utf-8").read()
+            log_path = os.path.join(home, "logs", "self-improve.log")
+            log = open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else ""
+            if bool(accepted) is not want_accept:
+                return False, {"reason": "%s: gate returned %r, wanted accept=%s"
+                                         % (name, accepted, want_accept)}
+            if want_accept and after == before:
+                return False, {"reason": "green: file unchanged after ACCEPTED"}
+            if not want_accept:
+                if after != before:
+                    return False, {"reason": "red: file not restored byte-identical"}
+                if summary not in log:
+                    return False, {"reason": "red: log does not name the suite line it was judged on"}
+            results.append("%s=%s" % (name, "accepted+changed" if want_accept else "refused+restored"))
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return True, {"cases": ",".join(results)}
+
+
 def s_cron_doctor():
     """rc plus the finding lines. The tail alone is a pointer to evidence nobody kept: the
     2026-12-17 pass failed with "Review the findings above" and the findings were never
@@ -731,6 +806,7 @@ SCENARIOS = [
     ("vision", lambda: s_vision()),
     ("stt", lambda: s_stt()),
     ("self-improve-gate", lambda: s_self_improve_gate()),
+    ("self-improve-gate-e2e", lambda: s_self_improve_gate_e2e()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("router-aliases", lambda: s_router_aliases()),
