@@ -77,4 +77,7 @@ jobs:
           rc=$?
           echo "validate_exit=$rc"
           { echo '```'; cat /tmp/val.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+          # The tick has to mean the verdict (owner via main 2026-12-17): the validator already
+          # returns non-zero on INVALID, so ending with a literal 0 made every green run on this
+          # workflow evidence of nothing.
+          exit "$rc"
