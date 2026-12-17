@@ -518,7 +518,10 @@ selftest_run() {
   # second push mechanism. The outcome is written into the same log, so "did the push work" is
   # answered by the log itself rather than inferred later.
   if [ -n "${HERMES_VAULT_PAT:-}" ]; then
-    if bash config/sync_vault.sh >/tmp/vault_push.out 2>&1; then
+    # Same lock the save loop and the shutdown flush take: a vault sync running beside a save
+    # tick is a git lock collision, and a collision is how a push ends with no line in the log it
+    # was pushing.
+    if flock -w 90 /tmp/git_sync.lock -c "bash config/sync_vault.sh" >/tmp/vault_push.out 2>&1; then
       echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log pushed to the vault" \
         >> .hermes-memory/logs/selftest.log
     else
