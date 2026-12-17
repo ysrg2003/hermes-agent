@@ -288,7 +288,11 @@ def _keep_first_models(chain, n):
 
 def _tier_timeout(tier_name):
     """Seconds a single attempt gets for this tier, from the measured shapes."""
-    defaults = {"light": 20, "fast": 20, "heavy": 45}
+    # light/fast 30, not 20 (owner via main 2026-12-17): a healthy light attempt was measured at
+    # 15.2 s to first token, so 20 left five seconds of margin and a cap that cuts healthy calls
+    # is worse than the stall it prevents - every cut becomes a retry and the turn gets slower
+    # while looking busier. 30 s is still less than half the 79.5 s stall.
+    defaults = {"light": 30, "fast": 30, "heavy": 45}
     env_name = "ROUTER_TIMEOUT_%s" % str(tier_name).upper()
     try:
         return int(os.environ.get(env_name, defaults.get(tier_name, 45)))
@@ -1024,7 +1028,7 @@ def discover_all():
                 # stream_timeout both set to 45, so one global number was both too generous for a
                 # light turn and unenforced. A light or fast turn has no business waiting this
                 # long; a heavy model doing real work may. Numbers come from the measurements, not
-                # from taste: light/fast 20 s, heavy 45 s, env-overridable.
+                # from taste: light/fast 30 s, heavy 45 s, env-overridable.
                 f"      timeout: %s" % _tier_timeout(t),
             ]
             if provider == "cloudflare-ai":
