@@ -573,12 +573,23 @@ selftest_run() {
 # suite's turns run in the selftest profile with the chat credentials blanked in both the
 # profile's .env and the turn's environment, and the no-send scenario fails loudly if a send tool
 # appears in the tool list. Set SELFTEST_ENABLE=0 to keep the suite out of a session.
-# The 02:30Z pass that was cancelled still ran and its lines are in that job's log - the closest
-# thing to a real result from tonight, so it is fetched before this session's own suite runs.
+# Every boot reads the previous pass's verdicts (owner via main 2026-12-17): a cancelled session
+# still ran its suite, and its lines exist only in that job's log. The run id is looked up rather
+# than written down, so this keeps working for every future boot and not just the one that
+# motivated it. No PAT, no lookup, no read - the line says which.
 mkdir -p .hermes-memory/logs
 if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
-  ( fetch_job_log 49959109060 .hermes-memory/logs/selftest-run-49959109060.log
-    grep -aE "PASS |FAIL |SKIP |SUMMARY|file-identity" .hermes-memory/logs/selftest-run-49959109060.log 2>/dev/null | tail -20
+  ( PREV_RUN=$(curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT:-}" \
+        "https://api.github.com/repos/${GITHUB_REPO}/actions/workflows/hermes.yml/runs?per_page=20" 2>/dev/null \
+        | jq -r --arg cur "${GITHUB_RUN_ID:-}" \
+            '[.workflow_runs[] | select((.id|tostring) != $cur) | select(.status=="completed")] | .[0].id // empty' 2>/dev/null)
+    if [ -n "${PREV_RUN:-}" ]; then
+      echo "joblog: previous completed run is $PREV_RUN (this run ${GITHUB_RUN_ID:-unknown})"
+      fetch_job_log "$PREV_RUN" ".hermes-memory/logs/selftest-run-$PREV_RUN.log" || true
+      grep -aE "PASS |FAIL |SKIP |SUMMARY|file-identity" ".hermes-memory/logs/selftest-run-$PREV_RUN.log" 2>/dev/null | tail -20 || true
+    else
+      echo "joblog: no previous completed run found; historical read skipped"
+    fi
   ) 2>&1 | tee -a .hermes-memory/logs/boot.log
   # Liveness (QA via main 2026-12-17): a loop that dies writes nothing, which is indistinguishable
   # from a loop that has not come due. Every cycle announces itself, and the exit is recorded.
