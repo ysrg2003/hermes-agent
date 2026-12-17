@@ -723,13 +723,17 @@ fi
 # writes one line to .hermes-memory/logs/self-improve.log either way. Guarded and non-fatal: a
 # gate failure prints its rc and the boot continues. It is silent only if it did not run.
 set +e
+docker exec -i hermes-live python3 /opt/data/workspace/config/self_improve.py --derive \
+  > /tmp/self-improve-derive.out 2>&1
+si_d_rc=$?
 docker exec -i hermes-live python3 /opt/data/workspace/config/self_improve.py --run \
-  > /tmp/self-improve.out 2>&1
+  >> /tmp/self-improve-derive.out 2>&1
 si_rc=$?
+cat /tmp/self-improve-derive.out >> /tmp/self-improve.out 2>/dev/null || true
 set -e
 sed -n '1,12p' /tmp/self-improve.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
-if [ "$si_rc" -ne 0 ]; then
-  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) self-improve: gate rc=$si_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
+if [ "$si_rc" -ne 0 ] || [ "$si_d_rc" -ne 0 ]; then
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) self-improve: derive rc=$si_d_rc gate rc=$si_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
 fi
 
 if [ "$st" = "true" ]; then
