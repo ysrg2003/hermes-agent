@@ -128,10 +128,32 @@ def _req_id(kwargs):
     return kwargs.get("litellm_call_id") or "-"
 
 
+TIMINGS_FILE = os.environ.get("TOOL_TIMINGS_LOG") or os.path.join(
+    os.environ.get("REPO_DIR") or "/opt/data/workspace",
+    ".hermes-memory", "logs", "tool-timings.log")
+
+
+def _to_timings(line):
+    """Append the same line to the timings file the tool hooks write to.
+
+    Owner via main 2026-12-17: the console line was only readable inside the run log, so a
+    stalled provider read and a stalled tool call could not be put on one timeline. One file,
+    one clock, both sides. Never raises.
+    """
+    try:
+        os.makedirs(os.path.dirname(TIMINGS_FILE), exist_ok=True)
+        with open(TIMINGS_FILE, "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), line))
+    except Exception as exc:
+        print("router-timings: cannot write %s: %r" % (TIMINGS_FILE, exc), file=sys.stderr, flush=True)
+
+
 def _line(kind, group, extra):
     info = _steps().get(group, {})
-    print("router-fallback: %s group=%s provider=%s key=%s %s" % (
-        kind, group, info.get("provider", "?"), info.get("env_key", "?"), extra), flush=True)
+    line = "router-fallback: %s group=%s provider=%s key=%s %s" % (
+        kind, group, info.get("provider", "?"), info.get("env_key", "?"), extra)
+    print(line, flush=True)
+    _to_timings(line)
 
 
 class FallbackLog(CustomLogger):
