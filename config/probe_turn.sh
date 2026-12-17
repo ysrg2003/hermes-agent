@@ -33,6 +33,12 @@ STATE=.hermes-memory/logs/probe-state.json
 ERRORS=.hermes-memory/logs/errors.log
 CONTAINER=hermes-live
 PLUGIN_IN_CONTAINER=/opt/data/workspace/.hermes-memory/plugins/timings/__init__.py
+# The stamp covers what the probe is measuring, not just the plugin (owner via main 2026-12-17).
+# With the plugin alone, a change to the ladder - router_policy.yaml, build_router.py - left the
+# stamp identical, so the probe skipped and the number it was supposed to compare never moved.
+# All three files are hashed; a policy change now triggers exactly one fresh measurement and a
+# plain reboot still costs nothing.
+STAMP_FILES="/opt/data/workspace/.hermes-memory/plugins/timings/__init__.py /opt/data/workspace/config/router_policy.yaml /opt/data/workspace/config/build_router.py"
 MODEL=${PROBE_MODEL:-light-model}
 PROBE_TIMEOUT=${PROBE_TIMEOUT:-180}
 PROBE_MAX_ATTEMPTS=${PROBE_MAX_ATTEMPTS:-2}
@@ -87,14 +93,14 @@ PY
 
 # The hash is of the plugin the container actually loads, not the repo copy: a probe that proved
 # the wrong file would let a broken install pass.
-PLUGIN_MD5=$(docker exec "$CONTAINER" md5sum "$PLUGIN_IN_CONTAINER" 2>/dev/null | awk '{print $1}')
-[ -n "$PLUGIN_MD5" ] || loud_fail "reason=plugin-not-found path=$PLUGIN_IN_CONTAINER"
+PLUGIN_MD5=$(docker exec "$CONTAINER" sh -c 'for f in '"$STAMP_FILES"'; do md5sum "$f" 2>/dev/null || echo "MISSING $f"; done' 2>/dev/null | md5sum | awk '{print $1}')
+[ -n "$PLUGIN_MD5" ] || loud_fail "reason=stamp-unavailable paths=$STAMP_FILES"
 
 read -r PREV_MD5 PREV_ATTEMPTS PREV_RESULT PREV_REASON PREV_AT <<< "$(read_state)"
 case "$PREV_ATTEMPTS" in ''|*[!0-9]*) PREV_ATTEMPTS=0 ;; esac
 
 if [ "$PREV_MD5" = "$PLUGIN_MD5" ] && [ "$PREV_RESULT" = "pass" ]; then
-  note "skip reason=already-proven plugin=$PLUGIN_MD5 at=${PREV_AT:-?}"
+  note "skip reason=already-proven stamp=$PLUGIN_MD5 covers=plugin+policy+builder at=${PREV_AT:-?}"
   exit 0
 fi
 if [ "$PREV_MD5" = "$PLUGIN_MD5" ] && [ "$PREV_RESULT" = "fail" ] && [ "$PREV_ATTEMPTS" -ge "$PROBE_MAX_ATTEMPTS" ]; then
@@ -111,7 +117,7 @@ else
 fi
 
 BEFORE=$(cat "$LOG" 2>/dev/null | wc -l)
-note "run attempt=$ATTEMPT plugin=$PLUGIN_MD5 model=$MODEL timeout=${PROBE_TIMEOUT}s prev_result=${PREV_RESULT} prev_attempts=$PREV_ATTEMPTS"
+note "run attempt=$ATTEMPT stamp=$PLUGIN_MD5 covers=plugin+policy+builder model=$MODEL timeout=${PROBE_TIMEOUT}s prev_result=${PREV_RESULT} prev_attempts=$PREV_ATTEMPTS"
 
 # -Q and --format text: one turn, no banner, no tool previews, and it exits instead of opening a
 # TUI. HERMES_PROBE=1 is what stamps the lines probe=1.
