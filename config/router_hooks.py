@@ -201,7 +201,89 @@ def _line(kind, group, extra):
     _to_timings(line)
 
 
+def _empty_completion(response_obj):
+    """True when a 200 carries no content at all.
+
+    Owner via main 2026-12-17: the vision scenario failed with "http=200 ... reply= verdict=bot
+    broken (HTTP 200, empty answer)" from nvidia/nemotron-3.5-super-vl. A completion with no
+    content is not an answer, so the router must treat it as a failed rung and move on - the same
+    way it treats a 429 or a 400 - instead of handing the caller an empty string and counting the
+    deployment as healthy. Written against the response shapes litellm actually returns
+    (choices[0].message.content, or a dict with the same keys); anything it cannot read is NOT
+    called empty, so an unusual shape can never fail a good rung.
+    """
+    try:
+        choices = None
+        if isinstance(response_obj, dict):
+            choices = response_obj.get("choices")
+        else:
+            choices = getattr(response_obj, "choices", None)
+        if not choices:
+            return False
+        first = choices[0]
+        msg = first.get("message") if isinstance(first, dict) else getattr(first, "message", None)
+        content = None
+        if isinstance(msg, dict):
+            content = msg.get("content")
+        elif msg is not None:
+            content = getattr(msg, "content", None)
+        if content is None:
+            text = first.get("text") if isinstance(first, dict) else getattr(first, "text", None)
+            content = text
+        if content is None:
+            return False
+        if isinstance(content, str):
+            return content.strip() == ""
+        if isinstance(content, list):
+            return all((c.get("text") or "").strip() == "" for c in content if isinstance(c, dict))
+        return False
+    except Exception:
+        return False
+
+
 class FallbackLog(CustomLogger):
+    async def async_post_call_success_hook(self, data, user_api_key_dict, response):
+        """Turn an empty 200 into a failure the router can act on.
+
+        This is the only place a response can be inspected before the caller sees it. It writes
+        the FAIL line (so the empty answer is visible with its group and key), asks the router to
+        cool the deployment when that API is reachable, and raises so the request does not come
+        back as a successful empty string. The raise is what the proxy's own error path sees;
+        whether that path walks to the next rung is what the next boot measures - I am not going
+        to claim failover works until a log shows it.
+        """
+        try:
+            if not _empty_completion(response):
+                return response
+        except Exception:
+            return response
+        try:
+            group = "?"
+            try:
+                group = (data or {}).get("model") or "?"
+            except Exception:
+                pass
+            line = "router-req: EMPTY group=%s status=ok-but-empty reason=empty-completion" % group
+            print(line, flush=True)
+            _to_timings(line)
+            try:
+                from litellm.proxy.proxy_server import llm_router as _router  # noqa
+                deployments = getattr(_router, "get_model_list", lambda: [])() or []
+                for d in deployments:
+                    if (d.get("model_name") or "") == group:
+                        _router.cooldown_deployment(model_name=group)
+                        break
+            except Exception as exc:
+                print("router-req: cooldown for empty answer unavailable (%r)" % (exc,), flush=True)
+            from litellm.exceptions import APIError as _APIError  # noqa
+            raise _APIError(status_code=502, message="empty completion from %s" % group,
+                            llm_provider="router", model=group)
+        except Exception as exc:
+            if type(exc).__name__ == "APIError":
+                raise
+            print("router-req: empty-check hook error %r" % (exc,), flush=True)
+        return response
+
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         """The request leaving.
 
