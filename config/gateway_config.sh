@@ -766,3 +766,58 @@ PYEOF
 else
   echo "guard plugin: source missing in repo, not installed"
 fi
+# archive plugin (owner via main 2026-12-17). The archive shell hook cannot do this job: its
+# payload carries no chat or sender identity, so notebook_archive's gate refused every turn with
+# reason=no-chat-identity and the notebook stayed empty. The plugin runs inside the gateway,
+# records session_id -> chat id on pre_llm_call and decides on post_llm_call, then hands the
+# composed payload to config/notebook_archive.py, so the gate and the archive code are unchanged.
+# Console first: one line here and one per session from the plugin itself.
+ARCHIVE_SRC=config/plugins/archive
+if [ -f "$ARCHIVE_SRC/__init__.py" ]; then
+  mkdir -p .hermes-memory/plugins/archive
+  cp "$ARCHIVE_SRC/plugin.yaml" "$ARCHIVE_SRC/__init__.py" .hermes-memory/plugins/archive/
+  python3 - "$TARGET" archive <<'PYEOF'
+import sys
+path, name = sys.argv[1], sys.argv[2]
+lines = open(path, encoding='utf-8').read().split('\n')
+try:
+    start = next(i for i, l in enumerate(lines) if l.strip() == 'plugins:' and not l.startswith(' '))
+except StopIteration:
+    lines += ['', 'plugins:', '  enabled:', '  - ' + name]
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('%s plugin: added a plugins: block with %s enabled' % (name, name))
+    sys.exit(0)
+end = len(lines)
+for i in range(start + 1, len(lines)):
+    l = lines[i]
+    if l and not l.startswith(' ') and not l.startswith('-'):
+        end = i
+        break
+block = lines[start:end]
+names = [l.strip().lstrip('- ').strip() for l in block if l.strip().startswith('- ')]
+if name in names:
+    print('%s plugin: already enabled in config.yaml (%s)' % (name, ', '.join(names)))
+else:
+    ins = None
+    for i, l in enumerate(block):
+        if l.strip().startswith('- '):
+            ins = i + 1
+    if ins is not None:
+        block.insert(ins, '  - ' + name)
+    else:
+        placed = False
+        for i, l in enumerate(block):
+            if l.strip() == 'enabled:':
+                block.insert(i + 1, '  - ' + name)
+                placed = True
+                break
+        if not placed:
+            block += ['  enabled:', '  - ' + name]
+    lines[start:end] = block
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('%s plugin: enabled in config.yaml (%s)' % (name, ', '.join(names + [name])))
+PYEOF
+  echo "archive plugin: files in .hermes-memory/plugins/archive: $(ls .hermes-memory/plugins/archive 2>/dev/null | tr '\n' ' ')"
+else
+  echo "archive plugin: source missing in repo, not installed"
+fi
