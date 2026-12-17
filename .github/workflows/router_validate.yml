@@ -5,11 +5,6 @@ name: router validate
 # no Telegram, no session, nothing touches the bot.
 on:
   workflow_dispatch:
-    inputs:
-      force_invalid:
-        description: "TEST ONLY - feed the validator a deliberately broken router document so the red path is proven, not assumed. Leave false for a real check."
-        required: false
-        default: "false"
 
 permissions:
   contents: read
@@ -39,32 +34,6 @@ jobs:
           echo "--- generated ---" >> /tmp/gen.log
           wc -l /tmp/dynamic_router.yaml >> /tmp/gen.log 2>&1
           { echo '```'; cat /tmp/gen.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Corrupt the document on purpose (test only)
-        if: ${{ inputs.force_invalid == 'true' }}
-        run: |
-          set -e
-          python3 - <<'PYEOF'
-          import yaml
-          path = "/tmp/dynamic_router.yaml"
-          doc = yaml.safe_load(open(path))
-          # Remove one deployment from every fallback map, so that deployment has no rung left.
-          # Emptying the lists is NOT enough: the validator checks which names appear as keys, so
-          # an empty list still counts as covered and the first version of this step corrupted
-          # nothing while reporting that it had (run 50111340453 came back VALID).
-          names = [m["model_name"] for m in doc["model_list"]]
-          target = next(n for n in names if n != "last-resort")
-          removed = 0
-          for entry in doc["router_settings"]["fallbacks"]:
-              if target in entry:
-                  entry.pop(target)
-                  removed += 1
-          if not removed:
-              raise SystemExit("corruption did not remove %s from any fallback map" % target)
-          with open(path, "w", encoding="utf-8") as fh:
-              yaml.safe_dump(doc, fh, sort_keys=False)
-          print("force_invalid: %s removed from %d fallback maps" % (target, removed))
-          PYEOF
-
       - name: Parse and load it the way the gateway does
         run: |
           set +e
