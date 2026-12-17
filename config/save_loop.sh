@@ -149,13 +149,17 @@ while true; do
           # completes the history first. rc captured before any echo so the
           # log line shows the REAL exit code (echo clobbers $?).
           { timeout 120 git fetch --update-shallow origin main 2>&1 || timeout 180 git fetch --unshallow origin main 2>&1; } && timeout 120 git rebase --autostash -X ours origin/main 2>&1 && timeout 180 git push origin HEAD:main 2>&1 || { rc=$?; echo "PUSH FAILED rc=$rc"; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | save-loop | push failed rc=$rc" >> .hermes-memory/session-logs/errors.log; }
-          echo "tick: committed and pushed"
+          echo "tick: committed and pushed $(git rev-parse --short HEAD 2>/dev/null)"
         else
           echo "tick: no repo-root changes to commit (.hermes-memory goes to the vault sync below)"
         fi
         # Private vault repo (hermes-agent-vault): full state mirror -
         # state.db, memories, session logs, credentials registry.
-        timeout 240 bash config/sync_vault.sh 2>&1 || echo "vault sync rc=$?"
+        if timeout 240 bash config/sync_vault.sh 2>&1; then
+          echo "tick: vault sync ok"
+        else
+          echo "tick: vault sync FAILED rc=$?"
+        fi
       ' 2>&1 || echo "tick: git_sync lock busy, save skipped this tick"
       touch "$MARKER"
     fi
@@ -167,5 +171,8 @@ while true; do
       export BROWSER_PROFILE_DIR="$(pwd)/.hermes-memory/browser-profile"
     fi
     timeout 180 bash config/browser.sh save 2>&1 || echo "profile save rc=$?"
-  } >> "$SAVELOG" 2>&1
+  # Console first, log second (owner via main 2026-12-17): this log lives under session-logs,
+  # which the vault excludes and the run console never saw, so a dead loop and a healthy quiet
+  # loop looked identical from outside. tee puts every tick in the run console too.
+  } 2>&1 | tee -a "$SAVELOG"
 done
