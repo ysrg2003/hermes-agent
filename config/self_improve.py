@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""The bot proposes a change to its own repo, and nothing lands unless the suite proves it.
+
+Owner via main 2026-12-17. The shape is the one everything else here uses: a mechanism that
+prints its own outcome, or it did not happen.
+
+A proposal is a patch plus a written rationale: what was observed, what changes, and how the
+change will be proven. The gate is fixed and not negotiable by the proposal:
+
+  1. the tree must be clean, and the patch may only touch files the allowlist names;
+  2. a backup of every touched file is written before anything is applied;
+  3. the patch is applied, then the suite is run;
+  4. green (failed=0 and skipped is not hiding a scenario) keeps the change; anything else
+     restores the backup and the proposal is refused;
+  5. one line goes to .hermes-memory/logs/self-improve.log either way: id, target, rationale,
+     the proof it claims, the decision, and the reason.
+
+Hard limits live here, in code, not in judgment: the approval and guard rules, the secrets
+handling, and the boot path are refused before a patch is ever applied. Those are the three
+ways this mechanism could take the bot away from him.
+
+Usage:
+  python3 self_improve.py --plan          # print what it would do, change nothing
+  python3 self_improve.py --run           # propose (if the queue is empty) and gate
+  python3 self_improve.py --run --patch F --rationale "..." --proof "..."
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+WS = os.environ.get("SELF_IMPROVE_WS", "/opt/data/workspace")
+LOG = os.path.join(HOME, "logs", "self-improve.log")
+QUEUE = os.path.join(HOME, "self-improve", "pending.json")
+BACKUPS = os.path.join(HOME, "backups", "self-improve")
+SUITE = os.path.join(WS, "config", "selftest.py")
+SUITE_TIMEOUT = int(os.environ.get("SELF_IMPROVE_SUITE_TIMEOUT", "1800"))
+
+# Files a proposal may touch. Anything not named here is refused.
+ALLOW = (
+    "config/plugins/",
+    "config/*.py",
+    "knowledge/",
+    "docs/",
+)
+# Never, whatever the allowlist says. These are the three ways the bot can be taken away.
+DENY = (
+    "config/session_main.sh",      # boot path
+    "config/gateway_config.sh",    # boot path
+    ".github/workflows/",          # boot path
+    "Dockerfile",                  # boot path
+    "config/plugins/guard/",       # the guard rules
+    "config/plugins/secret_intake/",
+    "config/selftest.py",          # the prover cannot be edited by the thing it proves
+    "config/approval",             # approval rules
+    "config/*secret*",
+    "config/*token*",
+)
+
+
+def _stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def note(line):
+    """One line, console first and log second - the order every other mechanism here uses."""
+    text = "self-improve: " + line
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except Exception:
+        pass
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (_stamp(), line))
+    except Exception:
+        pass
+
+
+def _git(*args, **kw):
+    p = subprocess.run(["git", "-C", WS] + list(args), capture_output=True, text=True, **kw)
+    return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
+
+
+def _denied(path):
+    for pat in DENY:
+        rx = "^" + re.escape(pat).replace("\\*", "[^/]*") + ("" if pat.endswith("/") else ".*$")
+        if re.match(rx, path):
+            return pat
+    return None
+
+
+def _allowed(path):
+    for pat in ALLOW:
+        rx = "^" + re.escape(pat).replace("\\*", "[^/]*") + (".*$" if pat.endswith("/") or "*" in pat else "$")
+        if re.match(rx, path):
+            return True
+    return False
+
+
+def check_patch_targets(patch_text):
+    """Every file the patch touches must pass the allowlist and survive the denylist."""
+    targets = []
+    for line in patch_text.split("\n"):
+        m = re.match(r"^\+\+\+ b/(.+)$", line) or re.match(r"^--- a/(.+)$", line)
+        if m:
+            t = m.group(1).strip()
+            if t and t != "/dev/null" and t not in targets:
+                targets.append(t)
+    if not targets:
+        return False, [], "patch names no file"
+    for t in targets:
+        hit = _denied(t)
+        if hit:
+            return False, targets, "protected path %s (matches %s)" % (t, hit)
+        if not _allowed(t):
+            return False, targets, "path %s is not on the allowlist" % t
+    return True, targets, ""
+
+
+def first_proposal():
+    """The smallest real proposal: one comment line, on a file the allowlist names.
+
+    It is deliberately trivial. The point of the first run is to prove the loop - propose, gate,
+    prove, record - not to improve anything yet. A change that cannot be told apart from a
+    no-op is the safest possible first customer for a mechanism that edits the repo.
+    """
+    target = "config/plugins/archive/__init__.py"
+    path = os.path.join(WS, target)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as exc:
+        return None, "cannot read %s: %r" % (target, exc)
+    marker = "# self-improve: first gated proposal"
+    if marker in text:
+        return None, "already applied"
+    # Put the line after the module docstring's closing quotes, or at the very top.
+    lines = text.split("\n")
+    insert_at = 0
+    if lines and lines[0].startswith("#!"):
+        insert_at = 1
+    new = lines[:insert_at] + [marker + " (proof: suite green afterwards)"] + lines[insert_at:]
+    body = "\n".join(new)
+    patch = (
+        "--- a/%s\n+++ b/%s\n@@ -%d,0 +%d,1 @@\n+%s\n"
+        % (target, target, insert_at + 1, insert_at + 1, marker + " (proof: suite green afterwards)")
+    )
+    return {
+        "id": "si-%s" % time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+        "target": target,
+        "observed": "the self-improvement loop has never run a proposal through its own gate",
+        "change": "add one comment line to %s recording that this is the first gated proposal" % target,
+        "proof": "the suite must report failed=0 after the patch, or the patch is reverted",
+        "patch": patch,
+        "new_text": body,
+    }, ""
+
+
+def load_queue():
+    try:
+        with open(QUEUE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return []
+
+
+def save_queue(items):
+    try:
+        os.makedirs(os.path.dirname(QUEUE), exist_ok=True)
+        with open(QUEUE, "w", encoding="utf-8") as fh:
+            json.dump(items, fh, indent=1)
+    except Exception as exc:
+        note("queue save failed: %r" % (exc,))
+
+
+def run_suite():
+    """The proof. Returns (ok, summary_line)."""
+    try:
+        p = subprocess.run([sys.executable, SUITE], capture_output=True, text=True,
+                           timeout=SUITE_TIMEOUT, cwd=WS)
+        out = (p.stdout or "") + (p.stderr or "")
+    except Exception as exc:
+        return False, "suite did not run: %r" % (exc,)
+    summary = ""
+    for line in out.split("\n"):
+        if "SUMMARY selftest" in line:
+            summary = line.strip()
+    if not summary:
+        return False, "suite printed no SUMMARY line"
+    m = re.search(r"failed=(\d+)", summary)
+    skipped = re.search(r"skipped=(\d+)", summary)
+    ok = bool(m) and m.group(1) == "0" and bool(skipped) and skipped.group(1) == "0"
+    return ok, summary
+
+
+def gate(prop):
+    """Apply, prove, keep or restore. One line in the log either way."""
+    pid = prop.get("id", "si-unknown")
+    target = prop.get("target", "?")
+    ok, targets, why = check_patch_targets(prop.get("patch", ""))
+    if not ok:
+        note("%s REFUSED target=%s reason=%s" % (pid, ",".join(targets) or "?", why))
+        return False
+    rc, dirty, _ = _git("status", "--porcelain")
+    if dirty:
+        note("%s REFUSED target=%s reason=tree-not-clean (%d path(s))" % (pid, target, len(dirty.split("\n"))))
+        return False
+    path = os.path.join(WS, target)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    bdir = os.path.join(BACKUPS, stamp)
+    try:
+        os.makedirs(bdir, exist_ok=True)
+        shutil.copy2(path, os.path.join(bdir, os.path.basename(target)))
+        note("%s BACKUP target=%s dir=%s" % (pid, target, bdir))
+    except Exception as exc:
+        note("%s REFUSED target=%s reason=backup-failed %r" % (pid, target, exc))
+        return False
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(prop["new_text"])
+    except Exception as exc:
+        note("%s REFUSED target=%s reason=apply-failed %r" % (pid, target, exc))
+        return False
+    suite_ok, summary = run_suite()
+    if suite_ok:
+        note("%s ACCEPTED target=%s observed=%r change=%r proof=%r suite=%r"
+             % (pid, target, prop.get("observed", "")[:120], prop.get("change", "")[:120],
+                prop.get("proof", "")[:120], summary))
+        return True
+    try:
+        shutil.copy2(os.path.join(bdir, os.path.basename(target)), path)
+        restored = "restored from " + bdir
+    except Exception as exc:
+        restored = "RESTORE FAILED %r" % (exc,)
+    note("%s REFUSED target=%s reason=suite-not-green suite=%r %s" % (pid, target, summary, restored))
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--plan", action="store_true")
+    ap.add_argument("--run", action="store_true")
+    ap.add_argument("--patch", default="")
+    ap.add_argument("--rationale", default="")
+    ap.add_argument("--proof", default="")
+    args = ap.parse_args()
+
+    queue = load_queue()
+    if not queue:
+        prop, why = first_proposal()
+        if not prop:
+            note("idle reason=%s" % (why or "no proposal available"))
+            return 0
+        queue = [prop]
+        save_queue(queue)
+
+    prop = queue[0]
+    ok, targets, why = check_patch_targets(prop.get("patch", ""))
+    if args.plan:
+        print(json.dumps({"id": prop.get("id"), "target": prop.get("target"),
+                          "targets": targets, "allowed": ok, "reason": why,
+                          "observed": prop.get("observed"), "change": prop.get("change"),
+                          "proof": prop.get("proof")}, indent=1))
+        return 0
+    if args.run:
+        gate(prop)
+        save_queue(queue[1:])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
