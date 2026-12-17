@@ -31,9 +31,14 @@ models_per_provider: 3
 # prints "router: light tier empty - policy light_models=..., none verified this boot" rather than
 # leaving light=0 unexplained.
 # Each entry names where its evidence comes from:
-#   google-ai-studio/gemini-3.5-flash-lite - served the vision scenario in 5.9 s at
+#   gemini/gemini-3.5-flash-lite - served the vision scenario in 5.9 s at
 #     2026-12-17T20:07:15Z ("PASS vision http=200 served=google-ai-studio/gemini-3.5-flash-lite
 #     reply=Pink took=5.9"). It is the flash-lite tier by name and the fastest proven answerer.
+#     The provider id is "gemini", which is the key this boot's verified map uses
+#     (config/verified_models.json: gemini, groq, cloudflare-ai, nvidia, cohere). It was written
+#     as "google-ai-studio/..." until 2026-12-18, and that string can never match a rung, which is
+#     why the boot of 2026-12-17T22:03:23Z said "light tier empty - policy light_models=..., none
+#     verified this boot" while the model was sitting in the verified list.
 #   groq/openai/gpt-oss-20b - listed live in config/model_registry.py under "groq": models
 #     ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"], with only the llama ids,
 #     qwen3.6-27b and groq/compound marked dead. 20B is the smallest live groq model, so it is the
@@ -41,7 +46,25 @@ models_per_provider: 3
 #     light-model back onto the fast/heavy chain, which is the shape this is meant to remove.
 #     It has NOT been observed answering yet: the probe-verified gate decides, and if it turns out
 #     to be dead the boot that excludes it is the evidence to record here.
-light_models: [google-ai-studio/gemini-3.5-flash-lite, groq/openai/gpt-oss-20b]
+light_models: [gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-20b]
+
+# vision_models: extra vision rungs, seated only when this boot probe-verified them (owner via
+# main 2026-12-18). The capability heuristic left the vision ladder with two rungs - published at
+# 2026-12-17T22:04:37Z as "tier rungs 3, vision rungs 2" - and the image turn at 22:32:40Z had one
+# rung answer 400 and the other answer 200 with no content, so the EMPTY hook benched the group and
+# the person got a 502 with nowhere to walk. A vision ladder of one is not a ladder.
+# Every entry below is a model this account's probe verified, filtered to the vision-capable ones
+# (config/verified_models.json, 2026-12-17):
+#   cohere/c4ai-aya-vision-32b - a named vision model, 1 key.
+#   cohere/command-a-vision-07-2025 - a named vision model, 1 key.
+#   nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning - an "omni" model, 12 keys, so a 429 on
+#     one key does not remove the rung.
+#   gemini/gemini-3.5-flash - multimodal by provider, 87 keys.
+# They are candidates for depth, not claims: a text probe does not prove a model can read an image,
+# so each one is seated only if this boot verified it, and the boot line names what seated and what
+# did not. If the vision scenario fails on one of them, the timestamped line goes here and it
+# joins vision_exclude.
+vision_models: [cohere/c4ai-aya-vision-32b, cohere/command-a-vision-07-2025, nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning, gemini/gemini-3.5-flash]
 
 # vision_exclude: rungs that answered 200 with no content, kept out of the vision chains until a
 # later probe shows them answering (owner via main 2026-12-17). The empty-as-failure hook benches
