@@ -1070,7 +1070,8 @@ def s_router_first_token_cap():
         resp = {"choices": [{"message": {"content": "pong"}}], "model": "openai/auto"}
         # 79.5 s to first token against a 20 s light cap: must be reported
         asyncio.run(hook.async_log_success_event(
-            {"litellm_call_id": "c1", "litellm_params": {"metadata": {}},
+            {"litellm_call_id": "c1",
+             "litellm_params": {"metadata": {"model_group": "light-fallback"}},
              "completion_start_time": now - datetime.timedelta(seconds=1)},
             resp, now - datetime.timedelta(seconds=79.5), now))
         text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
@@ -1078,18 +1079,38 @@ def s_router_first_token_cap():
             return False, {"reason": "no OVERCAP line for a 78.5 s first token"}
         if "cap=30s" not in text:
             return False, {"reason": "OVERCAP line does not name the light cap (cap=30s)"}
+        if "group=light-fallback" not in text:
+            return False, {"reason": "OVERCAP line does not name the group it was on"}
         if "deployment=" not in text:
             return False, {"reason": "OVERCAP line does not name the deployment"}
         before = text
         # 2 s to first token: inside the cap, must write nothing new
         asyncio.run(hook.async_log_success_event(
-            {"litellm_call_id": "c2", "litellm_params": {"metadata": {}},
+            {"litellm_call_id": "c2",
+             "litellm_params": {"metadata": {"model_group": "light-fallback"}},
              "completion_start_time": now - datetime.timedelta(seconds=1)},
             resp, now - datetime.timedelta(seconds=2), now))
         after = open(log, encoding="utf-8").read()
         if "OVERCAP" in after[len(before):]:
             return False, {"reason": "a 1 s first token was reported as over cap"}
-        return True, {"cases": "over-cap=reported, in-cap=silent"}
+        # last-resort carries no timeout at all, so a slow first token there must be reported as
+        # uncapped rather than borrowing a tier's number (owner via main 2026-12-18).
+        mod._steps = lambda: {"last-resort": {"provider": "openai", "model": "auto",
+                                             "env_key": "none"}}
+        mark = len(after)
+        asyncio.run(hook.async_log_success_event(
+            {"litellm_call_id": "c3",
+             "litellm_params": {"metadata": {"model_group": "last-resort"}},
+             "completion_start_time": now - datetime.timedelta(seconds=1)},
+            resp, now - datetime.timedelta(seconds=43.6), now))
+        tail = open(log, encoding="utf-8").read()[mark:]
+        if "cap=uncapped" not in tail:
+            return False, {"reason": "a slow first token on last-resort was not marked "
+                                     "cap=uncapped"}
+        if "cap=30s" in tail or "cap=45s" in tail:
+            return False, {"reason": "last-resort borrowed a tier's cap number: %s"
+                           % tail.strip().split("\n")[-1][:160]}
+        return True, {"cases": "over-cap=reported, in-cap=silent, uncapped=named"}
     finally:
         if saved_env is None:
             os.environ.pop("TOOL_TIMINGS_LOG", None)
