@@ -867,7 +867,13 @@ except Exception as exc:
     print('UNREADABLE(%r)' % (exc,))
 PYLOAD
 )
-  echo "timings plugin: loader sees plugins.enabled=[$_timings_loader]" | tee -a .hermes-memory/logs/boot.log
+  # boot.log is a 400-line rotating tail (checked 2026-12-17T19:31Z: exactly 400 lines, and none
+  # of the boot-start lines such as "paths: DATA_DIR" survive), so a boot-start line written only
+  # there is evicted by the boot's own probe output and reads as if it was never written. Keep a
+  # non-rotating copy so the question "did the loader see timings" has an answer later.
+  _timings_line="timings plugin: loader sees plugins.enabled=[$_timings_loader]"
+  echo "$_timings_line" | tee -a .hermes-memory/logs/boot.log
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $_timings_line" >> .hermes-memory/session-logs/timings-boot.log 2>/dev/null || true
   echo "timings plugin: files in .hermes-memory/plugins/timings: $(ls .hermes-memory/plugins/timings 2>/dev/null | tr '\n' ' ')"
   echo "timings plugin: live plugins block in $TARGET:"
   awk '/^plugins:/{f=1} f&&/^[^ ]/&&!/^plugins:/{f=0} f{print "  cfg| " $0}' "$TARGET" 2>/dev/null | head -20
