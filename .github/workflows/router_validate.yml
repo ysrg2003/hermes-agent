@@ -40,7 +40,7 @@ jobs:
           wc -l /tmp/dynamic_router.yaml >> /tmp/gen.log 2>&1
           { echo '```'; cat /tmp/gen.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Corrupt the document on purpose (test only)
-        if: true   # TEMPORARY: forcing the red path once, reverted in the next commit
+        if: ${{ inputs.force_invalid == 'true' }}
         run: |
           set -e
           python3 - <<'PYEOF'
