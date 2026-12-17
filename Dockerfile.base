@@ -19,6 +19,15 @@ RUN apt-get update -qq \
       espeak-ng \
  && rm -rf /var/lib/apt/lists/*
 
+# --- Timezone aliases (owner via main 2026-12-17): the model reads the clock by running `date`,
+# and a zone name that does not exist resolves to UTC while still printing that name as its label.
+# Measured in the running image: "TZ=EET date" printed 04:40 EET at 04:40Z while Africa/Cairo
+# printed 06:40 EET, and /usr/share/zoneinfo/EET was MISSING. The model reported 04 as Cairo's
+# hour. Ship the aliases so every reasonable spelling of the zone gives the same instant.
+RUN ln -sf /usr/share/zoneinfo/Africa/Cairo /usr/share/zoneinfo/EET \
+ && ln -sf /usr/share/zoneinfo/Africa/Cairo /usr/share/zoneinfo/Egypt \
+ && echo "tz alias EET=$(TZ=EET date +%H:%M) Cairo=$(TZ=Africa/Cairo date +%H:%M)"
+
 # --- Real Google Chrome (owner via main 2026-12-04): anything that touches a
 # real site runs Google Chrome, not Playwright's Chromium. Chromium's client
 # hints plus automation flags are part of why a Google sign-in got blocked
