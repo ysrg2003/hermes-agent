@@ -205,7 +205,7 @@ def _tier_cap(group):
     """The first-token cap this group's tier gets, same numbers build_router writes."""
     name = str(group or "")
     tier = "heavy" if name.startswith("heavy") else "light" if name.startswith("light") else "fast"
-    defaults = {"light": 20, "fast": 20, "heavy": 45}
+    defaults = {"light": 30, "fast": 30, "heavy": 45}
     try:
         return int(os.environ.get("ROUTER_TIMEOUT_%s" % tier.upper(), defaults[tier]))
     except Exception:
