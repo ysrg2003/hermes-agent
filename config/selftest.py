@@ -683,6 +683,16 @@ def s_self_improve_gate():
     return True, {"cases": ",".join(seen)}
 
 
+def _log_reasons(text):
+    """The reason= VALUES in a self-improve log, without the prose around them.
+
+    Owner via main 2026-12-17: a check that greps a whole phrase breaks the moment a message is
+    reworded, and a behaviour check then reads as a fixture defect. The value after reason= is the
+    stable part, so the checks below compare that and nothing else.
+    """
+    return set(re.findall(r"reason=([A-Za-z0-9_.\-]+)", text or ""))
+
+
 def s_self_improve_gate_e2e():
     """The whole gate, twice, in a scratch clone: green keeps the change, red puts it back.
 
@@ -728,11 +738,16 @@ def s_self_improve_gate_e2e():
             prop = {
                 "id": "si-e2e-%s" % name,
                 "target": "config/plugins/archive/__init__.py",
-                "observed": "gate end-to-end", "change": "add a comment line",
+                # QA via main 2026-12-17: this used to add the comment "# e2e", which the gate
+                # now refuses as no-functional-change - correctly - so the green case was
+                # asserting yesterday's behaviour. A new assignment is a real statement change:
+                # it is what the accept path is for, and it still costs nothing to throw away.
+                "observed": "gate end-to-end", "change": "add an assignment statement",
                 "proof": summary,
                 "patch": ("--- a/config/plugins/archive/__init__.py\n"
-                          "+++ b/config/plugins/archive/__init__.py\n@@ -1 +1,2 @@\n+# e2e\n"),
-                "new_text": before + "# e2e line\n",
+                          "+++ b/config/plugins/archive/__init__.py\n@@ -1 +1,2 @@\n"
+                          "+ARCHIVE_STATE = 2\n"),
+                "new_text": before + "ARCHIVE_STATE = 2\n",
             }
             accepted = mod.gate(prop)
             after = open(target, encoding="utf-8").read()
@@ -803,11 +818,14 @@ def s_self_improve_interrupted_write():
         mod.os = fake
         prop = {
             "id": "si-kill", "target": "config/plugins/archive/__init__.py",
-            "observed": "write dies mid-patch", "change": "add a line",
+            # The patch has to change a statement: a comment-only patch is refused earlier, as
+            # no-functional-change, and then the write path this scenario exists for never runs.
+            "observed": "write dies mid-patch", "change": "add an assignment statement",
             "proof": "target must be byte-identical after a refusal",
             "patch": ("--- a/config/plugins/archive/__init__.py\n"
-                      "+++ b/config/plugins/archive/__init__.py\n@@ -1 +1,2 @@\n+# kill\n"),
-            "new_text": before.decode() + "# kill line\n",
+                      "+++ b/config/plugins/archive/__init__.py\n@@ -1 +1,2 @@\n"
+                      "+ARCHIVE_STATE = 3\n"),
+            "new_text": before.decode() + "ARCHIVE_STATE = 3\n",
         }
         accepted = mod.gate(prop)
         after = open(target, "rb").read()
@@ -821,8 +839,10 @@ def s_self_improve_interrupted_write():
                                      % (len(before), len(after))}
         if leftover:
             return False, {"reason": "temp file left behind: %s.si-tmp" % target}
-        if "reason=apply-failed" not in log:
-            return False, {"reason": "log does not name the refusal it made"}
+        reasons = _log_reasons(log)
+        if "apply-failed" not in reasons:
+            return False, {"reason": "log does not name the refusal it made (reasons=%s)"
+                                     % (",".join(sorted(reasons)) or "none")}
         return True, {"cases": "killed-write=refused+byte-identical+no-temp"}
     finally:
         for k, v in saved.items():
