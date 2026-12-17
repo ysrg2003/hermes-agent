@@ -231,9 +231,24 @@ class FallbackLog(CustomLogger):
                 _fails.clear()
             _record("failed", _group(kwargs), status, _fails.get(rid, 0), kwargs, None, start_time, end_time)
             _note_key_failure(_group(kwargs), status, exc)
-            _line("FAIL", _group(kwargs), "status=%s err=%s secs=%.1f start=%s first_token=%s end=%s" % (
+            extra = "status=%s err=%s secs=%.1f start=%s first_token=%s end=%s" % (
                 status, type(exc).__name__, (end_time - start_time).total_seconds(),
-                _iso(start_time), _iso(kwargs.get("completion_start_time")), _iso(end_time)))
+                _iso(start_time), _iso(kwargs.get("completion_start_time")), _iso(end_time))
+            if str(status) == "429":
+                # Visibility for the cooldown (owner via main 2026-12-17): the cooling is
+                # LiteLLM's own router setting (allowed_fails_policy + cooldown_time), not a
+                # second mechanism here. What was missing is a line saying which key is out and
+                # for how long, so this names the key, the reason and the expiry the config
+                # implies - and the window expiring is what brings the key back.
+                try:
+                    secs_out = int(os.environ.get("ROUTER_COOLDOWN_SECS", "120"))
+                except Exception:
+                    secs_out = 120
+                extra += " cooldown=%ss until=%s reason=429 key=%s" % (
+                    secs_out,
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs_out)),
+                    _steps().get(_group(kwargs), {}).get("env_key", "?"))
+            _line("FAIL", _group(kwargs), extra)
         except Exception as e:
             print("router-fallback: hook error %r" % (e,), flush=True)
 
