@@ -164,11 +164,17 @@ def _answer(out):
     model actually said (QA via main 2026-12-16).
     """
     text = (out or "").strip()
-    for marker in ("\nmessages:", "\nMessages:", "\n---\n"):
+    # The profile branch prints a different footer: "Session:        local-<id>" and
+    # "Duration:       12s", plus a bare "<session-id> -p selftest" line. Left in, it became the
+    # tail of every reply and cairo-time failed on "no hour in reply" while the answer sat above
+    # it (2026-12-17T03:52Z pass, the first pass running under the real profile).
+    for marker in ("\nmessages:", "\nMessages:", "\n---\n", "\nSession:", "\nDuration:"):
         i = text.find(marker)
         if i > 0:
             text = text[:i]
-    lines = [ln for ln in text.splitlines() if not ln.strip().startswith("\u26a0")]
+    lines = [ln for ln in text.splitlines()
+             if not ln.strip().startswith("\u26a0")
+             and not re.match(r"^[0-9a-f]{16,}\b.*-p selftest\s*$", ln.strip())]
     return "\n".join(lines).strip()
 
 
