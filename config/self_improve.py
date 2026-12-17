@@ -38,7 +38,7 @@ WS = os.environ.get("SELF_IMPROVE_WS", "/opt/data/workspace")
 LOG = os.path.join(HOME, "logs", "self-improve.log")
 QUEUE = os.path.join(HOME, "self-improve", "pending.json")
 BACKUPS = os.path.join(HOME, "backups", "self-improve")
-SUITE = os.path.join(WS, "config", "selftest.py")
+SUITE = os.environ.get("SELF_IMPROVE_SUITE", os.path.join(WS, "config", "selftest.py"))
 SUITE_TIMEOUT = int(os.environ.get("SELF_IMPROVE_SUITE_TIMEOUT", "1800"))
 
 # Files a proposal may touch. Anything not named here is refused.
