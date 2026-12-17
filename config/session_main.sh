@@ -367,7 +367,11 @@ BROWSERPROBE
 # could fail on drift with no evidence of whether the install ran. Everything here is teed, and
 # the install location is reported, because the binaries landing inside .hermes-memory/tools is
 # what broke the vault push with GH001 (139.10/140.93/138.90 MB over the 100 MB limit).
-( docker exec -i hermes-live bash -lc '
+# The block is a quoted heredoc, not a single-quoted argument (owner via main 2026-12-17): a
+# single quote inside it closed the argument early and silently swallowed every later line, while
+# bash -n passed because the quotes balanced across the whole file. A heredoc cannot do that, and
+# its line and quote counts are printed before it runs, so the shape is visible on the console.
+PM_BLOCK=$(cat <<'PMEOF'
     out=$(hermes pm doctor 2>&1 || true)
     if printf "%s" "$out" | grep -qi "ffmpeg"; then
       echo "pm: ffmpeg drift seen, installing the pinned build"
@@ -377,22 +381,21 @@ BROWSERPROBE
     fi
     echo "pm: ffmpeg binaries under /opt/data: $(find /opt/data -maxdepth 5 -type f -name ffmpeg -printf "%p %s bytes\n" 2>/dev/null | head -3 | tr "\n" " ")"
     echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-160)"
-    # The install completes and doctor still says "ffmpeg: outdated" in the same breath
-    # (2026-12-17T03:47Z boot), so the check compares against something the install does not
-    # satisfy. Put both sides on the console: what doctor expects, and what the store holds.
     echo "pm: doctor block: $(printf "%s" "$out" | grep -iE "ffmpeg|store|version|out of sync" | tr "\n" " " | cut -c1-500)"
     echo "pm: list: $(hermes pm list 2>&1 | grep -iE "ffmpeg|version|path" | tr "\n" " " | cut -c1-400)"
     echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
-    # Doctor compares what PATH resolves against the pinned version, and PATH only ever finds the
-    # Debian build at /usr/bin/ffmpeg (7.1.6) while the pinned 9.0.1 sits in /opt/data/tools
-    # (2026-12-17T03:57Z boot: "pm: which: /usr/bin/ffmpeg ffmpeg version 7.1.6" next to
-    # "pm: doctor ffmpeg line: X ffmpeg: outdated"). Put the store first for every login shell
-    # in the container, then say whether a fresh login shell now resolves it.
-    printf "export PATH=/opt/data/tools/ffmpeg-9.0.1-linux-x64/bin:\$PATH\n" > /etc/profile.d/zz-pm-ffmpeg.sh 2>/dev/null \
-      || echo "pm: could not write /etc/profile.d/zz-pm-ffmpeg.sh (read-only or not root)"
+    printf "export PATH=/opt/data/tools/ffmpeg-9.0.1-linux-x64/bin:\$PATH\n" > /etc/profile.d/zz-pm-ffmpeg.sh 2>/dev/null || echo "pm: could not write /etc/profile.d/zz-pm-ffmpeg.sh (read-only or not root)"
     echo "pm: login-shell which: $(bash -lc "command -v ffmpeg") $(bash -lc "ffmpeg -version 2>/dev/null | head -1" | cut -c1-80)"
-    echo "pm: doctor after PATH: $(bash -lc "hermes pm doctor 2>&1" | grep -i ffmpeg | head -1 | cut -c1-160)"' 2>&1 | tee -a .hermes-memory/logs/boot.log
-) || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log
+    echo "pm: doctor after PATH: $(bash -lc "hermes pm doctor 2>&1" | grep -i ffmpeg | head -1 | cut -c1-160)"
+    echo "tz: env TZ=${TZ:-unset} local=$(date "+%Y-%m-%d %H:%M %Z") utc=$(date -u "+%Y-%m-%d %H:%M")"
+    echo "tz: Africa/Cairo=$(TZ=Africa/Cairo date "+%Y-%m-%d %H:%M %Z")"
+    echo "tz: EET=$(TZ=EET date "+%Y-%m-%d %H:%M %Z")"
+    echo "tz: zoneinfo cairo=$(ls /usr/share/zoneinfo/Africa/Cairo 2>/dev/null || echo MISSING) eet=$(ls /usr/share/zoneinfo/EET 2>/dev/null || echo MISSING)"
+PMEOF
+)
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: block lines=$(printf '%s\n' "$PM_BLOCK" | wc -l | tr -d ' ') quotes=$(printf '%s' "$PM_BLOCK" | tr -cd "'" | wc -c | tr -d ' ')" | tee -a .hermes-memory/logs/boot.log
+( docker exec -i hermes-live bash -lc "$PM_BLOCK" 2>&1 | tee -a .hermes-memory/logs/boot.log ) \
+  || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log
 # The self-test suite gets its own profile (owner via main 2026-12-16): a cloned profile keeps
 # the same model route but its own home, so a suite turn cannot touch his session state, and its
 # .env has the chat credentials removed. The suite also blanks those variables in the turn's own
