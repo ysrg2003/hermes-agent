@@ -362,6 +362,11 @@ BROWSERPROBE
 # here, synchronously and before the profile block, because profile creation is what the drift
 # breaks; if it fails the boot carries on and the log says so.
 # REMOVE THIS BLOCK once a base image built from Dockerfile.base satisfies the check on its own.
+# Console first, log second (owner via main 2026-12-17): this block used to write only to
+# boot.log, and the boot.log that reaches the vault carried no "pm:" line at all - so a pass
+# could fail on drift with no evidence of whether the install ran. Everything here is teed, and
+# the install location is reported, because the binaries landing inside .hermes-memory/tools is
+# what broke the vault push with GH001 (139.10/140.93/138.90 MB over the 100 MB limit).
 ( docker exec -i hermes-live bash -lc '
     out=$(hermes pm doctor 2>&1 || true)
     if printf "%s" "$out" | grep -qi "ffmpeg"; then
@@ -369,8 +374,10 @@ BROWSERPROBE
       timeout 300 hermes pm install ffmpeg 2>&1 | tail -3
     else
       echo "pm: no ffmpeg drift"
-    fi' >> .hermes-memory/logs/boot.log 2>&1
-) || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" >> .hermes-memory/logs/boot.log
+    fi
+    echo "pm: ffmpeg binaries under /opt/data: $(find /opt/data -maxdepth 5 -type f -name ffmpeg -printf "%p %s bytes\n" 2>/dev/null | head -3 | tr "\n" " ")"
+    echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-160)"' 2>&1 | tee -a .hermes-memory/logs/boot.log
+) || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log
 # The self-test suite gets its own profile (owner via main 2026-12-16): a cloned profile keeps
 # the same model route but its own home, so a suite turn cannot touch his session state, and its
 # .env has the chat credentials removed. The suite also blanks those variables in the turn's own
