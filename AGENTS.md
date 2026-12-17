@@ -158,6 +158,22 @@ state.db-adjacent files. GitHub Secrets stays the runtime store for
 workflows (operator-only writes). If a credential must be reused mid-run,
 keep it in process memory or heredoc it at use time.
 
+## Rule 11 — Nothing touching the router reaches main without the gate (non-negotiable)
+Any change to `config/build_router.py`, `config/start_routers.sh` or
+`config/router_policy.yaml` must pass the gate before it is pushed:
+
+    python3 config/prepush_router_check.py
+
+It runs the generator end to end against a copy of the tree and refuses a
+generator that exits non-zero, writes no yaml, writes a yaml that does not
+parse, drops an alias, or drops a per-attempt timeout. This exists because on
+2026-12-17T23:15Z a shadowed loop variable (`_cap`, already the name of the
+retry-count list) made build_router die with `TypeError: 'int' object is not
+subscriptable`; the proxy started against a missing yaml and every turn failed
+for forty minutes. `config/start_routers.sh` now also guards the build and
+falls back to the last good yaml cached in `.hermes-memory/router-last-good.yaml`,
+and fails the boot outright if the proxy does not answer on 4000.
+
 ---
 
 ## معيار التصميم وبوابة التسليم (تعديل المالك عبر المشرف 2026-12-04 — ملزم)
