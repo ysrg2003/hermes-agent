@@ -121,6 +121,13 @@ note "run attempt=$ATTEMPT stamp=$PLUGIN_MD5 covers=plugin+policy+builder model=
 
 # -Q and --format text: one turn, no banner, no tool previews, and it exits instead of opening a
 # TUI. HERMES_PROBE=1 is what stamps the lines probe=1.
+# Bracket the window instead of rewriting it (owner via main 2026-12-17). The first version
+# appended probe=1 to every line in the window, which was honest about intent and wrong about
+# attribution: the gateway keeps working while the probe runs, so concurrent traffic inside the
+# window got stamped as probe traffic. A marker pair claims only the bracket, and the assertion
+# below looks for its TOOL line between the markers.
+note "window-begin at=$(date -u +%Y-%m-%dT%H:%M:%SZ) attempt=$ATTEMPT"
+WINDOW_BEGIN_LINE=$(grep -c . "$LOG" 2>/dev/null || echo 0)
 PROBE_START_TS=$(date -u +%s)
 timeout "$PROBE_TIMEOUT" docker exec -e HERMES_PROBE=1 "$CONTAINER" \
   bash -lc "hermes chat -Q --format text -q $(printf '%q' "$PROBE_PROMPT") -m $MODEL" \
@@ -130,35 +137,14 @@ PROBE_DUR=$(( $(date -u +%s) - PROBE_START_TS ))
 SLOW=""
 [ "$PROBE_DUR" -gt "${PROBE_SLOW_SECONDS:-60}" ] && SLOW=" slow=1"
 
-# Stamp the window this probe caused (owner via main 2026-12-17, found on the first live run):
-# HERMES_PROBE in the probe's own process was not enough. The register line proves the plugin was
-# imported there, but the TURN and TOOL lines came back unstamped, which means the turn itself ran
-# in the already-running gateway process - the one started by docker run without this variable.
-# So the probe marks the lines it caused itself: everything appended after BEFORE that is not one
-# of its own PROBE lines. That works whichever process wrote them.
-python3 - "$LOG" "$BEFORE" <<'PYSTAMP' 2>/dev/null || note "warn reason=stamp-failed"
-import sys
-path, before = sys.argv[1], int(sys.argv[2])
-try:
-    with open(path, "r", encoding="utf-8") as fh:
-        lines = fh.read().split("\n")
-except OSError:
-    raise SystemExit(0)
-changed = False
-for i, ln in enumerate(lines):
-    if i >= before and ln and " PROBE " not in ln and " probe=1" not in ln:
-        lines[i] = ln + " probe=1"
-        changed = True
-if changed:
-    tmp = path + ".probe-tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
-    import os as _os
-    _os.replace(tmp, path)
-PYSTAMP
-
-NEW=$(tail -n +"$((BEFORE + 1))" "$LOG" 2>/dev/null || true)
-TOOL_LINE=$(printf '%s\n' "$NEW" | grep 'TOOL' | grep 'probe=1' | head -1)
+# Bracket the window instead of rewriting it (owner via main 2026-12-17). The first version
+# appended probe=1 to every line in the window, which was honest about intent and wrong about
+# attribution: the gateway keeps working while the probe runs, so concurrent build-model traffic
+# inside that window got stamped as probe traffic. A marker pair claims only the bracket. The
+# assertion below looks for its TOOL line BETWEEN the markers, not for a stamp anywhere.
+note "window-end at=$(date -u +%Y-%m-%dT%H:%M:%SZ) attempt=$ATTEMPT"
+NEW=$(tail -n +"$((WINDOW_BEGIN_LINE + 1))" "$LOG" 2>/dev/null || true)
+TOOL_LINE=$(printf '%s\n' "$NEW" | grep 'TOOL' | grep -v ' PROBE ' | head -1)
 REQ_LINE=$(printf '%s\n' "$NEW" | grep 'router-req:' | head -1)
 
 if [ -z "$TOOL_LINE" ]; then
@@ -173,5 +159,5 @@ fi
 if [ -n "$REQ_LINE" ]; then ROUTER_STATE=present; else ROUTER_STATE=absent; fi
 
 write_state "$PLUGIN_MD5" "$ATTEMPT" pass ok "$TOOL_LINE"
-note "pass attempt=$ATTEMPT stamp=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s${SLOW} router_line=$ROUTER_STATE tool=\"$TOOL_LINE\""
+note "pass attempt=$ATTEMPT stamp=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s${SLOW} router_line=$ROUTER_STATE tool_in_window=\"$TOOL_LINE\""
 exit 0
