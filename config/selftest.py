@@ -600,6 +600,19 @@ def _in_baseline(label, base):
 
 def s_doctor():
     rc, out = _run(["hermes", "doctor"])
+    # Keep the raw output (owner via main 2026-12-17). The parse guard has to compare the labels
+    # against the numbered summary list that produces doctor's own count, and that list has never
+    # been read in full - only its last line, through "summary=". Guessing its format would put a
+    # false FAIL in the suite, so the suite now writes the real text into the vault on every run
+    # and the next change is written against those bytes. Bounded, and never fatal.
+    try:
+        raw_path = os.path.join(HOME, "logs", "doctor-raw.log")
+        os.makedirs(os.path.dirname(raw_path), exist_ok=True)
+        with open(raw_path, "w", encoding="utf-8") as fh:
+            fh.write("rc=%d\n" % rc)
+            fh.write(out[:60000])
+    except Exception:
+        pass
     issues, warns = _issue_labels(out)
     labels = issues + warns
     stated = _doctor_stated_count(out)
