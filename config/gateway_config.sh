@@ -782,7 +782,9 @@ if [ -f "$TIMINGS_SRC/__init__.py" ]; then
   mkdir -p .hermes-memory/plugins/timings
   cp "$TIMINGS_SRC/plugin.yaml" "$TIMINGS_SRC/__init__.py" .hermes-memory/plugins/timings/
   python3 - "$TARGET" <<'PYEOF'
+import re
 import sys
+
 path = sys.argv[1]
 lines = open(path, encoding='utf-8').read().split('\n')
 try:
@@ -806,18 +808,32 @@ if len(enabled) != 1:
           'the entry was NOT added.' % len(enabled))
     sys.exit(0)
 e = enabled[0]
-items = []
+# Collect the existing items and the indent they actually use. The first version inserted
+# "  - timings" while every other item sat at four spaces, which left the list as one item
+# followed by stray lines - a malformed block that would have stopped EVERY plugin loading,
+# guard and archive included (caught on the live config.yaml 2026-12-17T19:15Z).
+items, indents = [], []
 i = e + 1
-while i < len(block) and block[i].strip().startswith('- '):
-    items.append(block[i].strip().lstrip('- ').strip())
+while i < len(block):
+    m = re.match(r'^(\s*)-\s*(\S+)\s*$', block[i])
+    if not m:
+        break
+    indents.append(m.group(1))
+    items.append(m.group(2))
     i += 1
-if 'timings' in items:
-    print('timings plugin: already in plugins.enabled (%s)' % ', '.join(items))
-else:
-    block.insert(e + 1, '  - timings')
+indent = max(set(indents), key=indents.count) if indents else '  '
+rebuilt = ['%s- %s' % (indent, n) for n in items]
+if 'timings' not in items:
+    rebuilt = rebuilt + ['%s- timings' % indent]
+changed = rebuilt != block[e + 1:i]
+block[e + 1:i] = rebuilt
+if changed:
     lines[start:end] = block
     open(path, 'w', encoding='utf-8').write('\n'.join(lines))
-    print('timings plugin: added to plugins.enabled (was %s)' % (', '.join(items) or 'empty'))
+    print('timings plugin: plugins.enabled now %s (indent=%r)'
+          % (', '.join(items + ([] if 'timings' in items else ['timings'])), indent))
+else:
+    print('timings plugin: already in plugins.enabled (%s)' % ', '.join(items))
 PYEOF
   echo "timings plugin: files in .hermes-memory/plugins/timings: $(ls .hermes-memory/plugins/timings 2>/dev/null | tr '\n' ' ')"
   echo "timings plugin: live plugins block in $TARGET:"
