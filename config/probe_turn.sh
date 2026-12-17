@@ -18,7 +18,8 @@
 #   4. Every line the probe causes is stamped probe=1 (the plugin reads HERMES_PROBE), so a
 #      synthetic turn can never be read as his activity.
 #   5. It fails LOUDLY: FAIL in the non-rotating log, a line in errors.log, exit 1. A probe that
-#      cannot fail is worse than no probe.
+#      cannot fail is worse than no probe. The hard assertion is the probe-stamped TOOL line; the
+#      router line is reported as present/absent without deciding the outcome.
 #
 # Every decision writes its own line, naming what it decided and why, so "skipped" and "ran and
 # failed" can never look alike in the log.
@@ -154,13 +155,13 @@ if [ -z "$TOOL_LINE" ]; then
   write_state "$PLUGIN_MD5" "$ATTEMPT" fail no-tool-line ""
   loud_fail "reason=no-tool-line attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC router_line=${REQ_LINE:-none} turn_lines=$(printf '%s\n' "$NEW" | grep -v ' PROBE ' | grep -c . || true)"
 fi
-# The router-side line is the other half: a turn whose request left but never landed is the stall
-# shape, and it should not be possible on a probe turn that produced a tool call.
-if [ -z "$REQ_LINE" ]; then
-  write_state "$PLUGIN_MD5" "$ATTEMPT" fail no-router-line "$TOOL_LINE"
-  loud_fail "reason=no-router-line attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC tool=${TOOL_LINE}"
-fi
+# The router line is recorded, not required (owner via main 2026-12-17). The TOOL line is the
+# thing that must pass: it is the hook chain proving itself on a real turn. A router line depends
+# on whether a one-shot CLI turn traversed the proxy in this boot, which is a fact about the
+# router's own plumbing, not about the hooks - and an assertion that can only fail is worse than
+# no assertion. So the verdict names it either way and only the tool line decides the outcome.
+if [ -n "$REQ_LINE" ]; then ROUTER_STATE=present; else ROUTER_STATE=absent; fi
 
 write_state "$PLUGIN_MD5" "$ATTEMPT" pass ok "$TOOL_LINE"
-note "pass attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC tool=\"$TOOL_LINE\""
+note "pass attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC router_line=$ROUTER_STATE tool=\"$TOOL_LINE\""
 exit 0
