@@ -206,6 +206,32 @@ for _pprof in .hermes-memory/profiles/*/plugins; do
   done
 done
 
+# STT model cache, host side, before the gateway starts (owner via main 2026-12-17). The image
+# bakes whisper "small" under /root/.cache, which the runtime user (hermes, HOME=/opt/data) cannot
+# read - so every voice note re-downloaded it and one hit a Hugging Face 429, leaving voice dead.
+# Copy it once into the mounted runtime home as root, chmod the destination (a copy, not a symlink,
+# so it survives and is readable), and never fetch it again: the gateway runs with HF_HOME pointed
+# there and HF_HUB_OFFLINE=1. Guarded: a failure prints a line and the boot continues.
+STT_CACHE="$(pwd)/.hermes-memory/.cache/huggingface"
+if [ -d "$STT_CACHE/hub" ]; then
+  echo "stt-cache: present host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1)" | tee -a .hermes-memory/logs/boot.log
+else
+  set +e
+  docker run --rm --user root -v "$(pwd)/.hermes-memory:$DATA_DIR" "$IMG" -c '
+    mkdir -p /opt/data/.cache 2>/dev/null
+    cp -a /root/.cache/huggingface /opt/data/.cache/ 2>/dev/null
+    chmod -R a+rX /opt/data/.cache/huggingface 2>/dev/null
+    du -sh /opt/data/.cache/huggingface 2>/dev/null' > /tmp/stt-cache.out 2>&1
+  stt_rc=$?
+  set -e
+  if [ "$stt_rc" -eq 0 ]; then
+    echo "stt-cache: copied from the image $(tail -1 /tmp/stt-cache.out 2>/dev/null) (copy, chmod a+rX)" | tee -a .hermes-memory/logs/boot.log
+  else
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-cache: copy failed rc=$stt_rc (boot continues; voice may need a download)" | tee -a .hermes-memory/logs/boot.log
+    tail -3 /tmp/stt-cache.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
+  fi
+fi
+
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
@@ -218,6 +244,8 @@ docker run --rm --name hermes-live \
   -e GUARD_STDOUT=1 \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
+  -e HF_HOME=$DATA_DIR/.cache/huggingface \
+  -e HF_HUB_OFFLINE=1 \
   -v "$(pwd)/.hermes-memory:$DATA_DIR" \
   -v "$(pwd)/outbox:$DATA_DIR/outbox" \
   -v /tmp/empty-sudoers:/etc/sudoers.d/hermes:ro \
