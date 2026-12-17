@@ -766,6 +766,61 @@ PYEOF
 else
   echo "guard plugin: source missing in repo, not installed"
 fi
+
+# timings plugin (owner via main 2026-12-17). A turn stopped answering and nothing in errors.log
+# named the tool or the provider read it stopped in. The core is not our repo; its plugin hooks
+# are. Installing it the way the guard installs itself is the whole point: the first version of
+# this plugin only existed under config/plugins/, which the profile refresh copies into a profile
+# directory but nothing enables, so it wrote no file at all and looked exactly like a probe that
+# works (tool-timings.log was 404 an hour after the boot that should have created it).
+TIMINGS_SRC=config/plugins/timings
+if [ -f "$TIMINGS_SRC/__init__.py" ]; then
+  mkdir -p .hermes-memory/plugins/timings
+  cp "$TIMINGS_SRC/plugin.yaml" "$TIMINGS_SRC/__init__.py" .hermes-memory/plugins/timings/
+  python3 - "$TARGET" <<'PYEOF'
+import sys
+path = sys.argv[1]
+lines = open(path, encoding='utf-8').read().split('\n')
+try:
+    start = next(i for i, l in enumerate(lines) if l.strip() == 'plugins:' and not l.startswith(' '))
+except StopIteration:
+    lines += ['', 'plugins:', '  enabled:', '  - timings']
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('timings plugin: added a plugins: block with timings enabled')
+    sys.exit(0)
+end = len(lines)
+for i in range(start + 1, len(lines)):
+    l = lines[i]
+    if l and not l.startswith(' ') and not l.startswith('-'):
+        end = i
+        break
+block = lines[start:end]
+names = [l.strip().lstrip('- ').strip() for l in block if l.strip().startswith('- ')]
+if 'timings' in names:
+    print('timings plugin: already enabled in config.yaml (%s)' % ', '.join(names))
+else:
+    ins = None
+    for i, l in enumerate(block):
+        if l.strip().startswith('- '):
+            ins = i + 1
+    if ins is None:
+        for i, l in enumerate(block):
+            if l.strip() == 'enabled:':
+                block.insert(i + 1, '  - timings')
+                ins = i + 1
+                break
+        if ins is None:
+            block += ['  enabled:', '  - timings']
+    else:
+        block.insert(ins, '  - timings')
+    lines[start:end] = block
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+    print('timings plugin: enabled in config.yaml (%s)' % ', '.join(names + ['timings']))
+PYEOF
+  echo "timings plugin: files in .hermes-memory/plugins/timings: $(ls .hermes-memory/plugins/timings 2>/dev/null | tr '\n' ' ')"
+else
+  echo "timings plugin: source missing in repo, not installed"
+fi
 # archive plugin (owner via main 2026-12-17). The archive shell hook cannot do this job: its
 # payload carries no chat or sender identity, so notebook_archive's gate refused every turn with
 # reason=no-chat-identity and the notebook stayed empty. The plugin runs inside the gateway,
