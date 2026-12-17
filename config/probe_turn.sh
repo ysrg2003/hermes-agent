@@ -119,6 +119,33 @@ timeout "$PROBE_TIMEOUT" docker exec -e HERMES_PROBE=1 "$CONTAINER" \
   >> .hermes-memory/logs/probe-turn.log 2>&1
 TURN_RC=$?
 
+# Stamp the window this probe caused (owner via main 2026-12-17, found on the first live run):
+# HERMES_PROBE in the probe's own process was not enough. The register line proves the plugin was
+# imported there, but the TURN and TOOL lines came back unstamped, which means the turn itself ran
+# in the already-running gateway process - the one started by docker run without this variable.
+# So the probe marks the lines it caused itself: everything appended after BEFORE that is not one
+# of its own PROBE lines. That works whichever process wrote them.
+python3 - "$LOG" "$BEFORE" <<'PYSTAMP' 2>/dev/null || note "warn reason=stamp-failed"
+import sys
+path, before = sys.argv[1], int(sys.argv[2])
+try:
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+except OSError:
+    raise SystemExit(0)
+changed = False
+for i, ln in enumerate(lines):
+    if i >= before and ln and " PROBE " not in ln and " probe=1" not in ln:
+        lines[i] = ln + " probe=1"
+        changed = True
+if changed:
+    tmp = path + ".probe-tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+    import os as _os
+    _os.replace(tmp, path)
+PYSTAMP
+
 NEW=$(tail -n +"$((BEFORE + 1))" "$LOG" 2>/dev/null || true)
 TOOL_LINE=$(printf '%s\n' "$NEW" | grep 'TOOL' | grep 'probe=1' | head -1)
 REQ_LINE=$(printf '%s\n' "$NEW" | grep 'router-req:' | head -1)
