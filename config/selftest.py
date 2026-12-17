@@ -912,6 +912,64 @@ def s_self_improve_denied():
     return True, {"cases": ",".join(seen)}
 
 
+def s_router_timeout_placement():
+    """The per-attempt cap must sit on the deployments the gateway actually calls.
+
+    Owner via main 2026-12-18. The cap was written only on the numbered tier rungs, so the first
+    attempt - which calls the ALIAS - never saw it, and the rung that ran to 85.0 s was
+    group=light-fallback, emitted with no timeout at all. This reads the yaml the running router
+    was started with and asserts the number is on the aliases and on the tier fallbacks too, at
+    the tier's own value. It goes red the moment the cap moves back onto the numbered rungs only.
+
+    What it does NOT prove: that LiteLLM honours the number against time-to-first-token. That is
+    a live measurement; this proves placement.
+    """
+    import yaml
+    path = os.environ.get("ROUTER_YAML", "/tmp/dynamic_router.yaml")
+    if not os.path.exists(path):
+        return False, {"reason": "no router yaml at %s: the router was not built this boot" % path}
+    try:
+        doc = yaml.safe_load(open(path, encoding="utf-8"))
+    except Exception as exc:
+        return False, {"reason": "router yaml does not parse: %s" % type(exc).__name__}
+    entries = {}
+    for m in (doc.get("model_list") or []):
+        entries[m.get("model_name")] = (m.get("litellm_params") or {})
+    want = {}
+    for t, default in (("light", 30), ("fast", 30), ("heavy", 45)):
+        try:
+            want[t] = int(os.environ.get("ROUTER_TIMEOUT_%s" % t.upper(), default))
+        except Exception:
+            want[t] = default
+    missing = []
+    wrong = []
+    for t in ("light", "fast", "heavy"):
+        name = "%s-fallback" % t
+        if name not in entries:
+            missing.append(name)
+        elif entries[name].get("timeout") is None:
+            missing.append("%s(no timeout)" % name)
+        elif str(entries[name].get("timeout")) != str(want[t]):
+            wrong.append("%s timeout=%r want=%d" % (name, entries[name].get("timeout"), want[t]))
+    for alias in ("light-model", "fast-model", "heavy-model", "build-model", "vision-model"):
+        if alias not in entries:
+            missing.append(alias)
+            continue
+        got = entries[alias].get("timeout")
+        if got is None:
+            missing.append("%s(no timeout)" % alias)
+            continue
+        if alias.endswith("-model") and alias.split("-")[0] in want:
+            t = alias.split("-")[0]
+            if str(got) != str(want[t]):
+                wrong.append("%s timeout=%r want=%d" % (alias, got, want[t]))
+    fields = {"aliases": 5, "tier_fallbacks": 3,
+              "caps": "light=%d fast=%d heavy=%d" % (want["light"], want["fast"], want["heavy"])}
+    if missing or wrong:
+        return False, dict(fields, reason="; ".join(missing + wrong)[:400])
+    return True, fields
+
+
 def s_router_first_token_cap():
     """A first token past the tier cap must be reported, not silently accepted.
 
@@ -1319,6 +1377,7 @@ SCENARIOS = [
     ("self-improve-baseline-repair", lambda: s_self_improve_baseline_repair()),
     ("router-empty-completion", lambda: s_router_empty_completion()),
     ("router-first-token-cap", lambda: s_router_first_token_cap()),
+    ("router-timeout-placement", lambda: s_router_timeout_placement()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("archive-cleanup", lambda: s_archive_cleanup()),
