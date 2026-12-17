@@ -105,7 +105,9 @@ jobs:
           print("VERDICT: %s" % ("VALID" if ok else "INVALID"))
           sys.exit(0 if ok else 1)
           PYEOF
-          rc=$?
+          # $? here is tee's status, not the validator's (proved by run 50112016347: VERDICT
+          # INVALID and the step still exited 0). PIPESTATUS[0] is the python that made the call.
+          rc=${PIPESTATUS[0]}
           echo "validate_exit=$rc"
           { echo '```'; cat /tmp/val.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # The tick has to mean the verdict (owner via main 2026-12-17): the validator already
