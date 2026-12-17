@@ -1208,6 +1208,16 @@ def discover_all():
         ]
         if provider == "cloudflare-ai":
             entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+        if provider == "nvidia":
+            # The aliases needed the same treatment as the rungs (owner via main 2026-12-17).
+            # build-model resolved to an nvidia model, so every build-model call answered
+            # "FAIL group=build-model provider=nvidia status=400 err=UnsupportedParamsError" and
+            # only then walked the fallback map to heavy-1, which has drop_params and served.
+            # That is one guaranteed failed attempt and one wasted request per call, measured at
+            # 20:07:34Z and 20:07:43Z in the same job log. The parameter the provider refuses is
+            # reasoning_effort, which the gateway always sends; LiteLLM can only strip it when
+            # drop_params is set on the deployment that receives it.
+            entry.append("      drop_params: true")
         lines.extend(entry)
 
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
