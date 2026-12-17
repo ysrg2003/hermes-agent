@@ -918,3 +918,29 @@ for _psrc in config/plugins/*/; do
   if [ -n "$_loaded" ] && [ "$_loaded" = "$_repomd5" ]; then _pm="match=yes"; else _pm="match=no"; fi
   echo "plugin $_pname: loaded_path=$_pdst loaded_md5=$_loaded repo_md5=$_repomd5 repo_blob=$_repoblob $_pm"
 done
+
+# The one-shot CLI and the gateway load plugins from the container's own plugin directories, not
+# from the staged host tree (owner via main 2026-12-17): run #339 at 5077d4a still answered with
+# guard, docmd, secret_intake and objection-window notes on stdout after every plugin was staged,
+# which means the loaded file was never the staged file. So every plugin directory that exists in
+# the container is synced from the repo as well, and each one prints the md5 of the file it now
+# holds beside the repo md5. A directory that cannot be written says so instead of staying silent.
+docker exec -i hermes-live bash -lc '
+set -u
+REPO=/opt/data/workspace/config/plugins
+for dst in "$HOME/.hermes/plugins" /opt/data/.hermes/plugins /opt/data/plugins "$HOME"/.hermes/profiles/*/plugins; do
+  case "$dst" in *\**) continue ;; esac
+  [ -d "$(dirname "$dst")" ] || continue
+  mkdir -p "$dst" 2>/dev/null || { echo "plugin-sync: cannot write $dst"; continue; }
+  for src in "$REPO"/*/; do
+    n=$(basename "$src")
+    [ -f "$src/__init__.py" ] || continue
+    mkdir -p "$dst/$n" 2>/dev/null || { echo "plugin-sync: cannot write $dst/$n"; continue; }
+    cp -f "$src/__init__.py" "$dst/$n/__init__.py" 2>/dev/null || echo "plugin-sync: copy failed $dst/$n/__init__.py"
+    [ -f "$src/plugin.yaml" ] && cp -f "$src/plugin.yaml" "$dst/$n/plugin.yaml" 2>/dev/null
+    lm=$(md5sum "$dst/$n/__init__.py" 2>/dev/null | awk "{print \$1}")
+    rm=$(md5sum "$src/__init__.py" 2>/dev/null | awk "{print \$1}")
+    if [ -n "$lm" ] && [ "$lm" = "$rm" ]; then pm="match=yes"; else pm="match=no"; fi
+    echo "plugin-sync: dir=$dst name=$n loaded_md5=$lm repo_md5=$rm $pm"
+  done
+done' >> .hermes-memory/logs/boot.log 2>&1
