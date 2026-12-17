@@ -376,7 +376,13 @@ BROWSERPROBE
       echo "pm: no ffmpeg drift"
     fi
     echo "pm: ffmpeg binaries under /opt/data: $(find /opt/data -maxdepth 5 -type f -name ffmpeg -printf "%p %s bytes\n" 2>/dev/null | head -3 | tr "\n" " ")"
-    echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-160)"' 2>&1 | tee -a .hermes-memory/logs/boot.log
+    echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-160)"
+    # The install completes and doctor still says "ffmpeg: outdated" in the same breath
+    # (2026-12-17T03:47Z boot), so the check compares against something the install does not
+    # satisfy. Put both sides on the console: what doctor expects, and what the store holds.
+    echo "pm: doctor block: $(printf "%s" "$out" | grep -iE "ffmpeg|store|version|out of sync" | tr "\n" " " | cut -c1-500)"
+    echo "pm: list: $(hermes pm list 2>&1 | grep -iE "ffmpeg|version|path" | tr "\n" " " | cut -c1-400)"
+    echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"' 2>&1 | tee -a .hermes-memory/logs/boot.log
 ) || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log
 # The self-test suite gets its own profile (owner via main 2026-12-16): a cloned profile keeps
 # the same model route but its own home, so a suite turn cannot touch his session state, and its
