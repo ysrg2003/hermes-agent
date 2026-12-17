@@ -771,22 +771,37 @@ fi
 # reason=no-chat-identity and the notebook stayed empty. The plugin runs inside the gateway,
 # records session_id -> chat id on pre_llm_call and decides on post_llm_call, then hands the
 # composed payload to config/notebook_archive.py, so the gate and the archive code are unchanged.
-# Console first: one line here and one per session from the plugin itself.
+#
+# The first version of this block appended "enabled:" and "- archive" blindly, produced a second
+# "enabled:" key, and left /opt/data/config.yaml unparseable at line 243 - so Hermes fell back to
+# last good settings and ran with no plugins at all while the log said "enabled in config.yaml"
+# (QA via main 2026-08-33... see the 06:42Z doctor line "could not parse plugin selection").
+# Rules now: handle the inline-list form, never add a second key, back the file up, and put it
+# back if the result does not parse. Nothing here reports success without a check behind it.
 ARCHIVE_SRC=config/plugins/archive
 if [ -f "$ARCHIVE_SRC/__init__.py" ]; then
   mkdir -p .hermes-memory/plugins/archive
   cp "$ARCHIVE_SRC/plugin.yaml" "$ARCHIVE_SRC/__init__.py" .hermes-memory/plugins/archive/
   python3 - "$TARGET" archive <<'PYEOF'
+import re
+import shutil
 import sys
+
 path, name = sys.argv[1], sys.argv[2]
-lines = open(path, encoding='utf-8').read().split('\n')
+backup = path + ".pre-archive-plugin"
+shutil.copyfile(path, backup)
+text = open(path, encoding='utf-8').read()
+lines = text.split('\n')
+
 try:
-    start = next(i for i, l in enumerate(lines) if l.strip() == 'plugins:' and not l.startswith(' '))
+    start = next(i for i, l in enumerate(lines)
+                 if l.strip() == 'plugins:' and not l.startswith(' '))
 except StopIteration:
     lines += ['', 'plugins:', '  enabled:', '  - ' + name]
     open(path, 'w', encoding='utf-8').write('\n'.join(lines))
-    print('%s plugin: added a plugins: block with %s enabled' % (name, name))
+    print('archive plugin: added a plugins: block with %s enabled' % name)
     sys.exit(0)
+
 end = len(lines)
 for i in range(start + 1, len(lines)):
     l = lines[i]
@@ -794,30 +809,74 @@ for i in range(start + 1, len(lines)):
         end = i
         break
 block = lines[start:end]
-names = [l.strip().lstrip('- ').strip() for l in block if l.strip().startswith('- ')]
-if name in names:
-    print('%s plugin: already enabled in config.yaml (%s)' % (name, ', '.join(names)))
-else:
-    ins = None
-    for i, l in enumerate(block):
-        if l.strip().startswith('- '):
+
+changed = False
+for i, l in enumerate(block):
+    stripped = l.strip()
+    if stripped.startswith('enabled:'):
+        value = stripped[len('enabled:'):].strip()
+        if value.startswith('['):
+            # inline list: add inside the brackets, keep the existing entries
+            inner = value.strip('[]').strip()
+            items = [x.strip().strip('\'"') for x in inner.split(',') if x.strip()]
+            if name in items:
+                print('archive plugin: already enabled in config.yaml (%s)' % ', '.join(items))
+                sys.exit(0)
+            items.append(name)
+            indent = l[:len(l) - len(l.lstrip())]
+            block[i] = indent + 'enabled: [' + ', '.join(items) + ']'
+            changed = True
+        else:
+            # block list: append after the last item of THIS key, or right after the key
+            indent = l[:len(l) - len(l.lstrip())]
+            items = []
             ins = i + 1
-    if ins is not None:
-        block.insert(ins, '  - ' + name)
-    else:
-        placed = False
-        for i, l in enumerate(block):
-            if l.strip() == 'enabled:':
-                block.insert(i + 1, '  - ' + name)
-                placed = True
-                break
-        if not placed:
-            block += ['  enabled:', '  - ' + name]
-    lines[start:end] = block
-    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
-    print('%s plugin: enabled in config.yaml (%s)' % (name, ', '.join(names + [name])))
+            for j in range(i + 1, len(block)):
+                nl = block[j]
+                if nl.strip().startswith('- '):
+                    items.append(nl.strip()[2:].strip())
+                    ins = j + 1
+                elif nl.strip():
+                    break
+            if name in items:
+                print('archive plugin: already enabled in config.yaml (%s)' % ', '.join(items))
+                sys.exit(0)
+            block.insert(ins, indent + '- ' + name)
+            changed = True
+        break
+else:
+    block += ['  enabled:', '  - ' + name]
+    changed = True
+
+if not changed:
+    print('archive plugin: nothing to change in config.yaml')
+    sys.exit(0)
+
+lines[start:end] = block
+open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+
+# Validate the way the runtime will, then undo the edit if it does not parse.
+try:
+    import yaml
+    yaml.safe_load(open(path, encoding='utf-8').read())
+    ok, why = True, 'yaml ok'
+except ImportError:
+    keys = [l.split(':')[0].strip() for l in open(path, encoding='utf-8')
+            if l and not l.startswith((' ', '#')) and ':' in l]
+    dupes = [k for k in set(keys) if keys.count(k) > 1]
+    ok, why = (not dupes), ('duplicate top-level keys: %s' % ','.join(dupes) if dupes else
+                            'no yaml module, duplicate-key check only')
+except Exception as exc:
+    ok, why = False, 'yaml error: %s' % str(exc)[:160]
+
+if not ok:
+    shutil.copyfile(backup, path)
+    print('archive plugin: ENABLE FAILED (%s) - config.yaml restored from backup' % why)
+    sys.exit(1)
+print('archive plugin: enabled in config.yaml (%s)' % why)
 PYEOF
   echo "archive plugin: files in .hermes-memory/plugins/archive: $(ls .hermes-memory/plugins/archive 2>/dev/null | tr '\n' ' ')"
+  echo "archive plugin: doctor says $(hermes doctor 2>&1 | grep -iE "plugin selection|could not parse|formatting error" | head -1 | cut -c1-160 || echo 'no parse complaint')"
 else
   echo "archive plugin: source missing in repo, not installed"
 fi
