@@ -145,7 +145,15 @@ echo "${GH_TOKEN}" | docker login ghcr.io -u x --password-stdin || true
   echo "TIMING pull-end $(date -u +%T)"
 ) &
 PULL_PID=$!
-bash config/start_routers.sh
+bash config/start_routers.sh || {
+  # A router that could not be brought up must not be followed by a gateway (owner via main
+  # 2026-12-18): on 2026-12-17T23:15Z the proxy never listened, the session served anyway, and
+  # every turn failed with APIConnectionError while the boot looked healthy. The run ends here,
+  # red, instead of leaving a bot that answers nothing.
+  _msg="router: BOOT ABORT start_routers failed - no models behind the gateway, refusing to serve"
+  echo "$_msg" | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
+  exit 1
+}
 FREE_ROUTER_PID=$(cat /tmp/hermes-free-llm.pid 2>/dev/null || true)
 LITELLM_PID=$(cat /tmp/hermes-litellm.pid 2>/dev/null || true)
 
