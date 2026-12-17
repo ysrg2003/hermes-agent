@@ -46,7 +46,7 @@ def _note(line, once_key=None):
         seen[once_key] = 1
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     text = "%s %s" % (stamp, line)
-    print("archive plugin: %s" % line, flush=True)
+    print("archive plugin: %s" % line, file=sys.stderr, flush=True)
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as fh:
