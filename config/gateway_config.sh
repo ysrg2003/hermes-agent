@@ -250,17 +250,20 @@ PYEOF_CTXLEN
 # agent/agent_init.py applies it only when it is not None. Nothing set it, so the client ran on
 # the SDK default while the proxy's own per-deployment timeout did not cut time-to-first-token:
 #   2026-12-17T22:08:19Z router-req: OVERCAP group=light-fallback deployment=7222523c... ttft=85.0s cap=30s status=ok reason=first-token-over-cap
-# A stalled attempt has to die at the client we control. 60 s is well above every healthy heavy
-# observation (1.6-9.2 s) and a third of the 180 s wall the suite used to hit, so a slow-but-real
-# turn survives and a stall does not. The value is read back from the file and printed, because
-# a key written where the loader does not look is the same as no key at all.
+# A stalled attempt has to die at the client we control, and the number has to match the retry
+# budget below, because what he feels is attempts x timeout, not the timeout.
+# worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, the core
+# retry is the second. Change one of the two numbers and this line is wrong - change it too.
+# 45 s is also what the router's own request_timeout is set to (build_router.py), so the two
+# layers agree instead of differing by a few seconds. The value is read back from the file and
+# printed, because a key written where the loader does not look is the same as no key at all.
 python3 - <<'PYEOF_REQTIMEOUT'
 import re
 
 path = ".hermes-memory/config.yaml"
-WANT = 60
-COMMENT = ("    # A stalled attempt must die at the client: the proxy's per-deployment timeout does not "
-           "cut time-to-first-token (85.0 s observed against a 30 s cap, 2026-12-17T22:08:19Z).")
+WANT = 45
+COMMENT = ("    # worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first "
+           "line, the core retry is the second. Matches the router request_timeout.")
 KEY = "    request_timeout_seconds: %d" % WANT
 try:
     lines = open(path).read().split("\n")
@@ -306,6 +309,71 @@ try:
 except OSError as exc:
     print("gateway config: request_timeout_seconds readback FAILED (%s)" % type(exc).__name__)
 PYEOF_REQTIMEOUT
+# Retry budget for one chat turn (owner via main 2026-12-18): api_max_retries wraps each model
+# API call and defaults to 3, which with a 45 s client timeout made a stalled turn 135 s before
+# anything else ran. 2 is the number the arithmetic uses.
+# worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, the core
+# retry is the second. Change one of the two numbers and this line is wrong - change it too.
+# What this does NOT cover: agent.auto_recovery_cycles (default 5, jittered waits of 15/30/60/60/60s)
+# runs AFTER retries and the fallback chain are both spent, so it can extend a failed turn past
+# 90 s. It is left alone because it is the recovery path for a provider outage; the boot lines
+# report both numbers so the real wall is never assumed.
+python3 - <<'PYEOF_RETRIES'
+import re
+
+path = ".hermes-memory/config.yaml"
+WANT = 2
+COMMENT = ("  # worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, "
+           "the core retry is the second.")
+KEY = "  api_max_retries: %d" % WANT
+try:
+    lines = open(path).read().split("\n")
+except OSError:
+    raise SystemExit(0)
+start = None
+for i, l in enumerate(lines):
+    if re.match(r"^agent:\s*$", l):
+        start = i
+        break
+if start is None:
+    while lines and lines[-1] == "":
+        lines.pop()
+    lines.extend(["", "agent:", COMMENT, KEY, ""])
+    open(path, "w").write("\n".join(lines))
+    print("gateway config: agent.api_max_retries=%d written with a new agent: block" % WANT)
+else:
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip(" ")) <= 0:
+            end = i
+            break
+    have = None
+    for i in range(start + 1, end):
+        m = re.match(r"^  api_max_retries:\s*(\S+)\s*$", lines[i])
+        if m:
+            have = (i, m.group(1))
+            break
+    if have and have[1] == str(WANT):
+        print("gateway config: agent.api_max_retries=%d already set" % WANT)
+    else:
+        if have:
+            lines[have[0]] = KEY
+            print("gateway config: agent.api_max_retries %s -> %d" % (have[1], WANT))
+        else:
+            lines.insert(start + 1, KEY)
+            lines.insert(start + 1, COMMENT)
+            print("gateway config: agent.api_max_retries=%d written under agent:" % WANT)
+        open(path, "w").write("\n".join(lines))
+try:
+    back = [l for l in open(path).read().split("\n") if re.match(r"^  api_max_retries:", l)]
+    print("gateway config: api_max_retries readback=%s"
+          % (back[0].split(":", 1)[1].strip() if back else "MISSING"))
+except OSError as exc:
+    print("gateway config: api_max_retries readback FAILED (%s)" % type(exc).__name__)
+PYEOF_RETRIES
 # Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
 # pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
 # rehydrates it at startup. On 2026-12-16 it rehydrated model=light-20, a rung the router no
