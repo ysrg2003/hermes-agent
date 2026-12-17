@@ -603,9 +603,25 @@ def s_cron_doctor():
 
 
 def s_config_check():
+    """Parse the settings the way the runtime does, not with a lint of our own.
+
+    `hermes config check` passed at 06:42Z on a config.yaml that the runtime could not parse -
+    doctor was saying "could not parse plugin selection" and "running on your last good settings"
+    in the same pass (QA via main 2026-12-17). A check that is green while the runtime falls back
+    is a reassurance, not a check. So doctor is asked too, and any parse or fallback complaint
+    fails this scenario with the line attached.
+    """
     rc, out = _run(["hermes", "config", "check"])
     tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
-    return rc == 0, {"rc": rc, "summary": tail[0].strip()[:160]}
+    drc, dout = _run(["hermes", "doctor"])
+    bad = [l.strip() for l in dout.split("\n")
+           if re.search(r"(could not parse|formatting error|last good settings|out of sync \(venv)",
+                        l, re.I)]
+    fields = {"rc": rc, "doctor_rc": drc, "summary": tail[0].strip()[:160]}
+    if bad:
+        fields["reason"] = "runtime cannot parse the settings: " + bad[0][:200]
+        return False, fields
+    return rc == 0, fields
 
 
 SCENARIOS = [
