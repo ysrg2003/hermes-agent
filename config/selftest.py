@@ -53,6 +53,7 @@ def emit(status, name, **fields):
     print(line, flush=True)
 
 
+SUITE_START = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 PROFILE = "selftest"
 
 
@@ -246,11 +247,25 @@ def router_post_full(model, messages, timeout=120):
 
 # --- scenarios ---------------------------------------------------------------------------
 
+# Text that can only be the runtime talking to itself. In the broken-config run every prompt
+# scenario came back with these lines and plain-prompt still passed on chars=874, because it only
+# asked whether anything came back (QA via main 2026-12-17). A reply that contains one of these is
+# not an answer, whatever else it contains.
+BOOT_NOISE = ("hook registered", "objection window", "secret intake", "secrets store",
+              "guard plugin", "install out of sync", "last good settings", "formatting error",
+              "could not parse")
+
+
 def s_plain_prompt():
     text, secs = one_shot("Reply with exactly one word: pong")
-    if "pong" not in text.lower():
+    low = text.lower()
+    if "pong" not in low:
         return False, {"reason": "no pong in reply: %r" % text[-160:], "elapsed": secs}
-    return True, {"elapsed": secs, "chars": len(text)}
+    noise = [m for m in BOOT_NOISE if m in low]
+    if noise:
+        return False, {"reason": "reply carried runtime noise (%s), so it is not an answer: %r"
+                       % (",".join(noise), text[-160:]), "elapsed": secs}
+    return True, {"elapsed": secs, "chars": len(text), "reply": text[-160:]}
 
 
 def s_cairo_time():
@@ -457,6 +472,24 @@ def s_archive():
         newest_invoked = ""
     if recent and recent.split(" ")[0] > newest_invoked:
         return True, {"proven_by": recent[:160]}
+    # The hook fires on every turn, including the suite's own one-shots, so there is something to
+    # assert even with no telegram turn: an INVOKED line after this suite started, followed by a
+    # SKIPPED line that names the platform it refused. That is the gate doing its job on a turn it
+    # should refuse, and it goes red the moment the hook stops being invoked or stops deciding
+    # (QA via main 2026-12-17: the log already carried INVOKED then SKIPPED with platform=).
+    try:
+        rows = [l for l in open(log, encoding="utf-8", errors="replace").read().split("\n") if l.strip()]
+    except Exception:
+        rows = []
+    fresh = [l for l in rows if l.split(" ")[0] >= SUITE_START]
+    fresh_invoked = [l for l in fresh if "INVOKED" in l]
+    fresh_skipped = [l for l in fresh if "SKIPPED" in l]
+    if fresh_invoked and fresh_skipped:
+        decided = [l for l in fresh_skipped if "platform=" in l] or fresh_skipped
+        return True, {"invoked": fresh_invoked[-1][:120], "decided": decided[-1][:160]}
+    if fresh_invoked and not fresh_skipped:
+        return False, {"reason": "the hook was invoked %d time(s) this session and never decided: %s"
+                       % (len(fresh_invoked), fresh_invoked[-1][:160])}
     # No real turn has been archived this session, so there is nothing to prove - and the suite
     # must not manufacture one. Feeding the hook a marked payload would mean the archive's gate
     # accepts a selftest turn, which is exactly the property we just made it refuse (owner via
