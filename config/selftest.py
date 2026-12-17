@@ -397,16 +397,25 @@ def s_stt():
 def s_memory(token):
     one_shot("Use your memory tool to remember this exact token for later: %s . "
              "Then reply with only the word DONE." % token, timeout=240)
+    # Read where the agent actually writes. A named profile keeps its own memories directory
+    # (<data>/profiles/<name>/memories), so walking only <data>/memories reported "token not
+    # found" while the token sat in the profile's MEMORY.md - the store was fine and the read
+    # path was wrong (QA via main 2026-12-17: SELFTEST-2026-12-17T04:14:33Z is in
+    # .hermes-memory/profiles/selftest/memories/MEMORY.md in the vault).
+    roots = [os.path.join(HOME, "memories")]
+    if PROFILE_READY:
+        roots.insert(0, os.path.join(HOME, "profiles", PROFILE, "memories"))
     hits = []
-    for root, _dirs, files in os.walk(os.path.join(HOME, "memories")):
-        for f in files:
-            p = os.path.join(root, f)
-            try:
-                if token in open(p, encoding="utf-8", errors="replace").read():
-                    hits.append(p)
-            except Exception:
-                pass
-    return bool(hits), {"files": ",".join(hits)[:200] or "token not found under memories/"}
+    for base in roots:
+        for root, _dirs, files in os.walk(base):
+            for f in files:
+                p = os.path.join(root, f)
+                try:
+                    if token in open(p, encoding="utf-8", errors="replace").read():
+                        hits.append(p)
+                except Exception:
+                    pass
+    return bool(hits), {"files": ",".join(hits)[:200] or "token not found under " + ",".join(roots)}
 
 
 def s_archive():
