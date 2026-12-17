@@ -1012,6 +1012,7 @@ def discover_all():
               ""]
     steps = {}
     step_of = {}
+    _cap = {"rungs": [], "fallbacks": [], "aliases": []}
     for t in ["light", "fast", "heavy"]:
         names = []
         for idx, (provider, model, env_key, _) in enumerate(chains[t], 1):
@@ -1031,6 +1032,7 @@ def discover_all():
                 # from taste: light/fast 30 s, heavy 45 s, env-overridable.
                 f"      timeout: %s" % _tier_timeout(t),
             ]
+            _cap["rungs"].append(sname)
             if provider == "cloudflare-ai":
                 entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
             if provider == "nvidia":
@@ -1044,6 +1046,14 @@ def discover_all():
             vis = " [vision]" if is_vision(model) else ""
             report.append(f"- **{sname}**: `{provider}/{model}` ({env_key}){vis}")
         # last-resort: Free-LLM router answers with any free model currently up
+        #
+        # The tier fallback carries the same cap as its own tier (owner via main 2026-12-18).
+        # The auditor's reading of the 85.0 s attempt: the gateway calls the ALIAS first, so the
+        # numbered rung's timeout never applied to the first attempt, and the line that recorded
+        # it was group=light-fallback - a rung emitted with no timeout at all, inheriting the
+        # router-level 45, which is above the 30 anyway. A fallback rung is built inside the
+        # per-tier loop, so its tier is known here and it takes the same number rather than a
+        # new one.
         fb = f"{t}-fallback"
         lines.extend([
             f"  - model_name: {fb}",
@@ -1051,7 +1061,9 @@ def discover_all():
             f"      model: openai/auto",
             f"      api_base: http://127.0.0.1:{FREE_LLM_PORT}/v1",
             f"      api_key: os.environ/FREE_LLM_API_KEY",
+            f"      timeout: %s" % _tier_timeout(t),
         ])
+        _cap["fallbacks"].append(fb)
         names.append(fb)
         steps[t] = names
 
@@ -1317,7 +1329,30 @@ def discover_all():
             # reasoning_effort, which the gateway always sends; LiteLLM can only strip it when
             # drop_params is set on the deployment that receives it.
             entry.append("      drop_params: true")
+        # The alias carries the cap too (owner via main 2026-12-18), for the same reason the
+        # fallback rung does: the gateway's first call is to the alias, so a timeout that only
+        # sits on the numbered rungs is a cap the first attempt never sees. The tier is the
+        # alias's own where its name states it, and otherwise the tier of the model the alias
+        # actually resolves to - derived from the same function that classifies every rung, not
+        # a number typed here.
+        _alias_tier = {"light-model": "light", "fast-model": "fast",
+                       "heavy-model": "heavy"}.get(alias) or tier(model)
+        entry.append("      timeout: %s" % _tier_timeout(_alias_tier))
+        _cap["aliases"].append(alias)
         lines.extend(entry)
+
+    # Where the cap actually sits, as a number a later reader can check (owner via main
+    # 2026-12-18). Before this line the only way to answer "did the alias get the cap?" was to
+    # read a yaml inside the container that never reaches the vault, and the answer was no for
+    # every alias and every tier fallback - which is why an attempt recorded as group=light-fallback
+    # ran to 85.0 s against a 30 s cap. Counts, not a promise.
+    _cap_msg = ("router: per-attempt timeout applied to %d tier rung(s), %d tier fallback(s), "
+                "%d alias(es) (light=%ss fast=%ss heavy=%ss, last-resort uncapped)"
+                % (len(_cap["rungs"]), len(_cap["fallbacks"]), len(_cap["aliases"]),
+                   _tier_timeout("light"), _tier_timeout("fast"), _tier_timeout("heavy")))
+    print(_cap_msg)
+    _boot_note(_cap_msg)
+    _timings_note(_cap_msg)
 
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
     # The callback line is added only if its file really was copied next to the yaml, so a
