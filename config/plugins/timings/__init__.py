@@ -19,6 +19,13 @@ uses those when they are present and only falls back to its own clock. If a call
 never reaches post_tool_call - the hang case - the next pre_tool_call writes an
 "open" line for it so the tool name and the second it started are still recorded.
 
+The turn side rides on pre_llm_call and post_llm_call (agent/turn_context.py and
+agent/turn_finalizer.py), which pass session_id, task_id, turn_id, user_message,
+model, platform and, on the way out, assistant_response. A turn that starts and
+never ends is the 180s wall, and a TURN start with no TURN end is exactly what
+that looks like in one file, next to the router's per-request line and the tool
+calls that did run.
+
 Everything is additive. A hook that raises writes one HOOK-ERROR line and
 returns None: a diagnostic must never be the reason a turn fails.
 """
@@ -35,6 +42,7 @@ OPEN_WARN_SECONDS = 60.0
 
 _lock = threading.Lock()
 _started = {}
+_turns = {}
 _counter = [0]
 
 
@@ -132,6 +140,42 @@ def post_tool_call(**kw):
         return None
 
 
+def _turn_id(kw):
+    return str(kw.get("turn_id") or kw.get("task_id") or kw.get("session_id") or "?")
+
+
+def pre_llm_call(**kw):
+    """The request leaving. Paired with post_llm_call, which may never arrive."""
+    try:
+        tid = _turn_id(kw)
+        msg = kw.get("user_message") or ""
+        with _lock:
+            _turns[tid] = time.time()
+        _write("%s TURN start turn=%s model=%s chars=%d"
+               % (_stamp(), tid, kw.get("model") or "?", len(msg) if isinstance(msg, str) else 0))
+        return None
+    except Exception as exc:
+        _write("%s HOOK-ERROR pre_llm_call err=%r" % (_stamp(), exc))
+        return None
+
+
+def post_llm_call(**kw):
+    """The reply landing. Its absence is the signal, so this line matters less than the gap."""
+    try:
+        tid = _turn_id(kw)
+        with _lock:
+            started = _turns.pop(tid, None)
+        now = time.time()
+        reply = kw.get("assistant_response") or ""
+        dur = "%.1f" % (now - started) if started else "?"
+        _write("%s TURN end turn=%s dur=%ss reply_chars=%d"
+               % (_stamp(), tid, dur, len(reply) if isinstance(reply, str) else 0))
+        return None
+    except Exception as exc:
+        _write("%s HOOK-ERROR post_llm_call err=%r" % (_stamp(), exc))
+        return None
+
+
 def register(ctx):
     bound = []
     try:
@@ -144,4 +188,10 @@ def register(ctx):
         bound.append("post_tool_call")
     except Exception as exc:
         _write("%s HOOK-ERROR register post_tool_call err=%r" % (_stamp(), exc))
+    for name, fn in (("pre_llm_call", pre_llm_call), ("post_llm_call", post_llm_call)):
+        try:
+            ctx.register_hook(name, fn)
+            bound.append(name)
+        except Exception as exc:
+            _write("%s HOOK-ERROR register %s err=%r" % (_stamp(), name, exc))
     _write("%s timings plugin: bound hooks=%s log=%s" % (_stamp(), ",".join(bound) or "none", LOG))
