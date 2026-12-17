@@ -482,21 +482,31 @@ PM_BLOCK=$(cat <<'PMEOF'
     echo "tz: zoneinfo cairo=$(ls /usr/share/zoneinfo/Africa/Cairo 2>/dev/null || echo MISSING) eet=$(ls /usr/share/zoneinfo/EET 2>/dev/null || echo MISSING)"
 PMEOF
 )
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: block lines=$(printf '%s\n' "$PM_BLOCK" | wc -l | tr -d ' ') quotes=$(printf '%s' "$PM_BLOCK" | tr -cd "'" | wc -c | tr -d ' ')" | tee -a .hermes-memory/logs/boot.log
-( docker exec -i hermes-live bash -lc "$PM_BLOCK" 2>&1 | tee -a .hermes-memory/logs/boot.log ) \
-  || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log
+# Non-rotating sink for the markers a later reader needs (owner via main 2026-12-18): boot.log
+# keeps only its last 400 lines, so the pm/tz/profile lines written at the start of a boot were
+# rotated away before the vault ever saw them. Checked 2026-12-18T00:03Z on the vault copy: 406
+# lines, zero matches for "pm:" and zero for "ffmpeg", while this block that writes both is in
+# the file and ran. Everything in this section is teed here as well; this file is not rotated,
+# and sync_vault.sh rsyncs it with the rest of .hermes-memory.
+BOOT_MARKERS=.hermes-memory/logs/boot-markers.log
+mkdir -p .hermes-memory/logs 2>/dev/null || true
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: pm-block begin lines=$(printf '%s\n' "$PM_BLOCK" | wc -l | tr -d ' ') quotes=$(printf '%s' "$PM_BLOCK" | tr -cd "'" | wc -c | tr -d ' ')" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+( docker exec -i hermes-live bash -lc "$PM_BLOCK" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS" ) \
+  || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: pm-block end" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 # The self-test suite gets its own profile (owner via main 2026-12-16): a cloned profile keeps
 # the same model route but its own home, so a suite turn cannot touch his session state, and its
 # .env has the chat credentials removed. The suite also blanks those variables in the turn's own
 # environment, and its no-send scenario fails loudly if a send tool ever appears in the tool list.
 # Three layers, none of them a promise about prompt wording.
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: selftest-profile begin" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ( docker exec -i hermes-live bash -lc '
     if [ -d "$HOME/.hermes/profiles/selftest" ]; then
       echo "selftest profile: present"
     else
       hermes profile create selftest --clone 2>&1 | tail -2 || echo "selftest profile: create failed"
-    fi' >> .hermes-memory/logs/boot.log 2>&1
-  docker exec -i hermes-live python3 - <<'PYPROFILE' >> .hermes-memory/logs/boot.log 2>&1
+    fi' 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+  docker exec -i hermes-live python3 - <<'PYPROFILE' 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 import os
 import re
 base = os.path.expanduser("~/.hermes/profiles/selftest")
@@ -518,6 +528,7 @@ if keys:
 else:
     print("selftest profile: no chat credentials in its .env")
 PYPROFILE
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: selftest-profile end" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ) &
 # Heartbeat turn (owner via main 2026-12-16): a scheduled prompt every 30 minutes through the
 # normal turn path, so the archive hook fires and the persisted /model rehydrate happens without
