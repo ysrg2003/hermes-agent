@@ -115,10 +115,14 @@ note "run attempt=$ATTEMPT plugin=$PLUGIN_MD5 model=$MODEL timeout=${PROBE_TIMEO
 
 # -Q and --format text: one turn, no banner, no tool previews, and it exits instead of opening a
 # TUI. HERMES_PROBE=1 is what stamps the lines probe=1.
+PROBE_START_TS=$(date -u +%s)
 timeout "$PROBE_TIMEOUT" docker exec -e HERMES_PROBE=1 "$CONTAINER" \
   bash -lc "hermes chat -Q --format text -q $(printf '%q' "$PROBE_PROMPT") -m $MODEL" \
   >> .hermes-memory/logs/probe-turn.log 2>&1
 TURN_RC=$?
+PROBE_DUR=$(( $(date -u +%s) - PROBE_START_TS ))
+SLOW=""
+[ "$PROBE_DUR" -gt "${PROBE_SLOW_SECONDS:-60}" ] && SLOW=" slow=1"
 
 # Stamp the window this probe caused (owner via main 2026-12-17, found on the first live run):
 # HERMES_PROBE in the probe's own process was not enough. The register line proves the plugin was
@@ -153,7 +157,7 @@ REQ_LINE=$(printf '%s\n' "$NEW" | grep 'router-req:' | head -1)
 
 if [ -z "$TOOL_LINE" ]; then
   write_state "$PLUGIN_MD5" "$ATTEMPT" fail no-tool-line ""
-  loud_fail "reason=no-tool-line attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC router_line=${REQ_LINE:-none} turn_lines=$(printf '%s\n' "$NEW" | grep -v ' PROBE ' | grep -c . || true)"
+  loud_fail "reason=no-tool-line attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s router_line=${REQ_LINE:-none} turn_lines=$(printf '%s\n' "$NEW" | grep -v ' PROBE ' | grep -c . || true)"
 fi
 # The router line is recorded, not required (owner via main 2026-12-17). The TOOL line is the
 # thing that must pass: it is the hook chain proving itself on a real turn. A router line depends
@@ -163,5 +167,5 @@ fi
 if [ -n "$REQ_LINE" ]; then ROUTER_STATE=present; else ROUTER_STATE=absent; fi
 
 write_state "$PLUGIN_MD5" "$ATTEMPT" pass ok "$TOOL_LINE"
-note "pass attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC router_line=$ROUTER_STATE tool=\"$TOOL_LINE\""
+note "pass attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s${SLOW} router_line=$ROUTER_STATE tool=\"$TOOL_LINE\""
 exit 0
