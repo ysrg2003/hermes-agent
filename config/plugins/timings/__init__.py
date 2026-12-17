@@ -21,10 +21,32 @@ never reaches post_tool_call - the hang case - the next pre_tool_call writes an
 
 The turn side rides on pre_llm_call and post_llm_call (agent/turn_context.py and
 agent/turn_finalizer.py), which pass session_id, task_id, turn_id, user_message,
-model, platform and, on the way out, assistant_response. A turn that starts and
-never ends is the 180s wall, and a TURN start with no TURN end is exactly what
-that looks like in one file, next to the router's per-request line and the tool
-calls that did run.
+model, platform and, on the way out, assistant_response.
+
+How to read a turn in this file (owner via main 2026-12-17). A missing TURN end on its
+own proves nothing: a one-shot turn finishes without post_llm_call, so the first live
+probe turn completed normally and still left a start with no end. So every turn now
+closes on every exit path, and it also ticks while it is live:
+
+  TURN start  -> the turn began
+  TURN alive  -> still running, written every HEARTBEAT_SECONDS while a turn is open
+  TURN end    -> finished and produced a final assistant message
+  TURN close  -> finished on another exit path (one-shot, interrupted, error); the
+                 reason= field says which
+
+A completed turn always pairs: start then end, or start then close. A turn that died
+mid-flight has neither, and its alive lines stop - the last one bounds the death. So
+the stall is a start whose alive lines stop with no end and no close, never a missing
+end by itself.
+
+One more lesson, learned from the probe (owner via main 2026-12-17): an environment
+variable set for one process does not reach the gateway process that actually runs a
+turn. HERMES_PROBE was set on the probe's own hermes chat process and its register
+line proved the plugin loaded there, yet the TURN and TOOL lines came back unstamped
+because the turn ran in the already-running gateway. Anything that must be marked has
+to be marked by the process that writes the line - or, as the probe now does, by
+stamping the log window it caused. Same shape as a status line living only in the log
+it failed to push.
 
 Everything is additive. A hook that raises writes one HOOK-ERROR line and
 returns None: a diagnostic must never be the reason a turn fails.
@@ -40,9 +62,12 @@ LOG = os.environ.get("TOOL_TIMINGS_LOG") or os.path.join(
 
 OPEN_WARN_SECONDS = 60.0
 
+HEARTBEAT_SECONDS = float(os.environ.get("TIMINGS_HEARTBEAT_SECONDS") or 20)
+
 _lock = threading.Lock()
 _started = {}
 _turns = {}
+_heartbeat_thread = [None]
 _counter = [0]
 
 
@@ -154,15 +179,49 @@ def _turn_id(kw):
     return str(kw.get("turn_id") or kw.get("task_id") or kw.get("session_id") or "?")
 
 
+def _heartbeat():
+    """Tick every open turn, so a missing end can be told from a dead turn.
+
+    Owner via main 2026-12-17: a one-shot turn completes without post_llm_call, so "no TURN end"
+    was ambiguous and would have been read as a stall. A live turn now ticks; the ticks stopping
+    with no end and no close is the stall.
+    """
+    while True:
+        time.sleep(HEARTBEAT_SECONDS)
+        try:
+            with _lock:
+                open_turns = [(tid, dict(info)) for tid, info in _turns.items()]
+            now = time.time()
+            for tid, info in open_turns:
+                _write("%s TURN alive turn=%s elapsed=%ds"
+                       % (_stamp(), tid, int(now - info.get("start", now))))
+        except Exception:
+            pass
+
+
+def _start_heartbeat():
+    try:
+        with _lock:
+            if _heartbeat_thread[0] is not None:
+                return
+            thread = threading.Thread(target=_heartbeat, name="timings-heartbeat", daemon=True)
+            _heartbeat_thread[0] = thread
+        thread.start()
+    except Exception as exc:
+        _write("%s HOOK-ERROR heartbeat-start err=%r" % (_stamp(), exc))
+
+
 def pre_llm_call(**kw):
-    """The request leaving. Paired with post_llm_call, which may never arrive."""
+    """The request leaving. Always paired now: post_llm_call, or on_session_end."""
     try:
         tid = _turn_id(kw)
         msg = kw.get("user_message") or ""
         with _lock:
-            _turns[tid] = time.time()
+            _turns[tid] = {"start": time.time(), "session": str(kw.get("session_id") or ""),
+                           "model": kw.get("model") or "?"}
         _write("%s TURN start turn=%s model=%s chars=%d"
                % (_stamp(), tid, kw.get("model") or "?", len(msg) if isinstance(msg, str) else 0))
+        _start_heartbeat()
         return None
     except Exception as exc:
         _write("%s HOOK-ERROR pre_llm_call err=%r" % (_stamp(), exc))
@@ -174,7 +233,8 @@ def post_llm_call(**kw):
     try:
         tid = _turn_id(kw)
         with _lock:
-            started = _turns.pop(tid, None)
+            info = _turns.pop(tid, None)
+        started = (info or {}).get("start")
         now = time.time()
         reply = kw.get("assistant_response") or ""
         dur = "%.1f" % (now - started) if started else "?"
@@ -183,6 +243,33 @@ def post_llm_call(**kw):
         return None
     except Exception as exc:
         _write("%s HOOK-ERROR post_llm_call err=%r" % (_stamp(), exc))
+        return None
+
+
+def on_session_end(**kw):
+    """Close every turn this session left open, so a start always pairs with a line.
+
+    This is the exit path post_llm_call never reaches: a one-shot run, an interrupt, a shutdown.
+    reason= names which, so "ended without a final message" and "died mid-flight" cannot be
+    confused in the file.
+    """
+    try:
+        sid = str(kw.get("session_id") or "")
+        interrupted = kw.get("interrupted")
+        reason = kw.get("reason") or ("interrupted" if interrupted else "session-end")
+        completed = kw.get("completed")
+        now = time.time()
+        with _lock:
+            closed = [(tid, dict(info)) for tid, info in list(_turns.items())
+                      if (not sid or sid in tid)]
+            for tid, _ in closed:
+                _turns.pop(tid, None)
+        for tid, info in closed:
+            _write("%s TURN close turn=%s reason=%s elapsed=%ds completed=%s"
+                   % (_stamp(), tid, reason, int(now - info.get("start", now)), completed))
+        return None
+    except Exception as exc:
+        _write("%s HOOK-ERROR on_session_end err=%r" % (_stamp(), exc))
         return None
 
 
@@ -198,7 +285,8 @@ def register(ctx):
         bound.append("post_tool_call")
     except Exception as exc:
         _write("%s HOOK-ERROR register post_tool_call err=%r" % (_stamp(), exc))
-    for name, fn in (("pre_llm_call", pre_llm_call), ("post_llm_call", post_llm_call)):
+    for name, fn in (("pre_llm_call", pre_llm_call), ("post_llm_call", post_llm_call),
+                     ("on_session_end", on_session_end)):
         try:
             ctx.register_hook(name, fn)
             bound.append(name)
