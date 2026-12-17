@@ -431,7 +431,18 @@ def _cleanup(token, notebook, log_path, dry_run):
                     _log(log_path, "%s CLEANUP kept %s reason=not-in-archive-log" % (
                         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid))
                     continue
-                if not created or created < cutoff:
+                if not created:
+                    # Our own log says the hook created this source and the API will not say
+                    # when. The cutoff is what separates test output from his own turn, so with
+                    # no createTime neither answer is safe: keep it, count it, and name it. This
+                    # is the branch that makes ambiguous= a number the pass can actually produce
+                    # (owner via main 2026-12-18: a counter no branch increments tells a reader
+                    # something untrue about the system's own state).
+                    ambiguous += 1
+                    _log(log_path, "%s CLEANUP ambiguous %s reason=no-create-time logged=yes" % (
+                        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid))
+                    continue
+                if created < cutoff:
                     kept += 1
                     _log(log_path, "%s CLEANUP kept %s reason=created-before-cutoff created=%s" % (
                         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), sid, created))
