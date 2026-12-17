@@ -192,6 +192,130 @@ def first_proposal():
 MAX_PENDING = int(os.environ.get("SELF_IMPROVE_MAX_PENDING", "3"))
 
 
+def _log_files():
+    return [os.path.join(HOME, "logs", "selftest.log"),
+            os.path.join(HOME, "session-logs", "errors.log"),
+            os.path.join(HOME, "logs", "boot.log")]
+
+
+# Lines that are the machinery talking about itself: a SUMMARY, a PASS, our own gate lines, and the
+# suite's own bookkeeping. A finding is something the bot saw that it has not already accepted.
+_NOT_FINDINGS = ("SUMMARY selftest", " selftest: ", "self-improve:", " PASS ", " PASS\t",
+                 "=== selftest start", "TIMING ", "boot: probe")
+
+
+def _signature(line):
+    """Strip the parts that move between occurrences, so repeats collapse to one finding."""
+    text = line.strip()
+    text = re.sub(r"^\S+Z?\s+", "", text)              # leading timestamp
+    text = re.sub(r"0x[0-9a-f]+", "0xADDR", text)
+    text = re.sub(r"\b\d+(\.\d+)?s\b", "Ns", text)
+    text = re.sub(r"\b\d{4,}\b", "N", text)
+    text = re.sub(r"\b[0-9a-f]{8,}\b", "HASH", text)
+    text = re.sub(r"=\d+(\.\d+)?", "=N", text)      # secs=0.4, status=429, rc=1
+    text = re.sub(r"\b\d+(\.\d+)?\b", "N", text)   # any other bare number
+    return text[:160]
+
+
+def _owner_for(signature, allowed_only=True):
+    """The file that owns a behaviour, found by the token the line carries, not by guessing."""
+    tokens = [t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", signature)][:6]
+    roots = [os.path.join(WS, "config")]
+    hits = {}
+    for root in roots:
+        for dirpath, _dirs, files in os.walk(root):
+            for fn in files:
+                if not fn.endswith(".py"):
+                    continue
+                full = os.path.join(dirpath, fn)
+                rel = os.path.relpath(full, WS)
+                try:
+                    with open(full, encoding="utf-8", errors="replace") as fh:
+                        body = fh.read()
+                except OSError:
+                    continue
+                score = sum(1 for t in tokens if t in body)
+                if score:
+                    hits[rel] = hits.get(rel, 0) + score
+    ranked = sorted(hits.items(), key=lambda kv: -kv[1])
+    for rel, _score in ranked:
+        if not allowed_only or (_allowed(rel) and not _denied(rel)):
+            ok, _why = _inside_ws(rel)
+            if ok:
+                return rel
+    return ""
+
+
+def derive(threshold=3):
+    """Read the bot's own logs and name the one thing that keeps happening.
+
+    Owner via main 2026-12-17: the loop is not self-improving until a proposal comes from what the
+    bot observed rather than from something handed to it. Narrow on purpose - the most frequent
+    non-baselined finding, with the exact lines and their timestamps quoted, and the file that
+    owns that behaviour. If nothing recurs, that is the answer and it is logged as such.
+    """
+    seen = {}
+    for path in _log_files():
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for raw in fh:
+                    line = raw.rstrip("\n")
+                    if not line.strip() or any(k in line for k in _NOT_FINDINGS):
+                        continue
+                    low = line.lower()
+                    if not any(k in low for k in ("fail", "error", "warn", "traceback", "refused")):
+                        continue
+                    sig = _signature(line)
+                    entry = seen.setdefault(sig, {"count": 0, "lines": []})
+                    entry["count"] += 1
+                    if len(entry["lines"]) < 3:
+                        entry["lines"].append(line.strip()[:200])
+        except OSError:
+            continue
+    ranked = sorted(seen.items(), key=lambda kv: -kv[1]["count"])
+    if not ranked or ranked[0][1]["count"] < threshold:
+        best = ("%d occurrences" % ranked[0][1]["count"]) if ranked else "no findings"
+        return None, "no-recurring-finding (threshold=%d, best=%s)" % (threshold, best)
+    sig, info = ranked[0]
+    owner = _owner_for(sig)
+    if not owner:
+        return None, "no-allowed-owner finding=%r count=%d" % (sig[:80], info["count"])
+    return {
+        "signature": sig,
+        "count": info["count"],
+        "quoted": info["lines"],
+        "owner": owner,
+    }, ""
+
+
+def proposal_from_finding(finding):
+    """Turn a finding into the smallest honest change: the file records what it keeps doing."""
+    owner = finding["owner"]
+    path = os.path.join(WS, owner)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    marker = "# self-improve finding:"
+    if marker in text:
+        return None, "owner already records a finding"
+    line = ("%s %r seen %d times in this bot's own logs (e.g. %r)"
+            % (marker, finding["signature"][:110], finding["count"], finding["quoted"][0][:110]))
+    lines = text.split("\n")
+    insert_at = 1 if lines and lines[0].startswith("#!") else 0
+    new_text = "\n".join(lines[:insert_at] + [line] + lines[insert_at:])
+    patch = ("--- a/%s\n+++ b/%s\n@@ -%d,0 +%d,1 @@\n+%s\n"
+             % (owner, owner, insert_at + 1, insert_at + 1, line))
+    return {
+        "id": "si-%s" % time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+        "target": owner,
+        "observed": "recurring in this bot's own logs, %d times: %r (first quoted line: %r)"
+                    % (finding["count"], finding["signature"][:110], finding["quoted"][0][:110]),
+        "change": "record the finding at the top of %s so the next reader sees what this file keeps doing" % owner,
+        "proof": "the suite must report failed=0 and skipped=0 after the change, or it is reverted",
+        "patch": patch,
+        "new_text": new_text,
+    }, ""
+
+
 def _apply_to_text(text, patch_text):
     """Apply a single-hunk unified diff to text. Refuses rather than guesses on anything else."""
     lines = text.split("\n")
@@ -315,6 +439,8 @@ def main():
     ap.add_argument("--patch", default="")
     ap.add_argument("--observed", default="")
     ap.add_argument("--propose", action="store_true")
+    ap.add_argument("--derive", action="store_true")
+    ap.add_argument("--threshold", type=int, default=3)
     ap.add_argument("--rationale", default="")
     ap.add_argument("--proof", default="")
     args = ap.parse_args()
@@ -364,6 +490,29 @@ def main():
         note("PROPOSE QUEUED id=%s target=%s pending=%d observed=%r change=%r proof=%r"
              % (pid, targets[0], len(queue), (args.observed or "")[:100],
                 (args.rationale or "")[:100], (args.proof or "")[:100]))
+        return 0
+
+    if args.derive:
+        finding, why = derive(args.threshold)
+        if not finding:
+            note("idle reason=%s" % (why,))
+            return 0
+        prop, why2 = proposal_from_finding(finding)
+        if not prop:
+            note("idle reason=%s finding=%r count=%d owner=%s"
+                 % (why2, finding["signature"][:80], finding["count"], finding["owner"]))
+            return 0
+        queue = load_queue()
+        if len(queue) >= MAX_PENDING:
+            note("idle reason=queue-full pending=%d" % len(queue))
+            return 0
+        queue.append(prop)
+        save_queue(queue)
+        note("DERIVED id=%s target=%s count=%d signature=%r quoted=%r"
+             % (prop["id"], prop["target"], finding["count"], finding["signature"][:120],
+                finding["quoted"]))
+        if args.plan:
+            print(json.dumps(prop, indent=1)[:2000])
         return 0
 
     queue = load_queue()
