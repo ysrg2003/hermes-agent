@@ -896,3 +896,25 @@ PYEOF
 else
   echo "archive plugin: source missing in repo, not installed"
 fi
+
+
+# Every plugin directory is staged from the repo on every boot (owner via main 2026-12-17).
+# Before this, only archive was staged, so guard, docmd and secret_intake were loaded from the
+# copies baked into the base image - which predates their stderr fixes - and the running bot kept
+# writing plugin notes into the CLI's answer channel while the repo looked fixed. The image is a
+# fallback for a plugin the repo does not carry, never the source of truth for one it does.
+# Each line prints the loaded file's md5 beside the repo file's md5 and git blob, so a stale copy
+# is a printed fact rather than something inferred from a reply.
+for _psrc in config/plugins/*/; do
+  _pname=$(basename "$_psrc")
+  [ -f "$_psrc/__init__.py" ] || continue
+  mkdir -p ".hermes-memory/plugins/$_pname"
+  cp -f "$_psrc/__init__.py" ".hermes-memory/plugins/$_pname/__init__.py"
+  if [ -f "$_psrc/plugin.yaml" ]; then cp -f "$_psrc/plugin.yaml" ".hermes-memory/plugins/$_pname/plugin.yaml"; fi
+  _pdst=".hermes-memory/plugins/$_pname/__init__.py"
+  _loaded=$(md5sum "$_pdst" 2>/dev/null | awk '{print $1}')
+  _repomd5=$(md5sum "$_psrc/__init__.py" 2>/dev/null | awk '{print $1}')
+  _repoblob=$(git hash-object "$_psrc/__init__.py" 2>/dev/null)
+  if [ -n "$_loaded" ] && [ "$_loaded" = "$_repomd5" ]; then _pm="match=yes"; else _pm="match=no"; fi
+  echo "plugin $_pname: loaded_path=$_pdst loaded_md5=$_loaded repo_md5=$_repomd5 repo_blob=$_repoblob $_pm"
+done
