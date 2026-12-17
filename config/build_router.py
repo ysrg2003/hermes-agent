@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# self-improve finding: 'FAIL plain-prompt reason=timeout after Ns took=N' seen 5 times in this bot's own logs (e.g. '2026-12-17T17:07:22Z FAIL plain-prompt reason=timeout after 180s took=180.1')
 """Task-weight-aware Capability-First Waterfall router builder.
 
 Discovers every free LLM key in the environment, lists the models each key
@@ -142,6 +141,7 @@ _STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
 _POLICY_DEFAULTS = {
     "provider_order": ["cohere", "nvidia", "cloudflare-ai", "groq", "gemini"],
     "light_models": [],
+    "vision_exclude": [],
     "models_per_provider": 1,
 }
 
@@ -175,6 +175,9 @@ def _load_router_policy():
                 val = s.split(":", 1)[1].strip().strip("[]")
                 light = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
                 pol["light_models"] = light
+            elif s.startswith("vision_exclude:"):
+                val = s.split(":", 1)[1].strip().strip("[]")
+                pol["vision_exclude"] = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
         if order:
             pol["provider_order"] = order
             pol["_order_source"] = "yaml"
@@ -281,6 +284,25 @@ def _keep_first_models(chain, n):
             pairs.append(model)
             out.append(c)
     return out
+
+
+def _timings_note(line):
+    """Append one line to the non-rotating timeline, where numbers that outlive a boot live.
+
+    Owner via main 2026-12-17: the light-tier and published-count lines were written to boot.log,
+    which keeps only 400 lines, and by the next check they had already rotated out - the same
+    lesson as every other number tonight. boot.log stays as a second copy for the boot narrative;
+    this is the durable one. Never raises: a router that cannot write a note still routes.
+    """
+    try:
+        base = os.environ.get("TOOL_TIMINGS_LOG")
+        if not base:
+            base = os.path.join(os.getcwd(), ".hermes-memory", "logs", "tool-timings.log")
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+        with open(base, "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), line))
+    except Exception as exc:
+        print("router: timings note failed (%r)" % (exc,))
 
 
 def _boot_note(line):
@@ -937,6 +959,7 @@ def discover_all():
                     % (",".join(str(x) for x in _want) or "unset"))
         print(_msg)
         _boot_note(_msg)
+        _timings_note(_msg)
 
     _per_provider = int(_POLICY.get("models_per_provider") or 1)
     if _per_provider > 0:
@@ -1124,6 +1147,27 @@ def discover_all():
             if provider == "nvidia":
                 entry.append("      drop_params: true")
             lines.extend(entry)
+    # Documented vision exclusions (owner via main 2026-12-17): a rung that answered 200 with no
+    # content is kept out of the vision chains until a later probe shows it answering. The entry
+    # and its timestamped evidence live in router_policy.yaml, not in someone's memory.
+    _vex = [str(x) for x in (_POLICY.get("vision_exclude") or [])]
+    if _vex:
+        _dropped = []
+        for _t in list(vision_chains):
+            _keep = []
+            for _c in vision_chains[_t]:
+                _spec = "%s/%s" % (_c[0], _c[1])
+                if any(_spec == v or _c[1] == v.split("/", 1)[-1] for v in _vex):
+                    _dropped.append(_spec)
+                    continue
+                _keep.append(_c)
+            vision_chains[_t] = _keep
+        _msg = ("router: vision excluded %s (policy vision_exclude, %d rung(s) dropped)"
+                % (",".join(sorted(set(_dropped))) or "none seated", len(_dropped)))
+        print(_msg)
+        _boot_note(_msg)
+        _timings_note(_msg)
+
     if vision_names:
         vision_names.append("fast-fallback")
     else:
@@ -1242,6 +1286,16 @@ def discover_all():
         ]
         if provider == "cloudflare-ai":
             entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+        if provider == "nvidia":
+            # The aliases needed the same treatment as the rungs (owner via main 2026-12-17).
+            # build-model resolved to an nvidia model, so every build-model call answered
+            # "FAIL group=build-model provider=nvidia status=400 err=UnsupportedParamsError" and
+            # only then walked the fallback map to heavy-1, which has drop_params and served.
+            # That is one guaranteed failed attempt and one wasted request per call, measured at
+            # 20:07:34Z and 20:07:43Z in the same job log. The parameter the provider refuses is
+            # reasoning_effort, which the gateway always sends; LiteLLM can only strip it when
+            # drop_params is set on the deployment that receives it.
+            entry.append("      drop_params: true")
         lines.extend(entry)
 
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
@@ -1326,7 +1380,13 @@ def discover_all():
         "  cooldown_time: %s" % os.environ.get("ROUTER_COOLDOWN_SECS", "120"),
         "  max_fallbacks: 12",
         "  allowed_fails_policy:",
-        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS", "2"),
+        # A 429 is not a flaky failure, it is a quota answer: the next attempt against the same
+        # deployment will be refused the same way and still costs the wait. One is enough to cool
+        # it (owner via main 2026-12-17: QA measured a four-character turn at 132.4s with
+        # "FAIL status=429 RouterRateLimitError, then SERVED after 2 failed attempts"). The
+        # window is the same cooldown_time above and it expires on its own, so a recovered key
+        # comes back without anyone clearing anything.
+        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS_429", "1"),
         # Free providers often hang instead of failing; cap each attempt so
         # the fallback chain reaches a healthy model in seconds instead of
         # stalling on LiteLLM's 600s default (the cause of silent replies).
@@ -1361,8 +1421,10 @@ def discover_all():
                                            "build-model", "vision-model", "fast-fallback")]
     _pub_other = [n for n in _pub if n not in _pub_rung and n not in _pub_vis
                   and n not in _pub_alias]
-    _boot_note("router: published %d model entr(ies) - tier rungs %d, vision rungs %d, aliases %d"
-               % (len(_pub), len(_pub_rung), len(_pub_vis), len(_pub_alias)))
+    _published = ("router: published %d model entr(ies) - tier rungs %d, vision rungs %d, aliases %d"
+                  % (len(_pub), len(_pub_rung), len(_pub_vis), len(_pub_alias)))
+    _boot_note(_published)
+    _timings_note(_published)
     print("router: published %d model entr(ies) - tier rungs %d, vision rungs %d, "
           "aliases %d, other %d (%s)" % (len(_pub), len(_pub_rung), len(_pub_vis),
                                          len(_pub_alias), len(_pub_other),
