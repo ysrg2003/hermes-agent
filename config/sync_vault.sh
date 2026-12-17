@@ -27,6 +27,13 @@ fi
 git -C "$VAULT_DIR" config user.name "Hermes Agent"
 git -C "$VAULT_DIR" config user.email "hermes-bot@users.noreply.github.com"
 git -C "$VAULT_DIR" checkout -q -B main 2>/dev/null || true
+# Start every sync at the remote head (owner via main 2026-12-17). A push the remote rejects left
+# the rejected commit in the clone, and each later tick stacked another one on top, so every retry
+# carried the same refused content and the vault stayed frozen while the loop reported work. From
+# here a failed tick costs nothing: the next tick re-copies live state over a clean tree.
+if git -C "$VAULT_DIR" fetch -q origin main 2>/dev/null; then
+  git -C "$VAULT_DIR" reset --hard -q origin/main 2>/dev/null || true
+fi
 
 # A stray copy of the vault clone appears inside the mirrored tree as
 # .hermes-memory/hermes-vault and nests one level deeper on every sync. It is
@@ -43,7 +50,11 @@ FILES_BEFORE=$(find "$VAULT_DIR" -name .git -prune -o -type f -print 2>/dev/null
 # Belt-and-braces: even in the private repo, never store session/env secrets, and never
 # carry request dumps - they are diagnostics that echo request headers, and the bot does not
 # need them restored. The gitignore line keeps them out of the vault even if a copy lands.
-printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' '.hermes-memory/sessions/request_dump_*.json' > "$VAULT_DIR/.gitignore"
+# .hermes-memory/tools/ holds whatever `hermes pm install` unpacks - ffmpeg's three binaries are
+# 139.10, 140.93 and 138.90 MB, over GitHub's 100 MB per-file limit, so one install made every
+# later push fail with GH001 large files (owner via main 2026-12-17). The toolchain is not state:
+# it is rebuilt at boot. Never carry it.
+printf '%s\n' '.hermes-memory/.env' '.hermes-memory/auth*' '.hermes-memory/sessions/request_dump_*.json' '.hermes-memory/tools/' > "$VAULT_DIR/.gitignore"
 # state.db-shm and state.db-wal are SQLite's transient files: they appear and vanish under the
 # running gateway. Copying them makes `git add -A` fail with "unable to stat ... state.db-shm"
 # when one disappears mid-add, and the whole sync then pushes nothing - which is how the vault
@@ -56,6 +67,7 @@ rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
   --exclude='.cache/' \
  --exclude='/cache/' \
   --exclude='/hermes-vault/' \
+  --exclude='/tools/' \
   "$SRC/.hermes-memory/" "$VAULT_DIR/.hermes-memory/"
 # Redact stray key patterns in narrative .md files; the credentials registry
 # is NOT in sanitize.py's globs - it is the designated credential store.
