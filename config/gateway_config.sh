@@ -769,10 +769,14 @@ fi
 
 # timings plugin (owner via main 2026-12-17). A turn stopped answering and nothing in errors.log
 # named the tool or the provider read it stopped in. The core is not our repo; its plugin hooks
-# are. Installing it the way the guard installs itself is the whole point: the first version of
-# this plugin only existed under config/plugins/, which the profile refresh copies into a profile
-# directory but nothing enables, so it wrote no file at all and looked exactly like a probe that
-# works (tool-timings.log was 404 an hour after the boot that should have created it).
+# are, and the core only runs a plugin that is under $HERMES_HOME/plugins AND named in
+# config.yaml's plugins.enabled list - which is why the first version, sitting only in
+# config/plugins/, wrote no file at all and looked like a probe that works.
+#
+# The entry goes into the enabled: list specifically. Inserting after the last "- " line in the
+# plugins: block would land in a disabled: list the moment config.yaml grows one, and the plugin
+# would silently not load - the same invisible failure one layer down. If the enabled: list
+# cannot be identified unambiguously this refuses and prints that, rather than guessing.
 TIMINGS_SRC=config/plugins/timings
 if [ -f "$TIMINGS_SRC/__init__.py" ]; then
   mkdir -p .hermes-memory/plugins/timings
@@ -795,29 +799,29 @@ for i in range(start + 1, len(lines)):
         end = i
         break
 block = lines[start:end]
-names = [l.strip().lstrip('- ').strip() for l in block if l.strip().startswith('- ')]
-if 'timings' in names:
-    print('timings plugin: already enabled in config.yaml (%s)' % ', '.join(names))
+enabled = [i for i, l in enumerate(block) if l.strip() == 'enabled:']
+if len(enabled) != 1:
+    print('timings plugin: REFUSED to edit config.yaml - found %d enabled: lists under plugins:, '
+          'cannot tell which one the loader reads. Files are in .hermes-memory/plugins/timings, '
+          'the entry was NOT added.' % len(enabled))
+    sys.exit(0)
+e = enabled[0]
+items = []
+i = e + 1
+while i < len(block) and block[i].strip().startswith('- '):
+    items.append(block[i].strip().lstrip('- ').strip())
+    i += 1
+if 'timings' in items:
+    print('timings plugin: already in plugins.enabled (%s)' % ', '.join(items))
 else:
-    ins = None
-    for i, l in enumerate(block):
-        if l.strip().startswith('- '):
-            ins = i + 1
-    if ins is None:
-        for i, l in enumerate(block):
-            if l.strip() == 'enabled:':
-                block.insert(i + 1, '  - timings')
-                ins = i + 1
-                break
-        if ins is None:
-            block += ['  enabled:', '  - timings']
-    else:
-        block.insert(ins, '  - timings')
+    block.insert(e + 1, '  - timings')
     lines[start:end] = block
     open(path, 'w', encoding='utf-8').write('\n'.join(lines))
-    print('timings plugin: enabled in config.yaml (%s)' % ', '.join(names + ['timings']))
+    print('timings plugin: added to plugins.enabled (was %s)' % (', '.join(items) or 'empty'))
 PYEOF
   echo "timings plugin: files in .hermes-memory/plugins/timings: $(ls .hermes-memory/plugins/timings 2>/dev/null | tr '\n' ' ')"
+  echo "timings plugin: live plugins block in $TARGET:"
+  awk '/^plugins:/{f=1} f&&/^[^ ]/&&!/^plugins:/{f=0} f{print "  cfg| " $0}' "$TARGET" 2>/dev/null | head -20
 else
   echo "timings plugin: source missing in repo, not installed"
 fi
