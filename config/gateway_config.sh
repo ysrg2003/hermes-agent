@@ -244,6 +244,68 @@ if changed:
     open(path, "w").write("\n".join(lines))
     print("gateway config: per-model context_length=%s written for %d alias entries" % (WANT, changed))
 PYEOF_CTXLEN
+# Client-side request timeout (owner via main 2026-12-18). Hermes hands a timeout to its OpenAI
+# client only when the provider config names one: hermes_cli/timeouts.py reads
+# providers.<id>.request_timeout_seconds (or providers.<id>.models.<model>.timeout_seconds), and
+# agent/agent_init.py applies it only when it is not None. Nothing set it, so the client ran on
+# the SDK default while the proxy's own per-deployment timeout did not cut time-to-first-token:
+#   2026-12-17T22:08:19Z router-req: OVERCAP group=light-fallback deployment=7222523c... ttft=85.0s cap=30s status=ok reason=first-token-over-cap
+# A stalled attempt has to die at the client we control. 60 s is well above every healthy heavy
+# observation (1.6-9.2 s) and a third of the 180 s wall the suite used to hit, so a slow-but-real
+# turn survives and a stall does not. The value is read back from the file and printed, because
+# a key written where the loader does not look is the same as no key at all.
+python3 - <<'PYEOF_REQTIMEOUT'
+import re
+
+path = ".hermes-memory/config.yaml"
+WANT = 60
+COMMENT = ("    # A stalled attempt must die at the client: the proxy's per-deployment timeout does not "
+           "cut time-to-first-token (85.0 s observed against a 30 s cap, 2026-12-17T22:08:19Z).")
+KEY = "    request_timeout_seconds: %d" % WANT
+try:
+    lines = open(path).read().split("\n")
+except OSError:
+    raise SystemExit(0)
+try:
+    start = next(i for i, l in enumerate(lines) if re.match(r"^  free-router:\s*$", l))
+except StopIteration:
+    print("gateway config: no providers: free-router: entry, request timeout skipped")
+    raise SystemExit(0)
+end = len(lines)
+for i in range(start + 1, len(lines)):
+    line = lines[i]
+    if not line.strip():
+        continue
+    if len(line) - len(line.lstrip(" ")) <= 2:
+        end = i
+        break
+have = None
+for i in range(start + 1, end):
+    m = re.match(r"^    request_timeout_seconds:\s*(\S+)\s*$", lines[i])
+    if m:
+        have = (i, m.group(1))
+        break
+if have and have[1] == str(WANT):
+    print("gateway config: request_timeout_seconds=%d already set under free-router" % WANT)
+else:
+    if have:
+        lines[have[0]] = KEY
+        print("gateway config: request_timeout_seconds %s -> %d under free-router"
+              % (have[1], WANT))
+    else:
+        lines.insert(start + 1, KEY)
+        lines.insert(start + 1, COMMENT)
+        print("gateway config: request_timeout_seconds=%d written under free-router" % WANT)
+    open(path, "w").write("\n".join(lines))
+# Read it back from the file as the loader would, so "written" and "readable" are two facts.
+try:
+    back = [l for l in open(path).read().split("\n")
+            if re.match(r"^    request_timeout_seconds:", l)]
+    print("gateway config: request_timeout_seconds readback=%s"
+          % (back[0].split(":", 1)[1].strip() if back else "MISSING"))
+except OSError as exc:
+    print("gateway config: request_timeout_seconds readback FAILED (%s)" % type(exc).__name__)
+PYEOF_REQTIMEOUT
 # Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
 # pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
 # rehydrates it at startup. On 2026-12-16 it rehydrated model=light-20, a rung the router no
