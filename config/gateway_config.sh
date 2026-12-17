@@ -809,6 +809,11 @@ for i in range(start + 1, len(lines)):
         end = i
         break
 block = lines[start:end]
+# Say what the block actually looks like before touching it: the first attempt guessed at the
+# shape, wrote a second enabled: key, and the runtime fell back to last good settings. Indentation
+# is shown as dots so a tab or a nested mapping is visible in one line.
+print('archive plugin: plugins block at line %d, %d line(s): %s'
+      % (start + 1, len(block), ' | '.join(l.replace(' ', '.')[:60] for l in block[:8])))
 
 changed = False
 for i, l in enumerate(block):
