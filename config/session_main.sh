@@ -284,6 +284,37 @@ if [ -s /tmp/container-env.raw ]; then
 else
   echo "container env: dump failed"
 fi
+# Profile plugin refresh (owner via main 2026-12-17). The speaking copy of a plugin is the one in
+# the profile the turn runs under, not the global one: the suite's one-shot runs as the "selftest"
+# profile, and /opt/data/profiles/selftest/plugins/docmd/__init__.py was 11701 bytes with no
+# stderr fix and no loaded_from line, while the global copy at /opt/data/.hermes/plugins/docmd was
+# 12035 bytes with both. A profile is cloned once and never re-cloned, so it keeps whatever it
+# copied at creation and neither the image nor the repo can reach it. Each profile's plugin
+# directory is refreshed from the repo here, after the container is up, and it cannot end the boot:
+# set +e, rc captured from its own command, output tee'd to the vault log.
+PROFPLUG_OUT=/tmp/profile-plugins.out
+set +e
+docker exec -i hermes-live bash -lc '
+for d in /opt/data/profiles/*/plugins; do
+  [ -d "$d" ] || continue
+  for src in /opt/data/workspace/config/plugins/*/; do
+    n=$(basename "$src")
+    [ -f "$src/__init__.py" ] || continue
+    mkdir -p "$d/$n" 2>/dev/null || { echo "profile-plugins: cannot write $d/$n"; continue; }
+    cp -f "$src/__init__.py" "$d/$n/__init__.py" 2>/dev/null || echo "profile-plugins: copy failed $d/$n/__init__.py"
+    [ -f "$src/plugin.yaml" ] && cp -f "$src/plugin.yaml" "$d/$n/plugin.yaml" 2>/dev/null
+    lm=$(md5sum "$d/$n/__init__.py" 2>/dev/null | awk "{print \$1}")
+    rm=$(md5sum "$src/__init__.py" 2>/dev/null | awk "{print \$1}")
+    if [ -n "$lm" ] && [ "$lm" = "$rm" ]; then pm="match=yes"; else pm="match=no"; fi
+    echo "profile-plugins: dir=$d name=$n loaded_md5=$lm repo_md5=$rm $pm"
+  done
+done' > "$PROFPLUG_OUT" 2>&1
+profplug_rc=$?
+set -e
+cat "$PROFPLUG_OUT" 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
+if [ "$profplug_rc" -ne 0 ]; then
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) profile-plugins: skipped rc=$profplug_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
+fi
 
 # Which worker build is actually serving traffic (owner via main 2026-12-16): ask the worker
 # itself on the route that needs no secret and write the answer into the vault, so a deploy is
