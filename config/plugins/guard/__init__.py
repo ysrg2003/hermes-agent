@@ -33,7 +33,12 @@ def _note(line):
             fh.write(line.rstrip() + "\n")
     except Exception:
         pass
-    print("guard plugin: %s" % line, flush=True)
+    # STDERR, never stdout (owner via main 2026-12-17). A plugin's stdout is the CLI's answer
+    # channel: on the 07:52Z pass every one-shot reply carried "hook registered", "objection
+    # window", "secret intake" and "guard plugin" lines ahead of the actual answer, and
+    # plain-prompt failed on them. The note still reaches the console, because stderr does - it
+    # just stops sitting inside the text the model is supposed to have produced.
+    print("guard plugin: %s" % line, file=sys.stderr, flush=True)
 
 
 def _config_dir():
