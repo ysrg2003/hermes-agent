@@ -268,9 +268,9 @@ def _boot_canary():
             _note("boot canary: conversion produced nothing for docmd-canary-%s.pdf (%s)" % (tag, engine))
             return
         mdpath = _write_md(md, "docmd-canary-%s" % tag)
-        _note("boot canary: file=%s pages=%s chars=%d engine=%s secs=%.1f md=%s" % (
+        _note("boot canary: file=%s pages=%s chars=%d engine=%s secs=%.1f md=%s loaded_from=%s" % (
             os.path.basename(pdf), _pages(pdf, md), len(md), engine, time.time() - t0,
-            os.path.basename(mdpath)))
+            os.path.basename(mdpath), __file__))
     except Exception as exc:
         _note("boot canary error: %r" % (exc,))
 
