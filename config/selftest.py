@@ -25,6 +25,7 @@ import sys
 import time
 import traceback
 import urllib.request
+import urllib.error
 import wave
 
 HOME = os.environ.get("HERMES_HOME") or "/opt/data/workspace/.hermes-memory"
@@ -168,13 +169,15 @@ def _answer(out):
     # "Duration:       12s", plus a bare "<session-id> -p selftest" line. Left in, it became the
     # tail of every reply and cairo-time failed on "no hour in reply" while the answer sat above
     # it (2026-12-17T03:52Z pass, the first pass running under the real profile).
-    for marker in ("\nmessages:", "\nMessages:", "\n---\n", "\nSession:", "\nDuration:"):
+    for marker in ("\nmessages:", "\nMessages:", "\n---\n", "\nSession:", "\nDuration:",
+                   "\nResume this session with:"):
         i = text.find(marker)
         if i > 0:
             text = text[:i]
     lines = [ln for ln in text.splitlines()
              if not ln.strip().startswith("\u26a0")
-             and not re.match(r"^[0-9a-f]{16,}\b.*-p selftest\s*$", ln.strip())]
+             and not re.match(r"^[0-9a-f]{16,}\b.*-p selftest\s*$", ln.strip())
+             and not re.match(r"^[\u2500\u2501_-]{8,}\s*$", ln.strip())]
     return "\n".join(lines).strip()
 
 
@@ -200,6 +203,31 @@ def router_post(model, messages, timeout=120):
                                           "Authorization": "Bearer " + ROUTER_KEY})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
+
+
+def router_post_full(model, messages, timeout=120):
+    """(http status, raw body, seconds), never raising on an HTTP or network error.
+
+    The plain helper let a 429 surface as an empty reply, so the verdict line could not tell a
+    provider refusing the request from the bot failing to answer - vision failed twice that way,
+    once as a 120s timeout and once as reply= empty at 33.7s (QA via main 2026-12-17).
+    """
+    body = json.dumps({"model": model, "messages": messages, "max_tokens": 60}).encode()
+    req = urllib.request.Request(ROUTER + "/chat/completions", data=body, method="POST",
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + ROUTER_KEY})
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read().decode(), round(time.time() - t0, 1)
+    except urllib.error.HTTPError as exc:
+        try:
+            blob = exc.read().decode()
+        except Exception:
+            blob = ""
+        return exc.code, blob, round(time.time() - t0, 1)
+    except Exception as exc:
+        return 0, "%s: %s" % (type(exc).__name__, str(exc)[:200]), round(time.time() - t0, 1)
 
 
 # --- scenarios ---------------------------------------------------------------------------
@@ -310,9 +338,25 @@ def s_vision():
     msgs = [{"role": "user", "content": [
         {"type": "text", "text": "Reply with one word for the colour of this image."},
         {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}}]}]
-    doc = router_post("vision-model", msgs)
-    txt = (doc.get("choices") or [{}])[0].get("message", {}).get("content", "")
-    return bool(txt.strip()), {"reply": str(txt)[:80]}
+    status, raw, took = router_post_full("vision-model", msgs, timeout=90)
+    txt, served = "", ""
+    try:
+        doc = json.loads(raw)
+        served = str(doc.get("model") or "")
+        txt = (doc.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    except Exception:
+        pass
+    fields = {"http": status, "served": served or "unknown", "reply": str(txt)[:60], "took": took}
+    if str(txt).strip():
+        return True, fields
+    if status in (0, 408, 429, 500, 502, 503, 504):
+        fields["verdict"] = ("provider refused (HTTP %s): the vision chain did not answer - "
+                             "capacity or a dead key, not the bot" % status)
+        fields["upstream"] = str(raw)[:160]
+        return False, fields
+    fields["verdict"] = "bot broken (HTTP %s, empty answer)" % status
+    fields["upstream"] = str(raw)[:160]
+    return False, fields
 
 
 def s_stt():
