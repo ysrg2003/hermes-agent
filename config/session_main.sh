@@ -184,6 +184,32 @@ wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_bas
 DATA_DIR=${HERMES_DATA_DIR:-/opt/data}
 WS_DIR=${HERMES_WORKSPACE_DIR:-$DATA_DIR/workspace}
 echo "paths: DATA_DIR=$DATA_DIR WS_DIR=$WS_DIR"
+
+# A cancelled gate leaves its half-finished edit in the tree (owner via main 2026-12-17): the
+# lock names the file and the backup, so restore before anything reads this checkout. This is the
+# boot-side half of the invariant that the tree is clean after every gate exit path.
+_gate_lock="${DATA_DIR}/self-improve/gate.lock"
+if [ -f "$_gate_lock" ]; then
+  _gate_restore=$(python3 - "$_gate_lock" <<'PYGATE'
+import json, os, shutil, sys
+lock = sys.argv[1]
+try:
+    d = json.load(open(lock))
+    target = d.get("target") or ""
+    bdir = d.get("backup_dir") or ""
+    src = os.path.join(bdir, os.path.basename(target)) if bdir and target else ""
+    if src and os.path.exists(src):
+        shutil.copy2(src, target)
+        print("restored %s from %s (gate pid %s)" % (target, bdir, d.get("pid")))
+    else:
+        print("lock present but backup missing for %r" % (target,))
+except Exception as exc:
+    print("lock unreadable: %r" % (exc,))
+PYGATE
+)
+  echo "boot: gate lock found - $_gate_restore" | tee -a .hermes-memory/logs/boot.log
+  rm -f "$_gate_lock"
+fi
 # Profile plugin refresh, host side, BEFORE the container starts (owner via main 2026-12-17).
 # The speaking copy of a plugin is the one in the profile a turn runs under: the suite's one-shot
 # runs as the "selftest" profile, and profiles/selftest/plugins/docmd/__init__.py was 11701 bytes
