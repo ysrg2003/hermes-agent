@@ -94,9 +94,20 @@ cd "$VAULT_DIR"
 git add -A
 if ! git diff --staged --quiet; then
   git commit -q -m "vault(hermes): state sync $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  LOCAL=$(git rev-parse HEAD)
   git pull --rebase -X ours -q 2>/dev/null || true
-  git push -q origin main 2>&1 || echo "VAULT PUSH FAILED rc=$?"
-  echo "vault sync: pushed"
+  # A push that fails and is only echoed is how this script reported "pushed" for hours while the
+  # vault stayed frozen at 2026-12-17T00:44:55Z (owner via main 2026-12-17). Two changes: the push
+  # output is captured, and success is decided by reading the commit back from the remote - a
+  # non-zero exit and a line that names the failure, never a reassuring "pushed".
+  PUSH_OUT=$(git push origin main 2>&1)
+  PUSH_RC=$?
+  REMOTE=$(git ls-remote origin main 2>/dev/null | awk 'NR==1{print $1}')
+  if [ "$PUSH_RC" -ne 0 ] || [ "$REMOTE" != "$LOCAL" ]; then
+    echo "vault sync: PUSH FAILED rc=$PUSH_RC local=$LOCAL remote=${REMOTE:-none} $(printf '%s' "$PUSH_OUT" | tail -2 | tr '\n' ' ' | cut -c1-200)"
+    exit 1
+  fi
+  echo "vault sync: pushed $LOCAL (remote confirms)"
 else
   echo "vault sync: no changes"
 fi
