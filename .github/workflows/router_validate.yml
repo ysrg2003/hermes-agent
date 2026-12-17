@@ -5,6 +5,11 @@ name: router validate
 # no Telegram, no session, nothing touches the bot.
 on:
   workflow_dispatch:
+    inputs:
+      force_invalid:
+        description: "TEST ONLY - feed the validator a deliberately broken router document so the red path is proven, not assumed. Leave false for a real check."
+        required: false
+        default: "false"
 
 permissions:
   contents: read
@@ -34,6 +39,25 @@ jobs:
           echo "--- generated ---" >> /tmp/gen.log
           wc -l /tmp/dynamic_router.yaml >> /tmp/gen.log 2>&1
           { echo '```'; cat /tmp/gen.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Corrupt the document on purpose (test only)
+        if: ${{ inputs.force_invalid == 'true' }}
+        run: |
+          set -e
+          python3 - <<'PYEOF'
+          import yaml
+          path = "/tmp/dynamic_router.yaml"
+          doc = yaml.safe_load(open(path))
+          # Empty every fallback list: a deployment with no rung must be refused, which is the
+          # exact shape the validator already checks for. The point of this step is to make the
+          # failure branch fire once, in a run anybody can point at.
+          for entry in doc["router_settings"]["fallbacks"]:
+              for key in list(entry):
+                  entry[key] = []
+          with open(path, "w", encoding="utf-8") as fh:
+              yaml.safe_dump(doc, fh, sort_keys=False)
+          print("force_invalid: every fallback list emptied")
+          PYEOF
+
       - name: Parse and load it the way the gateway does
         run: |
           set +e
