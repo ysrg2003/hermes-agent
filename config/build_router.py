@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# self-improve finding: 'FAIL plain-prompt reason=timeout after Ns took=N' seen 4 times in this bot's own logs (e.g. '2026-12-17T17:07:22Z FAIL plain-prompt reason=timeout after 180s took=180.1')
 """Task-weight-aware Capability-First Waterfall router builder.
 
 Discovers every free LLM key in the environment, lists the models each key
@@ -1209,6 +1208,16 @@ def discover_all():
         ]
         if provider == "cloudflare-ai":
             entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+        if provider == "nvidia":
+            # The aliases needed the same treatment as the rungs (owner via main 2026-12-17).
+            # build-model resolved to an nvidia model, so every build-model call answered
+            # "FAIL group=build-model provider=nvidia status=400 err=UnsupportedParamsError" and
+            # only then walked the fallback map to heavy-1, which has drop_params and served.
+            # That is one guaranteed failed attempt and one wasted request per call, measured at
+            # 20:07:34Z and 20:07:43Z in the same job log. The parameter the provider refuses is
+            # reasoning_effort, which the gateway always sends; LiteLLM can only strip it when
+            # drop_params is set on the deployment that receives it.
+            entry.append("      drop_params: true")
         lines.extend(entry)
 
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
@@ -1293,7 +1302,13 @@ def discover_all():
         "  cooldown_time: %s" % os.environ.get("ROUTER_COOLDOWN_SECS", "120"),
         "  max_fallbacks: 12",
         "  allowed_fails_policy:",
-        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS", "2"),
+        # A 429 is not a flaky failure, it is a quota answer: the next attempt against the same
+        # deployment will be refused the same way and still costs the wait. One is enough to cool
+        # it (owner via main 2026-12-17: QA measured a four-character turn at 132.4s with
+        # "FAIL status=429 RouterRateLimitError, then SERVED after 2 failed attempts"). The
+        # window is the same cooldown_time above and it expires on its own, so a recovered key
+        # comes back without anyone clearing anything.
+        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS_429", "1"),
         # Free providers often hang instead of failing; cap each attempt so
         # the fallback chain reaches a healthy model in seconds instead of
         # stalling on LiteLLM's 600s default (the cause of silent replies).
