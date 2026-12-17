@@ -758,6 +758,116 @@ def s_self_improve_gate_e2e():
     return True, {"cases": ",".join(results)}
 
 
+def s_self_improve_interrupted_write():
+    """A write that dies halfway must leave the target byte-identical, not truncated.
+
+    Owner via main 2026-12-17 (QA): the first version opened the target with "w" and then wrote
+    prop["new_text"], so a proposal missing that field emptied the file and the refusal path
+    returned without restoring it. It was found by hand; this keeps it found.
+    """
+    import importlib.util
+    import tempfile
+    import types
+    saved = {k: os.environ.get(k) for k in ("SELF_IMPROVE_WS", "HOME", "SELF_IMPROVE_SUITE")}
+    try:
+        tmp = tempfile.mkdtemp(prefix="si-kill-")
+        ws = os.path.join(tmp, "ws")
+        home = os.path.join(tmp, "home")
+        os.makedirs(home, exist_ok=True)
+        target = os.path.join(ws, "config", "plugins", "archive", "__init__.py")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write("print('archive ok')\n")
+        for cmd in (["git", "init", "-q", ws],
+                    ["git", "-C", ws, "add", "-A"],
+                    ["git", "-C", ws, "-c", "user.email=selftest@local",
+                     "-c", "user.name=selftest", "commit", "-qm", "init"]):
+            subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        before = open(target, "rb").read()
+        stub = os.path.join(tmp, "stub_suite.py")
+        with open(stub, "w", encoding="utf-8") as fh:
+            # Green on purpose: if the write had gone through, the gate would have accepted it.
+            fh.write("#!/usr/bin/env python3\nprint('SUMMARY selftest passed=1 failed=0 "
+                     "skipped=0 total=1')\n")
+        os.environ["SELF_IMPROVE_WS"] = ws
+        os.environ["HOME"] = home
+        os.environ["SELF_IMPROVE_SUITE"] = stub
+        spec = importlib.util.spec_from_file_location(
+            "self_improve_kill", os.path.join(WS, "config", "self_improve.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        fake = types.ModuleType("os_killed")
+        for attr in dir(os):
+            setattr(fake, attr, getattr(os, attr))
+        fake.replace = lambda *a, **k: (_ for _ in ()).throw(OSError("killed mid-write"))
+        mod.os = fake
+        prop = {
+            "id": "si-kill", "target": "config/plugins/archive/__init__.py",
+            "observed": "write dies mid-patch", "change": "add a line",
+            "proof": "target must be byte-identical after a refusal",
+            "patch": ("--- a/config/plugins/archive/__init__.py\n"
+                      "+++ b/config/plugins/archive/__init__.py\n@@ -1 +1,2 @@\n+# kill\n"),
+            "new_text": before.decode() + "# kill line\n",
+        }
+        accepted = mod.gate(prop)
+        after = open(target, "rb").read()
+        leftover = os.path.exists(target + ".si-tmp")
+        log_path = os.path.join(home, "logs", "self-improve.log")
+        log = open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else ""
+        if accepted:
+            return False, {"reason": "gate accepted a proposal whose write failed"}
+        if after != before:
+            return False, {"reason": "target changed after a failed write (%d bytes -> %d bytes)"
+                                     % (len(before), len(after))}
+        if leftover:
+            return False, {"reason": "temp file left behind: %s.si-tmp" % target}
+        if "reason=apply-failed" not in log:
+            return False, {"reason": "log does not name the refusal it made"}
+        return True, {"cases": "killed-write=refused+byte-identical+no-temp"}
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def s_self_improve_denied():
+    """The gate and the suite must be refused by name, whatever the allowlist says.
+
+    Owner via main 2026-12-17 (QA): config/*.py is on the allowlist, so before this the loop could
+    have proposed a patch to its own gate or to the file that proves it. Refused by name, and the
+    refusal must name the pattern, so it cannot pass by accident.
+    """
+    import importlib.util
+    path = os.path.join(WS, "config", "self_improve.py")
+    try:
+        spec = importlib.util.spec_from_file_location("self_improve_denied", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except Exception as exc:
+        return False, {"reason": "cannot import %s: %r" % (path, exc)}
+    cases = (
+        ("gate-module", "config/self_improve.py", "config/self_improve.py"),
+        ("suite", "config/selftest.py", "config/selftest.py"),
+        ("boot-session", "config/session_main.sh", "config/session_main.sh"),
+        ("boot-gateway", "config/gateway_config.sh", "config/gateway_config.sh"),
+        ("workflows", ".github/workflows/hermes.yml", ".github/workflows/"),
+        ("dockerfile", "Dockerfile", "Dockerfile"),
+    )
+    wrong, seen = [], []
+    for name, target, pattern in cases:
+        patch = "--- a/%s\n+++ b/%s\n@@ -1 +1,2 @@\n+# x\n" % (target, target)
+        ok, _targets, why = mod.check_patch_targets(patch)
+        refused = not ok and "protected path" in why and pattern in why
+        seen.append("%s=%s" % (name, "refused" if refused else "NOT-refused"))
+        if not refused:
+            wrong.append("%s got ok=%s why=%s" % (name, ok, why))
+    if wrong:
+        return False, {"reason": "; ".join(wrong)[:400], "cases": ",".join(seen)}
+    return True, {"cases": ",".join(seen)}
+
+
 def s_cron_doctor():
     """rc plus the finding lines. The tail alone is a pointer to evidence nobody kept: the
     2026-12-17 pass failed with "Review the findings above" and the findings were never
@@ -807,6 +917,8 @@ SCENARIOS = [
     ("stt", lambda: s_stt()),
     ("self-improve-gate", lambda: s_self_improve_gate()),
     ("self-improve-gate-e2e", lambda: s_self_improve_gate_e2e()),
+    ("self-improve-interrupted-write", lambda: s_self_improve_interrupted_write()),
+    ("self-improve-denied", lambda: s_self_improve_denied()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("router-aliases", lambda: s_router_aliases()),
