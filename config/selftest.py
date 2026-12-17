@@ -159,6 +159,17 @@ def one_shot(prompt, timeout=180, ignore_rules=True):
     return _answer(out), round(time.time() - t0, 1)
 
 
+def _norm_content(text):
+    """Content with whitespace and separator punctuation removed, for comparison only.
+
+    The same model wrote "AB" in one pass and "A B" in the next, and the verdict flipped on a
+    space (QA via main 2026-12-17). A check whose result depends on whether a person would have
+    typed a separator is not measuring the product. "A B" and "A\nB" both normalise to "AB";
+    "BA" and "AB A" still do not.
+    """
+    return re.sub(r"[\s\-_,;:|/]+", "", text or "")
+
+
 def _answer(out):
     """The model's own words, with the CLI's footer stripped off the end.
 
@@ -260,7 +271,9 @@ def s_cairo_time():
     if not (has_date and has_hour):
         return False, {"reason": "date_ok=%s hour_ok=%s want=%s reply=%r"
                        % (has_date, has_hour, want_date, text[-160:]), "elapsed": secs}
-    return True, {"elapsed": secs, "want": want_date}
+    # The sentence goes in the record on a pass too (owner via main 2026-12-17): a green line that
+    # does not show what was said cannot be re-read later.
+    return True, {"elapsed": secs, "want": want_date, "reply": text[-160:]}
 
 
 def s_file_tool(token):
@@ -289,7 +302,9 @@ def s_multi_step(token):
     content = ""
     if os.path.exists(path):
         content = open(path, encoding="utf-8", errors="replace").read().strip()
-    return content == "AB", {"path": path, "content": content[:40], "reply": reply[-160:]}
+    got = _norm_content(content)
+    return got == "AB", {"path": path, "content": content[:40], "normalised": got[:40],
+                         "reply": reply[-160:]}
 
 
 def _mini_pdf(path, line):
