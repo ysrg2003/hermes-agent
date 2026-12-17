@@ -917,24 +917,36 @@ def s_router_timeout_placement():
 
     Owner via main 2026-12-18. The cap was written only on the numbered tier rungs, so the first
     attempt - which calls the ALIAS - never saw it, and the rung that ran to 85.0 s was
-    group=light-fallback, emitted with no timeout at all. This reads the yaml the running router
-    was started with and asserts the number is on the aliases and on the tier fallbacks too, at
-    the tier's own value. It goes red the moment the cap moves back onto the numbered rungs only.
+    group=light-fallback, emitted with no timeout at all. This asks the RUNNING proxy for its own
+    model list (/model/info) and asserts the number is on the aliases and the tier fallbacks too,
+    at the tier's own value.
+
+    It reads the router's API rather than /tmp/dynamic_router.yaml on purpose: the proxy runs on
+    the runner and this suite runs inside the container, so the file is not in this filesystem.
+    The first version of this scenario looked for the file and reported "no router yaml" on a
+    boot where the yaml existed - a check that could only fail for the wrong reason.
 
     What it does NOT prove: that LiteLLM honours the number against time-to-first-token. That is
     a live measurement; this proves placement.
     """
-    import yaml
-    path = os.environ.get("ROUTER_YAML", "/tmp/dynamic_router.yaml")
-    if not os.path.exists(path):
-        return False, {"reason": "no router yaml at %s: the router was not built this boot" % path}
+    import json as _json
+    import urllib.request as _u
+    base = ROUTER.replace("/v1", "").rstrip("/")
+    url = base + "/model/info"
     try:
-        doc = yaml.safe_load(open(path, encoding="utf-8"))
+        req = _u.Request(url, headers={"Authorization": "Bearer " + ROUTER_KEY})
+        with _u.urlopen(req, timeout=20) as resp:
+            doc = _json.loads(resp.read().decode() or "{}")
     except Exception as exc:
-        return False, {"reason": "router yaml does not parse: %s" % type(exc).__name__}
+        return False, {"reason": "the router did not answer at %s (%s) - a proxy that is not up "
+                                 "cannot carry a cap" % (url, type(exc).__name__)}
+    rows = doc.get("data") or doc.get("model_list") or []
+    if not rows:
+        return False, {"reason": "the router answered with no model list (%s)" % url}
     entries = {}
-    for m in (doc.get("model_list") or []):
-        entries[m.get("model_name")] = (m.get("litellm_params") or {})
+    for m in rows:
+        name = m.get("model_name") or m.get("id")
+        entries[name] = (m.get("litellm_params") or {})
     want = {}
     for t, default in (("light", 30), ("fast", 30), ("heavy", 45)):
         try:
@@ -963,7 +975,7 @@ def s_router_timeout_placement():
             t = alias.split("-")[0]
             if str(got) != str(want[t]):
                 wrong.append("%s timeout=%r want=%d" % (alias, got, want[t]))
-    fields = {"aliases": 5, "tier_fallbacks": 3,
+    fields = {"deployments": len(entries), "aliases": 5, "tier_fallbacks": 3,
               "caps": "light=%d fast=%d heavy=%d" % (want["light"], want["fast"], want["heavy"])}
     if missing or wrong:
         return False, dict(fields, reason="; ".join(missing + wrong)[:400])
