@@ -22,3 +22,17 @@
 # through 429s. Three models per provider keeps the provider order (a rate-limited provider still
 # moves the chain on) while giving each provider room to answer with its next model.
 models_per_provider: 3
+
+# light_models: the explicit light tier (owner via main 2026-12-17). tier() is a name/size
+# heuristic, and on the boot of 2026-12-17T20:02:02Z it seated nothing at all ("chains after
+# policy light=0"), so light-model rode the fast/heavy chain and the "cheapest" alias was not
+# cheap. These entries are used ONLY when the heuristic seats no light rung, and only if the model
+# probe-verified in that same boot; anything unverified stays out and the boot says so.
+# Each entry names where the evidence comes from:
+#   google-ai-studio/gemini-3.5-flash-lite - served the vision scenario in 5.9 s at
+#     2026-12-17T20:07:15Z ("PASS vision http=200 served=google-ai-studio/gemini-3.5-flash-lite
+#     reply=Pink took=5.9"). It is the flash-lite tier by name and the fastest proven answerer.
+# groq is NOT here: its small ids (llama-3.1-8b-instant, llama-3.3-70b-versatile) are listed as
+# dead in config/model_registry.py line 42, so seating them would fill the slot with a rung that
+# cannot serve. A second light model needs a provider whose small model is actually alive.
+light_models: [google-ai-studio/gemini-3.5-flash-lite]
