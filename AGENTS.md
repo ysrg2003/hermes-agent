@@ -248,3 +248,16 @@ label. Measured on 2026-12-17: at 04:40Z `TZ=EET date` printed "04:40 EET" while
 
 When you state a time, state the Cairo time and name the zone once. If a tool call needs a
 timestamp, pass the Cairo time you read, not one you calculated.
+
+## Rule 12 — A mark has to be written by the process that writes the line (owner via main 2026-12-17, binding)
+
+An environment variable set for one process does not reach another process that does the work.
+Measured on 2026-12-17: the probe ran `docker exec -e HERMES_PROBE=1 hermes chat`, the plugin's
+register line proved it loaded with that variable set, and the TURN and TOOL lines it caused still
+came back unstamped - because the turn itself ran in the already-running gateway, which never saw
+the variable. The same shape as a status line that lives only in the log it failed to push.
+
+So: when something must be marked, marked as yours, or attributed to a run, do it in the process
+that writes the line, or stamp the records afterwards from the side that knows the boundary. Never
+assume a variable, a cwd or an inherited env reached the process that did the work - check the
+lines themselves.
