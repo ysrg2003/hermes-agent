@@ -33,7 +33,10 @@ TEXT_EXT = {".txt", ".md", ".csv", ".json", ".xml", ".log"}
 def _note(line):
     line = "docmd: " + line
     try:
-        print(line, flush=True)
+        # STDERR, never stdout (owner via main 2026-12-17). A plugin's stdout is the CLI's answer
+        # channel: the boot canary's note ("docmd: boot canary: file=... md=docmd-canary-...md")
+        # was arriving inside every one-shot reply, which is what plain-prompt caught at 08:07Z.
+        print(line, file=sys.stderr, flush=True)
     except Exception:
         pass
     try:
