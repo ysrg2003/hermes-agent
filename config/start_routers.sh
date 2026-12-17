@@ -68,7 +68,69 @@ t "keys-sealed($KEYS_SEALED)"
 
 # 2. Capability-First Waterfall router (LiteLLM, port 4000)
 t build-router-start
-python3 config/build_router.py 2>&1 | tee /tmp/router-build.log || true
+# A broken generator must cost the new ladder, not the whole bot (owner via main 2026-12-18).
+# On 2026-12-17T23:15Z a TypeError inside build_router.py (a loop variable shadowing a dict)
+# meant it never wrote /tmp/dynamic_router.yaml, so litellm started against a missing file,
+# the proxy never listened on 4000, and every turn failed for forty minutes. The build now runs
+# under a guard: a non-zero exit, a missing yaml, or a yaml that does not parse and carry the
+# five aliases all fall back to the last yaml that passed this same check, which is cached in
+# .hermes-memory (non-rotating) on every good build. The guard always says which yaml the proxy
+# is about to use and why, so a fallback can never read as a successful build.
+ROUTER_YAML=/tmp/dynamic_router.yaml
+ROUTER_CACHE="$PWD/.hermes-memory/router-last-good.yaml"
+mkdir -p "$PWD/.hermes-memory/logs" 2>/dev/null || true
+python3 config/build_router.py 2>&1 | tee /tmp/router-build.log
+ROUTER_RC=${PIPESTATUS[0]}
+ROUTER_CHECK=$(python3 - "$ROUTER_YAML" <<'PYROUTER' 2>&1
+import sys
+try:
+    import yaml
+except Exception as exc:
+    print("no-yaml-module:%s" % type(exc).__name__)
+    raise SystemExit(1)
+path = sys.argv[1]
+import os
+if not os.path.exists(path):
+    print("no-yaml-file")
+    raise SystemExit(1)
+try:
+    doc = yaml.safe_load(open(path, encoding="utf-8"))
+except Exception as exc:
+    print("unreadable:%s" % type(exc).__name__)
+    raise SystemExit(1)
+if not isinstance(doc, dict):
+    print("not-a-mapping")
+    raise SystemExit(1)
+names = [str(m.get("model_name")) for m in (doc.get("model_list") or [])]
+if not names:
+    print("no-model-list")
+    raise SystemExit(1)
+need = ["light-model", "fast-model", "heavy-model", "build-model", "vision-model"]
+missing = [n for n in need if n not in names]
+if missing:
+    print("missing-aliases:%s" % ",".join(missing))
+    raise SystemExit(1)
+print("ok:entries=%d" % len(names))
+PYROUTER
+)
+ROUTER_WHY=""
+if [ "$ROUTER_RC" -ne 0 ]; then
+  ROUTER_WHY="build_router exited $ROUTER_RC"
+elif [ "${ROUTER_CHECK#ok:}" = "$ROUTER_CHECK" ]; then
+  ROUTER_WHY="yaml rejected ($ROUTER_CHECK)"
+fi
+if [ -n "$ROUTER_WHY" ]; then
+  if [ -s "$ROUTER_CACHE" ]; then
+    cp -f "$ROUTER_CACHE" "$ROUTER_YAML"
+    ROUTER_GUARD="router: GUARD FELL BACK to the cached last-good yaml because $ROUTER_WHY - the proxy will run the previous ladder, not the one this commit built"
+  else
+    ROUTER_GUARD="router: GUARD FAILED and there is no cached yaml to fall back on ($ROUTER_WHY) - the proxy is starting with whatever file is there, if any"
+  fi
+else
+  cp -f "$ROUTER_YAML" "$ROUTER_CACHE"
+  ROUTER_GUARD="router: GUARD build ok ($ROUTER_CHECK), cached as the last-good yaml"
+fi
+echo "$ROUTER_GUARD" | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
 t build-router-done
 # Ladder refresh behind the session (owner via main 2026-12-16): build_router.py writes which
 # layer it used to /tmp/router-cache-state.txt. A stale ladder keeps serving this session, and
@@ -108,6 +170,12 @@ if [ "$ROUTER_OK" != "1" ]; then
   echo "--- dynamic_router.yaml ---"; cat /tmp/dynamic_router.yaml || true
   echo "--- free-llm.log ---"; cat /tmp/free-llm.log || true
   echo "=== END DIAGNOSTICS ==="
+  # A dark proxy with a green boot is the worst combination we have had (owner via main
+  # 2026-12-18): on 2026-12-17T23:15Z the diagnostics printed and the session served anyway, so
+  # every turn failed with APIConnectionError and only the suite noticed, twenty minutes later.
+  # The boot ends here, loudly, instead of serving with no models behind it.
+  echo "router: BOOT FAIL the proxy is not answering on 4000 after the readiness gate - failing the boot rather than serving with no models behind it" | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
+  exit 1
 fi
 # Smoke-test a real model round-trip through the router.
 echo "=== ROUTER SMOKE TEST ==="
