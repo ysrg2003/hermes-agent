@@ -977,8 +977,8 @@ def s_router_first_token_cap():
         text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
         if "OVERCAP" not in text:
             return False, {"reason": "no OVERCAP line for a 78.5 s first token"}
-        if "cap=20s" not in text:
-            return False, {"reason": "OVERCAP line does not name the light cap (cap=20s)"}
+        if "cap=30s" not in text:
+            return False, {"reason": "OVERCAP line does not name the light cap (cap=30s)"}
         if "deployment=" not in text:
             return False, {"reason": "OVERCAP line does not name the deployment"}
         before = text
