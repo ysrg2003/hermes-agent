@@ -175,6 +175,9 @@ def _load_router_policy():
                 val = s.split(":", 1)[1].strip().strip("[]")
                 light = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
                 pol["light_models"] = light
+            elif s.startswith("vision_models:"):
+                val = s.split(":", 1)[1].strip().strip("[]")
+                pol["vision_models"] = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
             elif s.startswith("vision_exclude:"):
                 val = s.split(":", 1)[1].strip().strip("[]")
                 pol["vision_exclude"] = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
@@ -1158,6 +1161,36 @@ def discover_all():
     # with the fast chain so the route still answers (and aux falls back to
     # the main agent on failure).
     vision_valid = [c for c in valid if is_vision(c[1])]
+    # Explicit vision candidates from the policy (owner via main 2026-12-18). The capability
+    # heuristic left the vision ladder with two rungs, and one of them answered 200 with no
+    # content, so an image returned 502 with nowhere to walk. These entries are seated only when
+    # this boot probe-verified them, exactly like light_models: nothing is invented, an entry that
+    # does not verify is named and left out, and the boot says which happened. The provider id is
+    # the one the verified map uses (gemini, groq, cohere, nvidia, cloudflare-ai), never a display
+    # name: "google-ai-studio/..." matches no rung, which is why the light tier seated nothing
+    # from its gemini entry.
+    _vwant = [str(x) for x in (_POLICY.get("vision_models") or [])]
+    _vseated = []
+    _vmissing = []
+    if _vwant:
+        for _spec in _vwant:
+            if "/" not in _spec:
+                continue
+            _p, _m = _spec.split("/", 1)
+            _keys = [c for c in valid if c[0] == _p and c[1] == _m]
+            if not _keys:
+                _vmissing.append(_spec)
+                continue
+            if any((c[0], c[1]) == (_p, _m) for c in vision_valid):
+                continue
+            vision_valid.extend(_keys)
+            _vseated.append(_spec)
+        _vmsg = ("router: vision seated from policy vision_models=%s (%d rung(s))%s"
+                 % (",".join(_vseated) or "none", len(_vseated),
+                    "" if not _vmissing else "; not verified this boot: %s" % ",".join(_vmissing)))
+        print(_vmsg)
+        _boot_note(_vmsg)
+        _timings_note(_vmsg)
     vision_chains = {"light": [], "fast": [], "heavy": []}
     for c in vision_valid:
         vision_chains[tier(c[1])].append(c)
