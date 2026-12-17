@@ -201,6 +201,29 @@ def _line(kind, group, extra):
     _to_timings(line)
 
 
+def _deployment_of(response_obj):
+    """Best-effort name of the deployment that answered. Never raises, never guesses.
+
+    Post-call we have the response, not the router's bookkeeping. litellm exposes the answering
+    deployment on the response in some shapes (_hidden_params / model). If none of those is there
+    this returns "-", because a made-up identity in a log line is worse than an absent one.
+    """
+    try:
+        for attr in ("_hidden_params", "hidden_params"):
+            hp = getattr(response_obj, attr, None) or (response_obj.get(attr) if isinstance(response_obj, dict) else None)
+            if isinstance(hp, dict):
+                for k in ("model_id", "deployment", "api_base", "model_name"):
+                    if hp.get(k):
+                        return str(hp[k])[:80]
+        for attr in ("model",):
+            val = getattr(response_obj, attr, None) or (response_obj.get(attr) if isinstance(response_obj, dict) else None)
+            if val:
+                return str(val)[:80]
+    except Exception:
+        pass
+    return "-"
+
+
 def _empty_completion(response_obj):
     """True when a 200 carries no content at all.
 
@@ -263,7 +286,20 @@ class FallbackLog(CustomLogger):
                 group = (data or {}).get("model") or "?"
             except Exception:
                 pass
-            line = "router-req: EMPTY group=%s status=ok-but-empty reason=empty-completion" % group
+            deployment = _deployment_of(response)
+            # scope=group, and it says so (owner via main 2026-12-17). The auditor's point: an
+            # empty answer from ONE deployment says nothing about its siblings behind the same
+            # alias, so benching the alias is blunt. This build's Router exposes
+            # cooldown_deployment(model_name=...) and we have not found a per-deployment lever in
+            # it; rather than keep a shadow cooldown table of our own - a second mechanism that
+            # can disagree with the proxy - the group bench stands and its cost is written down
+            # here: every key behind this alias is out for the cooldown window after one empty
+            # answer. The line names the deployment that actually answered empty, so the record
+            # shows which one it was even though the bench is wider than the fault.
+            line = ("router-req: EMPTY scope=group group=%s deployment=%s benched=%s "
+                    "cooldown=%ss status=ok-but-empty reason=empty-completion"
+                    % (group, deployment, group,
+                       int(os.environ.get("ROUTER_COOLDOWN_SECS", "120") or 120)))
             print(line, flush=True)
             _to_timings(line)
             try:
@@ -326,10 +362,13 @@ class FallbackLog(CustomLogger):
                     secs_out = int(os.environ.get("ROUTER_COOLDOWN_SECS", "120"))
                 except Exception:
                     secs_out = 120
-                extra += " cooldown=%ss until=%s reason=429 key=%s" % (
+                # scope= is not decoration (owner via main 2026-12-17): the 429 bench is per KEY
+                # and the empty-answer bench is per GROUP, and two lines that look alike get read
+                # as the same kind of event. This one says which.
+                extra += " scope=key key=%s cooldown=%ss until=%s reason=429" % (
+                    _steps().get(_group(kwargs), {}).get("env_key", "?"),
                     secs_out,
-                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs_out)),
-                    _steps().get(_group(kwargs), {}).get("env_key", "?"))
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs_out)))
             _line("FAIL", _group(kwargs), extra)
         except Exception as e:
             print("router-fallback: hook error %r" % (e,), flush=True)
