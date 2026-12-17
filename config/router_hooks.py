@@ -202,8 +202,16 @@ def _line(kind, group, extra):
 
 
 def _tier_cap(group):
-    """The first-token cap this group's tier gets, same numbers build_router writes."""
+    """The first-token cap this group's tier gets, or None where nothing is enforced.
+
+    last-resort is a deployment with no timeout at all, so returning a number for it produced a
+    line that read as a limit existing (2026-12-17T22:53:18Z: "OVERCAP group=last-resort ...
+    ttft=43.6s cap=30s"). A reported number that nothing enforces is the same class of untruth as
+    a counter with no call site, so an uncapped group gets None and the line says so.
+    """
     name = str(group or "")
+    if name.startswith("last-resort"):
+        return None
     tier = "heavy" if name.startswith("heavy") else "light" if name.startswith("light") else "fast"
     defaults = {"light": 30, "fast": 30, "heavy": 45}
     try:
@@ -419,12 +427,21 @@ class FallbackLog(CustomLogger):
             try:
                 _cap = _tier_cap(_group(kwargs))
                 _cs = kwargs.get("completion_start_time")
-                if _cs is not None and _cap:
+                if _cs is not None:
                     _ttft = (_cs - start_time).total_seconds() if hasattr(_cs, "timestamp") else None
-                    if _ttft is not None and _ttft > _cap:
-                        _msg = ("router-req: OVERCAP group=%s deployment=%s ttft=%.1fs cap=%ss "
-                                "status=ok reason=first-token-over-cap"
-                                % (_group(kwargs), _deployment_of(response_obj), _ttft, _cap))
+                    # On a group with no timeout there is no cap to break, so the line names the
+                    # slow first token and says cap=uncapped rather than borrowing a tier's
+                    # number. The 30 s threshold there is only when a slow read is worth a line.
+                    _limit = _cap if _cap else 30
+                    if _ttft is not None and _ttft > _limit:
+                        if _cap:
+                            _msg = ("router-req: OVERCAP group=%s deployment=%s ttft=%.1fs cap=%ss "
+                                    "status=ok reason=first-token-over-cap"
+                                    % (_group(kwargs), _deployment_of(response_obj), _ttft, _cap))
+                        else:
+                            _msg = ("router-req: SLOW group=%s deployment=%s ttft=%.1fs cap=uncapped "
+                                    "status=ok reason=slow-first-token-no-cap"
+                                    % (_group(kwargs), _deployment_of(response_obj), _ttft))
                         print(_msg, flush=True)
                         _to_timings(_msg)
             except Exception as exc:
