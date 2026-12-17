@@ -987,8 +987,9 @@ def s_router_client_timeout():
     code = ("from hermes_cli.timeouts import get_provider_request_timeout as g;"
             "from hermes_cli.config import load_config_readonly as c;"
             "cfg = c() or {};"
-            "print('value=%r retries=%r' % (g('free-router'),"
-            " (cfg.get('agent') or {}).get('api_max_retries')))")
+            "print('value=%r retries=%r cycles=%r' % (g('free-router'),"
+            " (cfg.get('agent') or {}).get('api_max_retries'),"
+            " (cfg.get('agent') or {}).get('auto_recovery_cycles')))")
     tried = []
     for py in ("/opt/hermes/.venv/bin/python3", sys.executable, "python3"):
         if not py:
@@ -1003,17 +1004,20 @@ def s_router_client_timeout():
             continue
         body = out.split("value=")[-1].strip().split("\n")[0]
         val_txt = body.split(" retries=")[0].strip()
-        ret_txt = body.split("retries=")[-1].strip()
+        ret_txt = body.split("retries=")[-1].split("cycles=")[0].strip()
+        cyc_txt = body.split("cycles=")[-1].strip()
         if val_txt in ("None", ""):
             return False, {"reason": "the loader returned no client timeout for free-router (%s)"
                            % "; ".join(tried)}
         try:
             val = float(val_txt)
             ret = int(ret_txt)
+            cyc = int(cyc_txt)
         except Exception:
-            return False, {"reason": "loader returned non-numbers: timeout=%r retries=%r"
-                           % (val_txt, ret_txt)}
-        fields = {"timeout": val, "retries": ret, "worst_case": val * ret, "via": py}
+            return False, {"reason": "loader returned non-numbers: timeout=%r retries=%r "
+                                     "cycles=%r" % (val_txt, ret_txt, cyc_txt)}
+        fields = {"timeout": val, "retries": ret, "cycles": cyc,
+                  "worst_case": val * ret, "via": py}
         if abs(val - 45) > 0.01:
             return False, dict(fields, reason="client timeout is %ss, wanted 45s" % val)
         if ret != 2:
@@ -1021,6 +1025,9 @@ def s_router_client_timeout():
         if abs(val * ret - 90) > 0.01:
             return False, dict(fields, reason="attempts x timeout is %ss, wanted 90s"
                                % (val * ret))
+        if cyc != 0:
+            return False, dict(fields, reason="auto_recovery_cycles is %d, wanted 0 - with it "
+                                             "set the turn can sit far past the 90 s budget" % cyc)
         return True, fields
     return False, {"reason": "could not ask the loader: %s" % "; ".join(tried)}
 
