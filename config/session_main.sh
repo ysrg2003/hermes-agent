@@ -284,44 +284,7 @@ if [ -s /tmp/container-env.raw ]; then
 else
   echo "container env: dump failed"
 fi
-# Plugin sync (owner via main 2026-12-17). The CLI and the gateway load plugins from the
-# container's own directories, so staging on the host is not enough: a boot at 9e3dd66 still
-# answered with guard, docmd, secret_intake and objection-window notes on stdout while the repo
-# copies printed only to stderr. Every plugin directory that exists in the container is synced
-# from the repo here, after the container is up, and each prints the md5 it now holds beside the
-# repo md5. It is deliberately unable to end the boot: the first version ran before `docker run`
-# and three boots died at 7-8 seconds on "No such container: hermes-live" under -e. rc is taken
-# from its own command, never from $? next to a command substitution.
-PSYNC_OUT=/tmp/plugin-sync.out
-set +e
-docker exec -i hermes-live bash -lc '
-REPO=/opt/data/workspace/config/plugins
-for dst in "$HOME/.hermes/plugins" /opt/data/.hermes/plugins /opt/data/plugins "$HOME"/.hermes/profiles/*/plugins; do
-  case "$dst" in *"*"*) continue ;; esac
-  [ -d "$(dirname "$dst")" ] || continue
-  if ! mkdir -p "$dst" 2>/dev/null; then echo "plugin-sync: cannot write $dst"; continue; fi
-  for src in "$REPO"/*/; do
-    n=$(basename "$src")
-    [ -f "$src/__init__.py" ] || continue
-    if ! mkdir -p "$dst/$n" 2>/dev/null; then echo "plugin-sync: cannot write $dst/$n"; continue; fi
-    cp -f "$src/__init__.py" "$dst/$n/__init__.py" 2>/dev/null || echo "plugin-sync: copy failed $dst/$n/__init__.py"
-    [ -f "$src/plugin.yaml" ] && cp -f "$src/plugin.yaml" "$dst/$n/plugin.yaml" 2>/dev/null
-    lm=$(md5sum "$dst/$n/__init__.py" 2>/dev/null | awk "{print \$1}")
-    rm=$(md5sum "$src/__init__.py" 2>/dev/null | awk "{print \$1}")
-    if [ -n "$lm" ] && [ "$lm" = "$rm" ]; then pm="match=yes"; else pm="match=no"; fi
-    echo "plugin-sync: dir=$dst name=$n loaded_md5=$lm repo_md5=$rm $pm"
-  done
-done
-echo "plugin-sync: cli-says $(hermes plugins list 2>&1 | head -20 | tr "\n" "|")"
-for f in $(find /opt /opt/data -maxdepth 7 -path "*plugins*" -name "__init__.py" 2>/dev/null); do
-  echo "plugin-copy: $f md5=$(md5sum "$f" 2>/dev/null | awk "{print \$1}")"
-done' > "$PSYNC_OUT" 2>&1
-psync_rc=$?
-set -e
-cat "$PSYNC_OUT" 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
-if [ "$psync_rc" -ne 0 ]; then
-  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) plugin-sync: skipped rc=$psync_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
-fi
+
 # Which worker build is actually serving traffic (owner via main 2026-12-16): ask the worker
 # itself on the route that needs no secret and write the answer into the vault, so a deploy is
 # verifiable by reading a file instead of trusting a run's conclusion. One line per boot.
