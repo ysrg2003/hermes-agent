@@ -868,6 +868,62 @@ def s_self_improve_denied():
     return True, {"cases": ",".join(seen)}
 
 
+def s_self_improve_baseline_repair():
+    """A corrupt baseline must announce itself and be rewritten, not quietly kill the loop.
+
+    Owner via main 2026-12-17: load_baseline fell back to since=now on any parse error, and
+    save_baseline only ran when the file was missing, so a truncated baseline was never repaired.
+    Every boot then stamped itself and derive could never see a finding, while logging a healthy
+    "idle reason=no-recurring-finding". This corrupts the file on purpose and requires the reset
+    line and a rewritten, parseable baseline.
+    """
+    import importlib.util
+    import json as _json
+    import tempfile
+    saved = {k: os.environ.get(k) for k in ("SELF_IMPROVE_WS", "HOME", "SELF_IMPROVE_SUITE")}
+    try:
+        tmp = tempfile.mkdtemp(prefix="si-baseline-")
+        ws = os.path.join(tmp, "ws")
+        home = os.path.join(tmp, "home")
+        os.makedirs(os.path.join(ws, "config"), exist_ok=True)
+        os.makedirs(os.path.join(home, "logs"), exist_ok=True)
+        with open(os.path.join(ws, "config", "retry_helper.py"), "w", encoding="utf-8") as fh:
+            fh.write("def retry():\n    return 'x'\n")
+        with open(os.path.join(home, "logs", "selftest.log"), "w", encoding="utf-8") as fh:
+            fh.write("2026-12-17T10:00:00Z WARN old thing: FAIL status=500 err=Timeout secs=1.1\n")
+        bl = os.path.join(home, "self-improve", "baseline.json")
+        os.makedirs(os.path.dirname(bl), exist_ok=True)
+        with open(bl, "w", encoding="utf-8") as fh:
+            fh.write('{"since": "2026-12-17T10:0')
+        os.environ["SELF_IMPROVE_WS"] = ws
+        os.environ["HOME"] = home
+        spec = importlib.util.spec_from_file_location(
+            "self_improve_baseline", os.path.join(WS, "config", "self_improve.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        finding, why = mod.derive(3)
+        log_path = os.path.join(home, "logs", "self-improve.log")
+        log = open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else ""
+        if "baseline unreadable, resetting" not in log:
+            return False, {"reason": "no reset line in the log"}
+        try:
+            data = _json.load(open(bl, encoding="utf-8"))
+        except Exception as exc:
+            return False, {"reason": "baseline not rewritten into valid json: %r" % (exc,)}
+        if not data.get("since"):
+            return False, {"reason": "rewritten baseline has no since stamp"}
+        if finding is not None:
+            return False, {"reason": "corrupt baseline produced a finding: %r"
+                                     % (finding.get("signature"),)}
+        return True, {"cases": "corrupt-baseline=reset+rewritten,derive=%s" % (why[:60],)}
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def s_cron_doctor():
     """rc plus the finding lines. The tail alone is a pointer to evidence nobody kept: the
     2026-12-17 pass failed with "Review the findings above" and the findings were never
@@ -919,6 +975,7 @@ SCENARIOS = [
     ("self-improve-gate-e2e", lambda: s_self_improve_gate_e2e()),
     ("self-improve-interrupted-write", lambda: s_self_improve_interrupted_write()),
     ("self-improve-denied", lambda: s_self_improve_denied()),
+    ("self-improve-baseline-repair", lambda: s_self_improve_baseline_repair()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("router-aliases", lambda: s_router_aliases()),
