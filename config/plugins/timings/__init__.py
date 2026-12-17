@@ -50,8 +50,18 @@ def _stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+PROBE = bool(os.environ.get("HERMES_PROBE"))
+
+
 def _write(line):
-    """Append one line. Never raises: this is a probe, not a feature."""
+    """Append one line. Never raises: this is a probe, not a feature.
+
+    A probe turn (config/probe_turn.sh) sets HERMES_PROBE=1 so every line it causes is stamped
+    probe=1 (owner via main 2026-12-17). A probe line must never be mistaken for his activity:
+    without the stamp, a synthetic turn looks exactly like a real one in this file.
+    """
+    if PROBE and " probe=1" not in line:
+        line = line.rstrip("\n") + " probe=1"
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as fh:
