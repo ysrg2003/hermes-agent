@@ -108,7 +108,12 @@ def one_shot(prompt, timeout=180):
     tool list and fails loudly if a send path ever appears there.
     """
     t0 = time.time()
-    cmd = ["hermes", "chat", "-q", prompt]
+    # --ignore-rules (owner via main 2026-12-17): every one-shot was loading AGENTS.md, SOUL.md,
+    # persistent memory and the preloaded skills - about 19k input tokens per call, which is why a
+    # fourteen-scenario pass took half an hour and barely fit inside a session. A scenario tests a
+    # capability, not the agent's whole personality; the ones that need memory or rules say so and
+    # run without this flag.
+    cmd = ["hermes", "chat", "-q", "--ignore-rules", prompt]
     if PROFILE_READY:
         cmd = ["hermes", "-p", PROFILE, "chat", "-q", prompt]
     env = dict(os.environ)
