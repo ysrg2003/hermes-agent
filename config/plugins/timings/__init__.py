@@ -88,8 +88,11 @@ def pre_tool_call(**kw):
                 stale = None
             _started[_call_id(kw)] = (now, _name(kw))
         if stale:
-            _write("%s TOOL name=%s dur=%.1fs result=open call=%s"
-                   % (_stamp(), stale[1], stale[2], stale[0]))
+            # No duration here on purpose (auditor, via main 2026-12-17): a call that has not
+            # returned has no measured time, and a number next to it would be read as one. This
+            # line says only what is known - the tool, and the second it started.
+            _write("%s TOOL-OPEN name=%s started=%s call=%s"
+                   % (_stamp(), stale[1], time.strftime("%H:%M:%SZ", time.gmtime(stale[0])), stale[0]))
         return None
     except Exception as exc:
         _write("%s HOOK-ERROR pre_tool_call err=%r" % (_stamp(), exc))
