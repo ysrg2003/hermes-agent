@@ -1279,7 +1279,8 @@ def discover_all():
         f"    - {{\"build-model\": {json.dumps(build_chain)}}}",
         f"    - {{\"vision-model\": {json.dumps(vision_names)}}}",
         *extra_fb,
-        "  num_retries: 1",
+        # Two internal retries: one stall should cost one retry, not the whole turn.
+        "  num_retries: %s" % os.environ.get("ROUTER_NUM_RETRIES", "2"),
         # Owner via main 2026-12-08: a cooling provider must drop out of the chain
         # for a short window, never bench the bot for an hour. 3600s with
         # allowed_fails 0 meant one 429 took every step out for the full hour and
@@ -1295,10 +1296,20 @@ def discover_all():
         # Free providers often hang instead of failing; cap each attempt so
         # the fallback chain reaches a healthy model in seconds instead of
         # stalling on LiteLLM's 600s default (the cause of silent replies).
-        "  timeout: 45",
+        # A stall on a provider READ is not covered by the request timeout alone: the
+        # connection opens, the stream starts, and then nothing arrives. QA measured the
+        # shape on 2026-12-17 (16:39Z run: four tool-heavy scenarios "timeout after 240s"
+        # while plain-prompt answered in 18.4s, errors.log carrying httpcore.ReadTimeout
+        # and httpx.ReadTimeout). stream_timeout caps the streaming read, and the retries
+        # let the proxy walk to the next rung itself instead of handing the stall back.
+        "  timeout: %s" % os.environ.get("ROUTER_TIMEOUT", "45"),
+        # Kill switch: ROUTER_STREAM_TIMEOUT=0 omits the key entirely, so a proxy that does not
+        # accept it can be brought back with an env change instead of a code push.
+        *(["  stream_timeout: %s" % os.environ.get("ROUTER_STREAM_TIMEOUT", "45")]
+          if os.environ.get("ROUTER_STREAM_TIMEOUT", "45") not in ("", "0") else []),
         "",
         "litellm_settings:",
-        "  request_timeout: 45",
+        "  request_timeout: %s" % os.environ.get("ROUTER_TIMEOUT", "45"),
         *([ "  callbacks: router_hooks.proxy_handler_instance" ] if _cb else []),
     ])
 
