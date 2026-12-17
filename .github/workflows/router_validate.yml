@@ -57,12 +57,16 @@ jobs:
           # LiteLLM's own loader: the same object the proxy builds at boot.
           try:
               from litellm import Router
-              Router(model_list=doc["model_list"],
-                     fallbacks=fb,
-                     num_retries=1,
-                     allowed_fails=2,
-                     cooldown_time=120,
-                     timeout=45)
+              rs = doc.get("router_settings") or {}
+              kw = dict(model_list=doc["model_list"], fallbacks=fb,
+                        num_retries=1,
+                        allowed_fails=int(rs.get("allowed_fails", 2)),
+                        cooldown_time=int(rs.get("cooldown_time", 120)),
+                        timeout=float(rs.get("timeout", 45)))
+              if rs.get("stream_timeout"):
+                  kw["stream_timeout"] = float(rs["stream_timeout"])
+                  print("passing stream_timeout=%s to the Router" % rs["stream_timeout"])
+              Router(**kw)
               print("LITELLM Router accepted the config")
           except Exception as e:
               print("LITELLM Router rejected it: %r" % e)
