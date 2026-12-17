@@ -80,6 +80,13 @@ if grep -q '^stale' /tmp/router-cache-state.txt 2>/dev/null; then
     echo "TIMING router-refresh-done $(date -u +%T)" >> /tmp/router-refresh.log ) &
 fi
 pip install -q 'litellm[proxy]'
+# The router writes its per-request lines into the same timeline the gateway's tool and turn
+# hooks write to (owner via main 2026-12-17). Say the path explicitly instead of letting the
+# callback guess: it runs HERE, on the runner, where the container's /opt/data/workspace does
+# not exist - which is exactly why every router line was silently unwritable until now.
+export TOOL_TIMINGS_LOG="$PWD/.hermes-memory/logs/tool-timings.log"
+mkdir -p "$(dirname "$TOOL_TIMINGS_LOG")" 2>/dev/null || true
+echo "router: timings log=$TOOL_TIMINGS_LOG"
 litellm --config /tmp/dynamic_router.yaml --port 4000 --host 127.0.0.1 2>&1 | tee /tmp/litellm.log &
 LITELLM_PID=$!
 echo "$LITELLM_PID" > /tmp/hermes-litellm.pid
