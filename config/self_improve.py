@@ -192,6 +192,32 @@ def first_proposal():
 MAX_PENDING = int(os.environ.get("SELF_IMPROVE_MAX_PENDING", "3"))
 
 
+BASELINE_FILE = os.path.join(HOME, "self-improve", "baseline.json")
+
+
+def load_baseline():
+    try:
+        with open(BASELINE_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            return {"since": "", "accepted": {}}
+        data.setdefault("since", "")
+        data.setdefault("accepted", {})
+        return data
+    except Exception:
+        # No baseline yet: one starts now, so a finding is only ever a line newer than this run.
+        return {"since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "accepted": {}}
+
+
+def save_baseline(data):
+    try:
+        os.makedirs(os.path.dirname(BASELINE_FILE), exist_ok=True)
+        with open(BASELINE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=1, sort_keys=True)
+    except Exception as exc:
+        note("baseline save failed: %r" % (exc,))
+
+
 def _log_files():
     return [os.path.join(HOME, "logs", "selftest.log"),
             os.path.join(HOME, "session-logs", "errors.log"),
@@ -254,6 +280,9 @@ def derive(threshold=3):
     non-baselined finding, with the exact lines and their timestamps quoted, and the file that
     owns that behaviour. If nothing recurs, that is the answer and it is logged as such.
     """
+    base = load_baseline()
+    accepted = set(base.get("accepted", {}))
+    since = base.get("since", "")
     seen = {}
     for path in _log_files():
         try:
@@ -265,7 +294,16 @@ def derive(threshold=3):
                     low = line.lower()
                     if not any(k in low for k in ("fail", "error", "warn", "traceback", "refused")):
                         continue
+                    # Only what happened after the baseline was taken counts (auditor, via main
+                    # 2026-12-17): these logs are appended forever, so without a stamp the first
+                    # derived proposal would surface something already fixed and call it new.
+                    if since:
+                        m_ts = re.match(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)", line)
+                        if not m_ts or m_ts.group(1) < since:
+                            continue
                     sig = _signature(line)
+                    if sig in accepted:
+                        continue
                     entry = seen.setdefault(sig, {"count": 0, "lines": []})
                     entry["count"] += 1
                     if len(entry["lines"]) < 3:
@@ -313,12 +351,32 @@ def proposal_from_finding(finding):
         "proof": "the suite must report failed=0 and skipped=0 after the change, or it is reverted",
         "patch": patch,
         "new_text": new_text,
+        "signature": finding["signature"],
     }, ""
 
 
 def _apply_to_text(text, patch_text):
-    """Apply a single-hunk unified diff to text. Refuses rather than guesses on anything else."""
+    """Apply a single-hunk unified diff at the offset the header names.
+
+    Auditor, via main 2026-12-17: the first version replaced the first matching run anywhere and
+    ignored the @@ line, so a patch whose context did not match returned the file unchanged and a
+    pure addition landed at line 1 whatever the header said. The gate then wrote identical bytes,
+    the suite went green because nothing had changed, and the log recorded an ACCEPTED improvement
+    that improved nothing. Here the hunk is applied at its stated position and any mismatch
+    returns None, so the caller refuses instead of accepting a no-op.
+    """
     lines = text.split("\n")
+    hunk = None
+    for raw in patch_text.split("\n"):
+        if raw.startswith("@@"):
+            m = re.match(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", raw)
+            if not m:
+                return None
+            hunk = (int(m.group(1)), int(m.group(2)) if m.group(2) is not None else 1)
+            break
+    if hunk is None:
+        return None
+    start_line, count = hunk
     minus, plus = [], []
     for raw in patch_text.split("\n"):
         if raw.startswith("@@") or raw.startswith("---") or raw.startswith("+++") or not raw:
@@ -331,14 +389,15 @@ def _apply_to_text(text, patch_text):
             minus.append(raw[1:])
             plus.append(raw[1:])
     if not minus and not plus:
-        return text
-    if not minus:
-        return "\n".join(plus + lines)
-    # replace the first exact run of the removed lines
-    for i in range(0, len(lines) - len(minus) + 1):
-        if lines[i:i + len(minus)] == minus:
-            return "\n".join(lines[:i] + plus + lines[i + len(minus):])
-    return text
+        return None
+    idx = start_line - 1 if count else start_line
+    if idx < 0 or idx > len(lines):
+        return None
+    if minus:
+        if lines[idx:idx + len(minus)] != minus:
+            return None
+        return "\n".join(lines[:idx] + plus + lines[idx + len(minus):])
+    return "\n".join(lines[:idx] + plus + lines[idx:])
 
 
 def load_queue():
@@ -403,6 +462,17 @@ def gate(prop):
         note("%s REFUSED target=%s reason=backup-failed %r" % (pid, target, exc))
         return False
     try:
+        with open(path, encoding="utf-8") as fh:
+            original = fh.read()
+    except OSError as exc:
+        note("%s REFUSED target=%s reason=cannot-read-target %r" % (pid, target, exc))
+        return False
+    if prop.get("new_text") == original:
+        # A green suite on unchanged bytes proves nothing (auditor, via main 2026-12-17).
+        note("%s REFUSED target=%s reason=patch did not apply (result equals the original)"
+             % (pid, target))
+        return False
+    try:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(prop["new_text"])
     except Exception as exc:
@@ -419,6 +489,15 @@ def gate(prop):
             note("%s COMMIT rc=%d %s" % (pid, rc, (out or err).split("\n")[0][:160]))
         except Exception as exc:
             note("%s COMMIT failed: %r" % (pid, exc))
+        sig = prop.get("signature")
+        if sig:
+            bdata = load_baseline()
+            bdata.setdefault("accepted", {})[sig] = {
+                "accepted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "proposal": pid,
+            }
+            save_baseline(bdata)
+            note("%s BASELINE recorded signature=%r" % (pid, sig[:110]))
         note("%s ACCEPTED target=%s observed=%r change=%r proof=%r suite=%r"
              % (pid, target, prop.get("observed", "")[:120], prop.get("change", "")[:120],
                 prop.get("proof", "")[:120], summary))
@@ -476,6 +555,10 @@ def main():
         except OSError as exc:
             note("PROPOSE REFUSED reason=cannot read target %r" % (exc,))
             return 2
+        applied = _apply_to_text(new_text, patch_text)
+        if applied is None or applied == new_text:
+            note("PROPOSE REFUSED target=%s reason=patch did not apply" % targets[0])
+            return 2
         queue.append({
             "id": pid, "target": targets[0],
             "observed": args.observed or "(not given)",
@@ -484,7 +567,7 @@ def main():
             "patch": patch_text,
             # The gate writes new_text, so the enqueue step materialises it from the patch by
             # applying it to a copy: one code path decides what the file becomes.
-            "new_text": _apply_to_text(new_text, patch_text),
+            "new_text": applied,
         })
         save_queue(queue)
         note("PROPOSE QUEUED id=%s target=%s pending=%d observed=%r change=%r proof=%r"
@@ -506,6 +589,10 @@ def main():
         if len(queue) >= MAX_PENDING:
             note("idle reason=queue-full pending=%d" % len(queue))
             return 0
+        ok_chk, chk_targets, chk_why = check_patch_targets(prop["patch"], prop.get("target"))
+        if not ok_chk:
+            note("DERIVED REFUSED target=%s reason=%s" % (",".join(chk_targets) or "?", chk_why))
+            return 2
         queue.append(prop)
         save_queue(queue)
         note("DERIVED id=%s target=%s count=%d signature=%r quoted=%r"
