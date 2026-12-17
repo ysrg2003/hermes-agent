@@ -888,6 +888,98 @@ def s_self_improve_denied():
     return True, {"cases": ",".join(seen)}
 
 
+def s_router_empty_completion():
+    """An empty 200 must be a failed rung, not an answer.
+
+    Owner via main 2026-12-17. The vision scenario failed once with "http=200 ... verdict=bot
+    broken (HTTP 200, empty answer)", and the fix is a post-call hook. Waiting for a provider to
+    return an empty answer again would leave it unproven, so this drives the hook directly with a
+    stub litellm (the proxy lives on the runner, not in this container) and asserts the three
+    things that are ours: the EMPTY line is written with its reason, the deployment is asked to
+    cool, and the hook raises so the caller never receives an empty string as a success.
+
+    What it does NOT prove: that LiteLLM's proxy then walks to the next rung. That walk is the
+    proxy's own behaviour and only a live empty answer can show it; this keeps the part we own
+    from silently regressing in the meantime.
+    """
+    import asyncio
+    import importlib.util
+    import tempfile
+    import types
+    tmp = tempfile.mkdtemp(prefix="router-empty-")
+    log = os.path.join(tmp, "tool-timings.log")
+    saved_env = os.environ.get("TOOL_TIMINGS_LOG")
+    names = ("litellm", "litellm.integrations", "litellm.integrations.custom_logger",
+             "litellm.exceptions", "litellm.proxy", "litellm.proxy.proxy_server")
+    saved_mods = {n: sys.modules.get(n) for n in names}
+    cooled = []
+
+    class FakeRouter:
+        def get_model_list(self):
+            return [{"model_name": "build-model"}]
+
+        def cooldown_deployment(self, model_name=None, **kw):
+            cooled.append(model_name)
+
+    try:
+        m = types.ModuleType("litellm")
+        integ = types.ModuleType("litellm.integrations")
+        cl = types.ModuleType("litellm.integrations.custom_logger")
+        cl.CustomLogger = type("CustomLogger", (), {})
+        exc_mod = types.ModuleType("litellm.exceptions")
+
+        class APIError(Exception):
+            def __init__(self, status_code=None, message="", llm_provider="", model=""):
+                super().__init__(message)
+                self.status_code = status_code
+
+        exc_mod.APIError = APIError
+        proxy = types.ModuleType("litellm.proxy")
+        ps = types.ModuleType("litellm.proxy.proxy_server")
+        ps.llm_router = FakeRouter()
+        sys.modules.update({"litellm": m, "litellm.integrations": integ,
+                            "litellm.integrations.custom_logger": cl,
+                            "litellm.exceptions": exc_mod,
+                            "litellm.proxy": proxy, "litellm.proxy.proxy_server": ps})
+        os.environ["TOOL_TIMINGS_LOG"] = log
+        spec = importlib.util.spec_from_file_location(
+            "router_hooks_empty", os.path.join(WS, "config", "router_hooks.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        hook = mod.FallbackLog()
+        raised = None
+        try:
+            asyncio.run(hook.async_post_call_success_hook(
+                {"model": "build-model"}, None, {"choices": [{"message": {"content": ""}}]}))
+        except Exception as exc:
+            raised = exc
+        text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+        # a good answer must pass straight through, or this fix would fail healthy rungs
+        good = {"choices": [{"message": {"content": "Coral"}}]}
+        passed = asyncio.run(hook.async_post_call_success_hook({"model": "build-model"}, None, good))
+        if "EMPTY" not in text:
+            return False, {"reason": "no EMPTY line written for an empty completion"}
+        if "reason=empty-completion" not in text:
+            return False, {"reason": "EMPTY line does not name its reason"}
+        if cooled != ["build-model"]:
+            return False, {"reason": "deployment not cooled (cooled=%r)" % (cooled,)}
+        if raised is None:
+            return False, {"reason": "hook did not raise, so an empty answer returns as success"}
+        if passed is not good:
+            return False, {"reason": "hook altered or dropped a non-empty response"}
+        return True, {"cases": "empty=line+cooled+raised, nonempty=passthrough"}
+    finally:
+        if saved_env is None:
+            os.environ.pop("TOOL_TIMINGS_LOG", None)
+        else:
+            os.environ["TOOL_TIMINGS_LOG"] = saved_env
+        for n, v in saved_mods.items():
+            if v is None:
+                sys.modules.pop(n, None)
+            else:
+                sys.modules[n] = v
+
+
 def s_self_improve_baseline_repair():
     """A corrupt baseline must announce itself and be rewritten, not quietly kill the loop.
 
@@ -996,6 +1088,7 @@ SCENARIOS = [
     ("self-improve-interrupted-write", lambda: s_self_improve_interrupted_write()),
     ("self-improve-denied", lambda: s_self_improve_denied()),
     ("self-improve-baseline-repair", lambda: s_self_improve_baseline_repair()),
+    ("router-empty-completion", lambda: s_router_empty_completion()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("router-aliases", lambda: s_router_aliases()),
