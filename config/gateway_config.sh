@@ -826,15 +826,48 @@ rebuilt = ['%s- %s' % (indent, n) for n in items]
 if 'timings' not in items:
     rebuilt = rebuilt + ['%s- timings' % indent]
 changed = rebuilt != block[e + 1:i]
+want = items + ([] if 'timings' in items else ['timings'])
 block[e + 1:i] = rebuilt
-if changed:
-    lines[start:end] = block
-    open(path, 'w', encoding='utf-8').write('\n'.join(lines))
-    print('timings plugin: plugins.enabled now %s (indent=%r)'
-          % (', '.join(items + ([] if 'timings' in items else ['timings'])), indent))
-else:
+if not changed:
     print('timings plugin: already in plugins.enabled (%s)' % ', '.join(items))
+    sys.exit(0)
+
+original = open(path, 'rb').read()
+lines[start:end] = block
+open(path, 'w', encoding='utf-8').write('\n'.join(lines))
+
+# Verify with the loader the core uses, and restore the previous bytes if the result is not
+# loadable or does not carry every name it had (owner via main 2026-12-17). An installer that can
+# leave config.yaml unloadable took every plugin down at 18:50Z, guard and archive included.
+try:
+    import yaml
+    doc = yaml.safe_load(open(path, encoding='utf-8').read())
+    got = ((doc or {}).get('plugins') or {}).get('enabled')
+    if not isinstance(got, list):
+        raise ValueError('plugins.enabled is %r, not a list' % (type(got).__name__,))
+    missing = [n for n in want if n not in got]
+    if missing:
+        raise ValueError('enabled list lost %r (has %r)' % (missing, got))
+except Exception as exc:
+    with open(path, 'wb') as fh:
+        fh.write(original)
+    print('timings plugin: REFUSED - config.yaml would not load (%r); previous bytes restored, '
+          'the entry was NOT kept' % (exc,))
+    sys.exit(1)
+print('timings plugin: plugins.enabled now %s (indent=%r)' % (', '.join(got), indent))
 PYEOF
+  _timings_loader=$(python3 - "$TARGET" <<'PYLOAD'
+import sys
+try:
+    import yaml
+    doc = yaml.safe_load(open(sys.argv[1], encoding='utf-8').read())
+    en = ((doc or {}).get('plugins') or {}).get('enabled')
+    print(','.join(en) if isinstance(en, list) else 'INVALID(%r)' % (en,))
+except Exception as exc:
+    print('UNREADABLE(%r)' % (exc,))
+PYLOAD
+)
+  echo "timings plugin: loader sees plugins.enabled=[$_timings_loader]" | tee -a .hermes-memory/logs/boot.log
   echo "timings plugin: files in .hermes-memory/plugins/timings: $(ls .hermes-memory/plugins/timings 2>/dev/null | tr '\n' ' ')"
   echo "timings plugin: live plugins block in $TARGET:"
   awk '/^plugins:/{f=1} f&&/^[^ ]/&&!/^plugins:/{f=0} f{print "  cfg| " $0}' "$TARGET" 2>/dev/null | head -20
