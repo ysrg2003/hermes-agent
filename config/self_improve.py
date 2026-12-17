@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -191,6 +192,82 @@ def first_proposal():
 
 
 MAX_PENDING = int(os.environ.get("SELF_IMPROVE_MAX_PENDING", "3"))
+
+
+GATE_LOCK = os.path.join(HOME, "self-improve", "gate.lock")
+
+
+def _strip_docstrings(tree):
+    """Remove docstrings so a docstring-only edit is not mistaken for a change."""
+    import ast
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if not isinstance(body, list) or not body:
+            continue
+        first = body[0]
+        if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)):
+            node.body = body[1:] or [ast.Pass()]
+    return tree
+
+
+def functional_change(original, new_text, target):
+    """True only if the proposal changes something that can alter behaviour.
+
+    Owner via main 2026-12-17: the derive path's template inserted a comment recording a finding,
+    the gate accepted it because the bytes differed, and a "self-improvement" that changed no
+    behaviour landed on config/build_router_next.py as a memory-save commit. Bytes differing is
+    not evidence of an improvement. Comments, docstrings, blank lines and trailing spaces do not
+    count; a syntax error in the result counts as no functional change, because the gate cannot
+    prove otherwise.
+    """
+    if target.endswith(".py"):
+        import ast
+        try:
+            before = ast.dump(_strip_docstrings(ast.parse(original)))
+            after = ast.dump(_strip_docstrings(ast.parse(new_text)))
+        except SyntaxError:
+            return False
+        return before != after
+
+    def normalise(text):
+        keep = []
+        for line in text.split("\n"):
+            stripped = line.rstrip()
+            if not stripped.strip() or stripped.lstrip().startswith("#"):
+                continue
+            keep.append(stripped)
+        return "\n".join(keep)
+
+    return normalise(original) != normalise(new_text)
+
+
+def _lock_write(target, bdir):
+    """A gate in flight owns one file. The memory save reads this before committing."""
+    try:
+        os.makedirs(os.path.dirname(GATE_LOCK), exist_ok=True)
+        with open(GATE_LOCK, "w", encoding="utf-8") as fh:
+            json.dump({"pid": os.getpid(), "target": target, "backup_dir": bdir,
+                       "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, fh)
+    except Exception as exc:
+        note("gate lock write failed: %r" % (exc,))
+
+
+def _lock_clear():
+    try:
+        if os.path.exists(GATE_LOCK):
+            os.unlink(GATE_LOCK)
+    except OSError:
+        pass
+
+
+def _restore(path, bdir, target):
+    try:
+        shutil.copy2(os.path.join(bdir, os.path.basename(target)), path)
+        return True
+    except Exception as exc:
+        note("RESTORE FAILED target=%s err=%r" % (target, exc))
+        return False
 
 
 BASELINE_FILE = os.path.join(HOME, "self-improve", "baseline.json")
@@ -475,7 +552,14 @@ def run_suite():
 
 
 def gate(prop):
-    """Apply, prove, keep or restore. One line in the log either way."""
+    """Apply, prove, keep or restore. One line in the log either way.
+
+    The invariant is that the tree is clean after every exit path, including a cancellation
+    (owner via main 2026-12-17): a gate killed mid-suite left config/build_router_next.py
+    modified, and the session's periodic memory save then committed the half-finished work as
+    "chore(hermes): periodic memory save". A lock marks the file a gate owns, and the backup is
+    restored on return, on exception and on a signal.
+    """
     pid = prop.get("id", "si-unknown")
     declared = prop.get("target", "")
     ok, targets, why = check_patch_targets(prop.get("patch", ""), declared)
@@ -510,53 +594,93 @@ def gate(prop):
         note("%s REFUSED target=%s reason=patch did not apply (result equals the original)"
              % (pid, target))
         return False
-    # Write through a temp file and rename: the first version opened the target with "w", so any
-    # exception mid-write left it truncated and the refusal path never restored it. A refusal must
-    # leave the file exactly as it was.
-    tmp = path + ".si-tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(new_text)
-        os.replace(tmp, path)
-    except Exception as exc:
-        try:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-        except OSError:
-            pass
-        note("%s REFUSED target=%s reason=apply-failed %r" % (pid, target, exc))
+    if not functional_change(original, new_text, target):
+        # Bytes differing is not evidence of an improvement (owner via main 2026-12-17): a
+        # comment that records a finding changes nothing and must never reach ACCEPTED.
+        note("%s REFUSED target=%s reason=no-functional-change finding=%s"
+             % (pid, target, (prop.get("signature") or "(none)")[:90]))
         return False
-    suite_ok, summary = run_suite()
-    if suite_ok:
-        # Own commit naming the proposal (auditor, via main 2026-12-17): a self-improvement change
-        # that lands inside the runtime's periodic memory save cannot be audited from history.
+
+    _lock_write(target, bdir)
+    state = {"restored": False}
+
+    def _restore_once():
+        if not state["restored"]:
+            state["restored"] = True
+            _restore(path, bdir, target)
+
+    prev_handlers = {}
+
+    def _on_signal(signum, _frame):
+        _restore_once()
+        _lock_clear()
+        note("%s INTERRUPTED target=%s signal=%d restored=%s"
+             % (pid, target, signum, state["restored"]))
+        os._exit(143)
+
+    for sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None),
+                getattr(signal, "SIGHUP", None)):
+        if sig is None:
+            continue
         try:
-            _git("add", "--", target)
-            msg = "self-improve(%s): %s" % (pid, (prop.get("change", "") or "gated change")[:90])
-            rc, out, err = _git("commit", "-m", msg)
-            note("%s COMMIT rc=%d %s" % (pid, rc, (out or err).split("\n")[0][:160]))
-        except Exception as exc:
-            note("%s COMMIT failed: %r" % (pid, exc))
-        sig = prop.get("signature")
-        if sig:
-            bdata = load_baseline()
-            bdata.setdefault("accepted", {})[sig] = {
-                "accepted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "proposal": pid,
-            }
-            save_baseline(bdata)
-            note("%s BASELINE recorded signature=%r" % (pid, sig[:110]))
-        note("%s ACCEPTED target=%s observed=%r change=%r proof=%r suite=%r"
-             % (pid, target, prop.get("observed", "")[:120], prop.get("change", "")[:120],
-                prop.get("proof", "")[:120], summary))
-        return True
+            prev_handlers[sig] = signal.signal(sig, _on_signal)
+        except Exception:
+            pass
+
     try:
-        shutil.copy2(os.path.join(bdir, os.path.basename(target)), path)
-        restored = "restored from " + bdir
-    except Exception as exc:
-        restored = "RESTORE FAILED %r" % (exc,)
-    note("%s REFUSED target=%s reason=suite-not-green suite=%r %s" % (pid, target, summary, restored))
-    return False
+        # Write through a temp file and rename: opening the target with "w" once left it
+        # truncated when an exception landed mid-write.
+        tmp = path + ".si-tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(new_text)
+            os.replace(tmp, path)
+        except Exception as exc:
+            try:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+            except OSError:
+                pass
+            note("%s REFUSED target=%s reason=apply-failed %r" % (pid, target, exc))
+            return False
+        suite_ok, summary = run_suite()
+        if suite_ok:
+            # Own commit naming the proposal (auditor, via main 2026-12-17): a self-improvement
+            # change that lands inside the runtime's periodic memory save cannot be audited.
+            try:
+                _git("add", "--", target)
+                msg = "self-improve(%s): %s" % (pid, (prop.get("change", "") or "gated change")[:90])
+                rc, out, err = _git("commit", "-m", msg)
+                note("%s COMMIT rc=%d %s" % (pid, rc, (out or err).split("\n")[0][:160]))
+            except Exception as exc:
+                note("%s COMMIT failed: %r" % (pid, exc))
+            sig = prop.get("signature")
+            if sig:
+                bdata = load_baseline()
+                bdata.setdefault("accepted", {})[sig] = {
+                    "accepted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "proposal": pid,
+                }
+                save_baseline(bdata)
+                note("%s BASELINE recorded signature=%r" % (pid, sig[:110]))
+            note("%s ACCEPTED target=%s observed=%r change=%r proof=%r suite=%r"
+                 % (pid, target, prop.get("observed", "")[:120], prop.get("change", "")[:120],
+                    prop.get("proof", "")[:120], summary))
+            return True
+        _restore_once()
+        note("%s REFUSED target=%s reason=suite-not-green suite=%r restored from %s"
+             % (pid, target, summary, bdir))
+        return False
+    except BaseException:
+        _restore_once()
+        raise
+    finally:
+        for sig, handler in prev_handlers.items():
+            try:
+                signal.signal(sig, handler)
+            except Exception:
+                pass
+        _lock_clear()
 
 
 def main():
