@@ -833,20 +833,26 @@ for i, l in enumerate(block):
             changed = True
         else:
             # block list: append after the last item of THIS key, or right after the key
-            indent = l[:len(l) - len(l.lstrip())]
+            key_indent = l[:len(l) - len(l.lstrip())]
             items = []
             ins = i + 1
+            item_indent = key_indent + '  '
             for j in range(i + 1, len(block)):
                 nl = block[j]
                 if nl.strip().startswith('- '):
                     items.append(nl.strip()[2:].strip())
+                    item_indent = nl[:len(nl) - len(nl.lstrip())]
                     ins = j + 1
                 elif nl.strip():
                     break
             if name in items:
                 print('archive plugin: already enabled in config.yaml (%s)' % ', '.join(items))
                 sys.exit(0)
-            block.insert(ins, indent + '- ' + name)
+            # Indent like the items that are already there, not like their key. The real file
+            # keeps "enabled:" at 2 and its items at 4; indenting the new item at 2 made the block
+            # mapping invalid, which is what "yaml error: while parsing a block mapping" was
+            # (measured from the vault copy of /opt/data/config.yaml, 2026-12-17).
+            block.insert(ins, item_indent + '- ' + name)
             changed = True
         break
 else:
