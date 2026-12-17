@@ -57,6 +57,7 @@ DENY = (
     "config/plugins/guard/",       # the guard rules
     "config/plugins/secret_intake/",
     "config/selftest.py",          # the prover cannot be edited by the thing it proves
+    "config/self_improve.py",      # and the gate cannot rewrite itself
     "config/approval",             # approval rules
     "config/*secret*",
     "config/*token*",
