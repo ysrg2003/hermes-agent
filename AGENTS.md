@@ -234,3 +234,17 @@ keep it in process memory or heredoc it at use time.
 ## أفضل الممارسات المنشورة (knowledge/published_best_practices.md — ملزمة)
 
 17 مبدأً من أبحاث Google Cloud وAnthropic معتمدة من المشرف. **الأولوية القصوى للبنود 8-12** (الوكيل طويل التشغيل): لا تُعلن النصر مبكراً (قائمة بنود بحالة اجتياز لكل بند)، تقدم تدريجي ميزة واحدة كل مرة، طقس بداية الجلسة (اقرأ السجل، شغّل اختباراً أساسياً — ومنه `python3 config/check_workflow.py` قبل أي تعديل على الووركفلو — ثم اعمل)، اختبر كمستخدم نهائي عبر المتصفح، واترك commit + سطر تقدم في نهاية كل جلسة. اقرأ الملف كاملاً في بداية كل جلسة.
+
+## Rule 11 — The local time is Africa/Cairo, never a fixed offset (owner via main 2026-12-17, binding)
+
+Read the clock with `date`. The container already runs with `TZ=Africa/Cairo`, so `date` and
+`date +%H:%M` are Cairo time and need no conversion.
+
+Never derive the hour yourself and never override the zone: `TZ=EET`, `TZ=UTC+2` and similar are
+either a fixed offset (EET has no summer time, Africa/Cairo does) or a name the image does not
+carry - and an unknown name silently falls back to UTC while still printing that name as the
+label. Measured on 2026-12-17: at 04:40Z `TZ=EET date` printed "04:40 EET" while
+`TZ=Africa/Cairo date` printed "06:40 EET", and the wrong one was reported to him as Cairo time.
+
+When you state a time, state the Cairo time and name the zone once. If a tool call needs a
+timestamp, pass the Cairo time you read, not one you calculated.
