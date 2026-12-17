@@ -314,10 +314,13 @@ PYEOF_REQTIMEOUT
 # anything else ran. 2 is the number the arithmetic uses.
 # worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, the core
 # retry is the second. Change one of the two numbers and this line is wrong - change it too.
-# What this does NOT cover: agent.auto_recovery_cycles (default 5, jittered waits of 15/30/60/60/60s)
-# runs AFTER retries and the fallback chain are both spent, so it can extend a failed turn past
-# 90 s. It is left alone because it is the recovery path for a provider outage; the boot lines
-# report both numbers so the real wall is never assumed.
+# agent.auto_recovery_cycles is set to 0 in the same block (owner via main 2026-12-18). It
+# defaults to 5 and runs AFTER retries and the fallback chain are both spent, with jittered waits
+# of 15/30/60/60/60s, so it could extend a failed turn to roughly 315 s - which would make the
+# 90 s line above a fiction. The path exists for a provider outage, but the router ladder now
+# carries three models per provider, thirty keys and per-tier fallbacks, so a total outage is the
+# case where five more minutes would not have helped: a turn that ends at 90 s with a stated
+# failure he can re-send is better than one that sits for five minutes and ends the same way.
 python3 - <<'PYEOF_RETRIES'
 import re
 
@@ -373,6 +376,51 @@ try:
           % (back[0].split(":", 1)[1].strip() if back else "MISSING"))
 except OSError as exc:
     print("gateway config: api_max_retries readback FAILED (%s)" % type(exc).__name__)
+# auto_recovery_cycles = 0, in the same agent: section, because it is the other half of the same
+# number: with it at its default of 5 the turn can sit ~315 s after the 90 s budget is spent.
+CYCLES = "  auto_recovery_cycles: 0"
+try:
+    lines = open(path).read().split("\n")
+except OSError:
+    raise SystemExit(0)
+start = None
+for i, l in enumerate(lines):
+    if re.match(r"^agent:\s*$", l):
+        start = i
+        break
+if start is None:
+    print("gateway config: no agent: section for auto_recovery_cycles - skipped")
+else:
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip(" ")) <= 0:
+            end = i
+            break
+    have = None
+    for i in range(start + 1, end):
+        if re.match(r"^  auto_recovery_cycles:", lines[i]):
+            have = i
+            break
+    if have is not None and lines[have].strip() == "auto_recovery_cycles: 0":
+        print("gateway config: agent.auto_recovery_cycles=0 already set")
+    else:
+        if have is not None:
+            lines[have] = CYCLES
+            print("gateway config: agent.auto_recovery_cycles %s -> 0"
+                  % lines[have].strip())
+        else:
+            lines.insert(start + 1, CYCLES)
+            print("gateway config: agent.auto_recovery_cycles=0 written under agent:")
+        open(path, "w").write("\n".join(lines))
+try:
+    back = [l for l in open(path).read().split("\n") if re.match(r"^  auto_recovery_cycles:", l)]
+    print("gateway config: auto_recovery_cycles readback=%s"
+          % (back[0].split(":", 1)[1].strip() if back else "MISSING"))
+except OSError as exc:
+    print("gateway config: auto_recovery_cycles readback FAILED (%s)" % type(exc).__name__)
 PYEOF_RETRIES
 # Stored /model overrides, as CODE (owner via main 2026-12-16). The gateway persists a /model
 # pick per session - in the gateway_routing table of state.db, mirrored to sessions.json - and
