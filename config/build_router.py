@@ -286,6 +286,16 @@ def _keep_first_models(chain, n):
     return out
 
 
+def _tier_timeout(tier_name):
+    """Seconds a single attempt gets for this tier, from the measured shapes."""
+    defaults = {"light": 20, "fast": 20, "heavy": 45}
+    env_name = "ROUTER_TIMEOUT_%s" % str(tier_name).upper()
+    try:
+        return int(os.environ.get(env_name, defaults.get(tier_name, 45)))
+    except Exception:
+        return defaults.get(tier_name, 45)
+
+
 def _timings_note(line):
     """Append one line to the non-rotating timeline, where numbers that outlive a boot live.
 
@@ -1009,6 +1019,13 @@ def discover_all():
                 f"    litellm_params:",
                 f"      model: {LITELLM_PREFIX[provider]}{model}",
                 f"      api_key: os.environ/{env_key}",
+                # Per-tier per-attempt cap (owner via main 2026-12-17). Measured: one light-fallback
+                # attempt took 79.5 s to produce its first token with request_timeout and
+                # stream_timeout both set to 45, so one global number was both too generous for a
+                # light turn and unenforced. A light or fast turn has no business waiting this
+                # long; a heavy model doing real work may. Numbers come from the measurements, not
+                # from taste: light/fast 20 s, heavy 45 s, env-overridable.
+                f"      timeout: %s" % _tier_timeout(t),
             ]
             if provider == "cloudflare-ai":
                 entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
