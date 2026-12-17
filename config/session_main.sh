@@ -575,8 +575,16 @@ selftest_run() {
   # are in the run console the moment they are written, and the vault is a second copy, not the
   # only one.
   docker exec -i hermes-live python3 /opt/data/workspace/config/selftest.py \
-    2>&1 | tee -a .hermes-memory/logs/selftest.log \
-    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$?" >> .hermes-memory/logs/selftest.log
+    2>&1 | tee -a .hermes-memory/logs/selftest.log
+  # rc is taken from the pipeline's first command, never from $? in the same word as a command
+  # substitution (owner via main 2026-12-17). The old form wrote "reason=docker-exec-rc=0" on a
+  # real failure, because $(date) ran first and left $? at 0 - a zero exit is success, and a real
+  # failure now names its own rc on the console as well as in the log.
+  st_rc=${PIPESTATUS[0]}
+  if [ "$st_rc" -ne 0 ]; then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$st_rc" \
+      | tee -a .hermes-memory/logs/selftest.log
+  fi
   # Push the log the moment the suite ends (owner via main 2026-12-17): a log that only exists
   # inside the runner is lost when the run ends, which is exactly how a whole night of verdicts
   # went unreadable. sync_vault.sh is the proven vault path - it clones/updates the private repo
