@@ -511,6 +511,24 @@ selftest_run() {
   docker exec -i hermes-live python3 /opt/data/workspace/config/selftest.py \
     >> .hermes-memory/logs/selftest.log 2>&1 \
     || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$?" >> .hermes-memory/logs/selftest.log
+  # Push the log the moment the suite ends (owner via main 2026-12-17): a log that only exists
+  # inside the runner is lost when the run ends, which is exactly how a whole night of verdicts
+  # went unreadable. sync_vault.sh is the proven vault path - it clones/updates the private repo
+  # with HERMES_VAULT_PAT and commits the tree - so the suite reuses it instead of inventing a
+  # second push mechanism. The outcome is written into the same log, so "did the push work" is
+  # answered by the log itself rather than inferred later.
+  if [ -n "${HERMES_VAULT_PAT:-}" ]; then
+    if bash config/sync_vault.sh >/tmp/vault_push.out 2>&1; then
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log pushed to the vault" \
+        >> .hermes-memory/logs/selftest.log
+    else
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log push FAILED rc=$? $(tail -2 /tmp/vault_push.out 2>/dev/null | tr '\n' ' ' | cut -c1-160)" \
+        >> .hermes-memory/logs/selftest.log
+    fi
+  else
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: log push skipped, HERMES_VAULT_PAT not set" \
+      >> .hermes-memory/logs/selftest.log
+  fi
 }
 # ON by default since the send path is closed structurally (owner via main 2026-12-16): the
 # suite's turns run in the selftest profile with the chat credentials blanked in both the
