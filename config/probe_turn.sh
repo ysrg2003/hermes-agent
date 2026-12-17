@@ -107,7 +107,7 @@ if [ "$PREV_MD5" = "$PLUGIN_MD5" ] && [ "$PREV_RESULT" = "fail" ] && [ "$PREV_AT
   # Capped: the spend stops here, but the boot is still told the probe is not proved. It runs
   # again only when the plugin changes (a new md5 resets the count), or when PROBE_FORCE=1.
   if [ "${PROBE_FORCE:-0}" != "1" ]; then
-    loud_fail "reason=attempt-cap plugin=$PLUGIN_MD5 attempts=$PREV_ATTEMPTS cap=$PROBE_MAX_ATTEMPTS last=${PREV_REASON:-?} at=${PREV_AT:-?} (no spend until the plugin changes)"
+    loud_fail "reason=attempt-cap stamp=$PLUGIN_MD5 attempts=$PREV_ATTEMPTS cap=$PROBE_MAX_ATTEMPTS last=${PREV_REASON:-?} at=${PREV_AT:-?} (no spend until the plugin changes)"
   fi
   ATTEMPT=$((PREV_ATTEMPTS + 1))
 elif [ "$PREV_MD5" = "$PLUGIN_MD5" ]; then
@@ -163,7 +163,7 @@ REQ_LINE=$(printf '%s\n' "$NEW" | grep 'router-req:' | head -1)
 
 if [ -z "$TOOL_LINE" ]; then
   write_state "$PLUGIN_MD5" "$ATTEMPT" fail no-tool-line ""
-  loud_fail "reason=no-tool-line attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s router_line=${REQ_LINE:-none} turn_lines=$(printf '%s\n' "$NEW" | grep -v ' PROBE ' | grep -c . || true)"
+  loud_fail "reason=no-tool-line attempt=$ATTEMPT stamp=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s router_line=${REQ_LINE:-none} turn_lines=$(printf '%s\n' "$NEW" | grep -v ' PROBE ' | grep -c . || true)"
 fi
 # The router line is recorded, not required (owner via main 2026-12-17). The TOOL line is the
 # thing that must pass: it is the hook chain proving itself on a real turn. A router line depends
@@ -173,5 +173,5 @@ fi
 if [ -n "$REQ_LINE" ]; then ROUTER_STATE=present; else ROUTER_STATE=absent; fi
 
 write_state "$PLUGIN_MD5" "$ATTEMPT" pass ok "$TOOL_LINE"
-note "pass attempt=$ATTEMPT plugin=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s${SLOW} router_line=$ROUTER_STATE tool=\"$TOOL_LINE\""
+note "pass attempt=$ATTEMPT stamp=$PLUGIN_MD5 turn_rc=$TURN_RC dur=${PROBE_DUR}s${SLOW} router_line=$ROUTER_STATE tool=\"$TOOL_LINE\""
 exit 0
