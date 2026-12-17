@@ -274,7 +274,8 @@ BASELINE_FILE = os.path.join(HOME, "self-improve", "baseline.json")
 
 
 def _fresh_baseline():
-    return {"since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "accepted": {}}
+    return {"since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "accepted": {}, "refused": {}}
 
 
 def load_baseline():
@@ -296,6 +297,7 @@ def load_baseline():
             raise ValueError("not a JSON object")
         data.setdefault("since", "")
         data.setdefault("accepted", {})
+        data.setdefault("refused", {})
         return data
     except Exception as exc:
         fresh = _fresh_baseline()
@@ -425,6 +427,21 @@ def derive(threshold=3):
         except OSError:
             continue
     ranked = sorted(seen.items(), key=lambda kv: -kv[1]["count"])
+    # A finding already refused for changing nothing must not be re-derived every boot (owner via
+    # main 2026-12-17): the same signature with the same count and the same newest line is the
+    # same evidence, and refusing it again only fills the log with identical lines that look like
+    # activity. It becomes eligible again the moment the evidence moves.
+    refused = base.get("refused") or {}
+    def _unchanged(sig, info):
+        rec = refused.get(sig) or {}
+        return (rec.get("count") == info["count"]
+                and rec.get("last") == (info["lines"][-1] if info["lines"] else ""))
+    skipped = [sig for sig, info in ranked if _unchanged(sig, info)]
+    ranked = [(sig, info) for sig, info in ranked if not _unchanged(sig, info)]
+    if skipped and not ranked:
+        rec = refused.get(skipped[0]) or {}
+        return None, ("no-actionable-change (signature=%r count=%s unchanged since %s)"
+                      % (skipped[0][:90], rec.get("count"), rec.get("at")))
     if not ranked or ranked[0][1]["count"] < threshold:
         best = ("%d occurrences" % ranked[0][1]["count"]) if ranked else "no findings"
         return None, "no-recurring-finding (threshold=%d, best=%s)" % (threshold, best)
@@ -466,6 +483,8 @@ def proposal_from_finding(finding):
         "patch": patch,
         "new_text": new_text,
         "signature": finding["signature"],
+        "count": finding["count"],
+        "quoted": finding["quoted"],
     }, ""
 
 
@@ -597,8 +616,20 @@ def gate(prop):
     if not functional_change(original, new_text, target):
         # Bytes differing is not evidence of an improvement (owner via main 2026-12-17): a
         # comment that records a finding changes nothing and must never reach ACCEPTED.
+        sig = prop.get("signature")
+        if sig:
+            bdata = load_baseline()
+            quoted = prop.get("quoted") or []
+            bdata.setdefault("refused", {})[sig] = {
+                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "count": prop.get("count"),
+                "last": quoted[-1] if quoted else "",
+                "proposal": pid,
+                "target": target,
+            }
+            save_baseline(bdata)
         note("%s REFUSED target=%s reason=no-functional-change finding=%s"
-             % (pid, target, (prop.get("signature") or "(none)")[:90]))
+             % (pid, target, (sig or "(none)")[:90]))
         return False
 
     _lock_write(target, bdir)
