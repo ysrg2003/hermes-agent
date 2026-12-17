@@ -390,6 +390,12 @@ PM_BLOCK=$(cat <<'PMEOF'
     echo "tz: env TZ=${TZ:-unset} local=$(date "+%Y-%m-%d %H:%M %Z") utc=$(date -u "+%Y-%m-%d %H:%M")"
     echo "tz: Africa/Cairo=$(TZ=Africa/Cairo date "+%Y-%m-%d %H:%M %Z")"
     echo "tz: EET=$(TZ=EET date "+%Y-%m-%d %H:%M %Z")"
+    if [ ! -e /usr/share/zoneinfo/EET ]; then
+      ln -sf /usr/share/zoneinfo/Africa/Cairo /usr/share/zoneinfo/EET 2>/dev/null \
+        && echo "tz: created the EET alias at boot" \
+        || echo "tz: EET alias MISSING and the image is read-only - needs Dockerfile.base"
+    fi
+    echo "tz: EET after alias=$(TZ=EET date "+%Y-%m-%d %H:%M %Z")"
     echo "tz: zoneinfo cairo=$(ls /usr/share/zoneinfo/Africa/Cairo 2>/dev/null || echo MISSING) eet=$(ls /usr/share/zoneinfo/EET 2>/dev/null || echo MISSING)"
 PMEOF
 )
