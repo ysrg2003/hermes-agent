@@ -1,0 +1,6 @@
+name: timings
+version: 1.0.0
+description: Write one line per tool call and per provider request, with its duration, to .hermes-memory/logs/tool-timings.log. Built because a turn stopped answering on 2026-12-17 and nothing in errors.log said which tool or which provider read it stopped in. Additive only - a hook that raises writes one line about raising and never fails the turn.
+provides_hooks:
+  - pre_tool_call
+  - post_tool_call
