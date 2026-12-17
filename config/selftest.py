@@ -1186,6 +1186,115 @@ def s_config_check():
     return rc == 0, fields
 
 
+def s_archive_cleanup():
+    """The cleanup pass must delete what it owns and keep what it does not, with reasons.
+
+    Owner via main 2026-12-18. The pass has run once for real (2026-12-17T03:26:42Z) and kept all
+    twelve sources with reason=not-in-archive-log, which is either correct - nothing was due - or
+    a pass that cannot delete anything at all. Waiting for a real cutoff to fall would leave that
+    open, so this drives notebook_archive._cleanup with a stub API and a synthetic archive set:
+    one source inside the window carrying a test mark (must be deleted), one created before the
+    cutoff (kept, reason=created-before-cutoff), one not named in the archive log (kept,
+    reason=not-in-archive-log), and one that is ours by the log but carries no createTime at all
+    (kept, and its line shows created= empty). It asserts the done line's counts, that each kept
+    row names its reason, and that the archive log is still readable and complete afterwards.
+
+    The ambiguous= counter is asserted to stay 0 because nothing in _cleanup increments it: the
+    done line reports a state the code cannot reach, and this keeps that visible instead of
+    reading as a measured zero.
+
+    What it does NOT prove: that Google accepts the delete for a real source. That needs a live
+    pass; this keeps the decision logic from quietly becoming a no-op in the meantime.
+    """
+    import importlib.util
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="archive-cleanup-")
+    log = os.path.join(tmp, "archive.log")
+    cutoff = "2026-12-16T00:00:00+00:00"
+    nb = "notebooks/nb-selftest"
+    mine_new = nb + "/sources/mine-new"
+    mine_old = nb + "/sources/mine-old"
+    undated = nb + "/sources/undated"
+    other = nb + "/sources/other"
+    with open(log, "w", encoding="utf-8") as fh:
+        for sid in (mine_new, mine_old, undated):
+            fh.write("2026-12-17T00:00:00Z ARCHIVED source=%s notebook=%s\n" % (sid, nb))
+    deleted = []
+
+    def fake_call(token, method, url, body=None, timeout=30):
+        if url.endswith("/sources?pageSize=100"):
+            return {"sources": [{"name": s} for s in (mine_new, mine_old, undated, other)]}
+        sid = url.rsplit("/v1/", 1)[-1]
+        if method == "DELETE":
+            deleted.append(sid)
+            return {}
+        if sid == mine_new:
+            return {"name": sid, "createTime": "2026-12-17T00:00:00Z",
+                    "textContent": "Reply with exactly one word: pong"}
+        if sid == mine_old:
+            return {"name": sid, "createTime": "2026-12-15T00:00:00Z"}
+        if sid == undated:
+            return {"name": sid}
+        return {"name": sid, "createTime": "2026-12-17T01:00:00Z"}
+
+    saved_env = os.environ.get("ARCHIVE_CLEANUP_AFTER")
+    os.environ["ARCHIVE_CLEANUP_AFTER"] = cutoff
+    saved_proof = None
+    mod = None
+    try:
+        mod_path = os.path.join(WS, "config", "notebook_archive.py")
+        if not os.path.exists(mod_path):
+            mod_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    "notebook_archive.py")
+        spec = importlib.util.spec_from_file_location("notebook_archive_cleanup", mod_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod._call = fake_call
+        # _log writes every line to PROOF_LOG as well; point it at the scratch dir so this
+        # scenario can never put a synthetic CLEANUP line in the real archive.log.
+        saved_proof = mod.PROOF_LOG
+        mod.PROOF_LOG = os.path.join(tmp, "proof.log")
+        rc = mod._cleanup("stub-token", nb, log, False)
+        text = open(log, encoding="utf-8", errors="replace").read()
+        lines = [l for l in text.split("\n") if l.strip()]
+        fields = {"cases": "deleted=1 kept=3 ambiguous=0 logged=3",
+                  "reasons": "deleted+created-before-cutoff+not-in-archive-log+undated"}
+        if rc != 0:
+            return False, {"reason": "cleanup returned rc=%r with no failures to report" % (rc,)}
+        if deleted != [mine_new]:
+            return False, {"reason": "deleted %r, wanted only the marked source %r"
+                           % (deleted, mine_new)}
+        done = [l for l in lines if "CLEANUP done" in l]
+        if not done:
+            return False, {"reason": "no CLEANUP done line written"}
+        want = ("deleted=1 kept=3 ambiguous=0 failed=0 logged=3 cutoff=%s dry_run=0" % cutoff)
+        if want not in done[-1]:
+            return False, {"reason": "done line does not carry %r: %s" % (want, done[-1][:200])}
+        kept_old = [l for l in lines if mine_old in l and "CLEANUP kept" in l
+                    and "reason=created-before-cutoff" in l]
+        if not kept_old:
+            return False, {"reason": "the pre-cutoff source was not kept with its reason"}
+        kept_other = [l for l in lines if other in l and "reason=not-in-archive-log" in l]
+        if not kept_other:
+            return False, {"reason": "the source outside the archive log was not kept as such"}
+        kept_undated = [l for l in lines if undated in l and "created-before-cutoff created=" in l]
+        if not kept_undated:
+            return False, {"reason": "the undated source was not kept with an empty created="}
+        # The log the pass reads must still be readable and end with its own verdict.
+        reread = open(log, encoding="utf-8", errors="replace").read()
+        if "CLEANUP done" not in reread.split("\n")[-2]:
+            return False, {"reason": "the archive log does not end with the done line"}
+        fields["log_lines"] = len(lines)
+        return True, fields
+    finally:
+        if saved_env is None:
+            os.environ.pop("ARCHIVE_CLEANUP_AFTER", None)
+        else:
+            os.environ["ARCHIVE_CLEANUP_AFTER"] = saved_env
+        if mod is not None and saved_proof is not None:
+            mod.PROOF_LOG = saved_proof
+
+
 SCENARIOS = [
     ("no-send", lambda: s_no_send()),
     ("doctor-run", lambda: s_doctor()),
@@ -1207,6 +1316,7 @@ SCENARIOS = [
     ("router-first-token-cap", lambda: s_router_first_token_cap()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
+    ("archive-cleanup", lambda: s_archive_cleanup()),
     ("router-aliases", lambda: s_router_aliases()),
 ]
 
