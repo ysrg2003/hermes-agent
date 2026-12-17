@@ -641,6 +641,48 @@ def s_doctor():
     return ok, fields
 
 
+def s_self_improve_gate():
+    """The refusals are the guarantee the loop rests on, so they are a scenario, not a report.
+
+    Owner via main 2026-12-17: config/self_improve.py cannot touch this file by design, so this
+    scenario has to come from outside the loop. It feeds the shipped check the crafted cases and
+    requires each refusal and the one acceptance. If someone refactors gate(), this goes red
+    before a proposal can.
+    """
+    import importlib.util
+    path = os.path.join(WS, "config", "self_improve.py")
+    try:
+        spec = importlib.util.spec_from_file_location("self_improve_under_test", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except Exception as exc:
+        return False, {"reason": "cannot import %s: %r" % (path, exc)}
+    ok_patch = ("--- a/config/plugins/archive/__init__.py\n"
+                "+++ b/config/plugins/archive/__init__.py\n"
+                "@@ -1 +1,2 @@\n+# scenario line\n")
+    guard_patch = ("--- a/config/plugins/guard/__init__.py\n"
+                   "+++ b/config/plugins/guard/__init__.py\n"
+                   "@@ -1 +1,2 @@\n+# scenario line\n")
+    cases = (
+        ("protected", "--- a/config/session_main.sh\n+++ b/config/session_main.sh\n@@ -1 +1,2 @@\n+#\n", None, False),
+        ("declared-mismatch", ok_patch, "config/session_main.sh", False),
+        ("absolute", "--- a//etc/passwd\n+++ b//etc/passwd\n@@ -1 +1,2 @@\n+#\n", None, False),
+        ("parent-relative", "--- a/config/plugins/../../etc/x.py\n+++ b/config/plugins/../../etc/x.py\n@@ -1 +1,2 @@\n+#\n", None, False),
+        ("multi-file", ok_patch + guard_patch, None, False),
+        ("clean", ok_patch, "config/plugins/archive/__init__.py", True),
+    )
+    wrong, seen = [], []
+    for name, patch, declared, want in cases:
+        got, targets, why = mod.check_patch_targets(patch, declared)
+        seen.append("%s=%s" % (name, "accepted" if got else "refused"))
+        if got != want:
+            wrong.append("%s want=%s got=%s why=%s" % (name, "accept" if want else "refuse",
+                                                       "accept" if got else "refuse", why))
+    if wrong:
+        return False, {"reason": "; ".join(wrong)[:400], "cases": ",".join(seen)}
+    return True, {"cases": ",".join(seen)}
+
+
 def s_cron_doctor():
     """rc plus the finding lines. The tail alone is a pointer to evidence nobody kept: the
     2026-12-17 pass failed with "Review the findings above" and the findings were never
@@ -688,6 +730,7 @@ SCENARIOS = [
     ("doc-read", lambda: s_doc(STAMP.replace("-", "").replace(":", ""))),
     ("vision", lambda: s_vision()),
     ("stt", lambda: s_stt()),
+    ("self-improve-gate", lambda: s_self_improve_gate()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("router-aliases", lambda: s_router_aliases()),
