@@ -189,6 +189,34 @@ def first_proposal():
     }, ""
 
 
+MAX_PENDING = int(os.environ.get("SELF_IMPROVE_MAX_PENDING", "3"))
+
+
+def _apply_to_text(text, patch_text):
+    """Apply a single-hunk unified diff to text. Refuses rather than guesses on anything else."""
+    lines = text.split("\n")
+    minus, plus = [], []
+    for raw in patch_text.split("\n"):
+        if raw.startswith("@@") or raw.startswith("---") or raw.startswith("+++") or not raw:
+            continue
+        if raw.startswith("-"):
+            minus.append(raw[1:])
+        elif raw.startswith("+"):
+            plus.append(raw[1:])
+        elif raw.startswith(" "):
+            minus.append(raw[1:])
+            plus.append(raw[1:])
+    if not minus and not plus:
+        return text
+    if not minus:
+        return "\n".join(plus + lines)
+    # replace the first exact run of the removed lines
+    for i in range(0, len(lines) - len(minus) + 1):
+        if lines[i:i + len(minus)] == minus:
+            return "\n".join(lines[:i] + plus + lines[i + len(minus):])
+    return text
+
+
 def load_queue():
     try:
         with open(QUEUE, encoding="utf-8") as fh:
@@ -285,9 +313,58 @@ def main():
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--patch", default="")
+    ap.add_argument("--observed", default="")
+    ap.add_argument("--propose", action="store_true")
     ap.add_argument("--rationale", default="")
     ap.add_argument("--proof", default="")
     args = ap.parse_args()
+
+    if args.patch:
+        # The session enqueues its own proposal here (owner via main 2026-12-17): the same checks
+        # run at enqueue time, so a bad proposal is refused with a line instead of sitting in the
+        # queue until a boot. The gate re-checks everything again before it writes anything.
+        try:
+            with open(args.patch, encoding="utf-8") as fh:
+                patch_text = fh.read()
+        except OSError as exc:
+            note("PROPOSE REFUSED reason=cannot read patch %r" % (exc,))
+            return 2
+        declared = ""
+        for line in patch_text.split("\n"):
+            if line.startswith("+++ b/"):
+                declared = line[len("+++ b/"):].strip()
+                break
+        ok, targets, why = check_patch_targets(patch_text, declared or None)
+        if not ok:
+            note("PROPOSE REFUSED target=%s reason=%s" % (",".join(targets) or "?", why))
+            return 2
+        queue = load_queue()
+        if len(queue) >= MAX_PENDING:
+            note("PROPOSE REFUSED reason=queue-full pending=%d max=%d" % (len(queue), MAX_PENDING))
+            return 2
+        pid = "si-%s" % time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        path = os.path.join(WS, targets[0])
+        try:
+            with open(path, encoding="utf-8") as fh:
+                new_text = fh.read()
+        except OSError as exc:
+            note("PROPOSE REFUSED reason=cannot read target %r" % (exc,))
+            return 2
+        queue.append({
+            "id": pid, "target": targets[0],
+            "observed": args.observed or "(not given)",
+            "change": args.rationale or "(not given)",
+            "proof": args.proof or "(not given)",
+            "patch": patch_text,
+            # The gate writes new_text, so the enqueue step materialises it from the patch by
+            # applying it to a copy: one code path decides what the file becomes.
+            "new_text": _apply_to_text(new_text, patch_text),
+        })
+        save_queue(queue)
+        note("PROPOSE QUEUED id=%s target=%s pending=%d observed=%r change=%r proof=%r"
+             % (pid, targets[0], len(queue), (args.observed or "")[:100],
+                (args.rationale or "")[:100], (args.proof or "")[:100]))
+        return 0
 
     queue = load_queue()
     if not queue:
