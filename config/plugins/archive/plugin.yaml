@@ -1,0 +1,6 @@
+name: archive
+version: 1.0.0
+description: Archive one finished turn to the owner's notebook, from inside the gateway where the turn's identity is visible. The shell hook could not do this - its payload carries no chat or sender identity, so the gate refused every turn with reason=no-chat-identity. This plugin records the identity on pre_llm_call and decides on post_llm_call, then hands the composed payload to config/notebook_archive.py so there is still exactly one archive implementation.
+provides_hooks:
+  - pre_llm_call
+  - post_llm_call
