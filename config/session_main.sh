@@ -311,6 +311,10 @@ for dst in "$HOME/.hermes/plugins" /opt/data/.hermes/plugins /opt/data/plugins "
     if [ -n "$lm" ] && [ "$lm" = "$rm" ]; then pm="match=yes"; else pm="match=no"; fi
     echo "plugin-sync: dir=$dst name=$n loaded_md5=$lm repo_md5=$rm $pm"
   done
+done
+echo "plugin-sync: cli-says $(hermes plugins list 2>&1 | head -20 | tr "\n" "|")"
+for f in $(find /opt /opt/data -maxdepth 7 -path "*plugins*" -name "__init__.py" 2>/dev/null); do
+  echo "plugin-copy: $f md5=$(md5sum "$f" 2>/dev/null | awk "{print \$1}")"
 done' > "$PSYNC_OUT" 2>&1
 psync_rc=$?
 set -e
