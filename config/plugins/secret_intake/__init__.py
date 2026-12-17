@@ -26,11 +26,11 @@ _MOD = None
 try:
     _MOD = _load()
 except Exception as exc:  # never break boot because of this plugin
-    print("secret_intake plugin: import failed: %r" % (exc,), flush=True)
+    print("secret_intake plugin: import failed: %r" % (exc,), file=sys.stderr, flush=True)
 
 
 def register(ctx):
     if _MOD is None:
         return
     ctx.register_hook("pre_gateway_dispatch", lambda event=None, **kw: _MOD.handle(event))
-    print("secret_intake plugin: hook registered", flush=True)
+    print("secret_intake plugin: hook registered", file=sys.stderr, flush=True)
