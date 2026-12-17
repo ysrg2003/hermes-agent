@@ -168,6 +168,11 @@ class FallbackLog(CustomLogger):
             if len(_logged) > 500:
                 _logged.clear()
             _record("served", _group(kwargs), "ok", n, kwargs, response_obj, start_time, end_time)
+            # One line per provider request with its duration, success included (QA, via main
+            # 2026-12-17): without it a stalled provider read and a slow tool call look the same
+            # in the log, and the difference is the whole diagnosis.
+            secs = (end_time - start_time).total_seconds()
+            _line("OK", _group(kwargs), "status=ok secs=%.1f" % secs)
             if n:
                 _line("SERVED", _group(kwargs), "(after %d failed attempts)" % n)
         except Exception as e:
