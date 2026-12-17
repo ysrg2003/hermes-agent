@@ -252,18 +252,18 @@ PYEOF_CTXLEN
 #   2026-12-17T22:08:19Z router-req: OVERCAP group=light-fallback deployment=7222523c... ttft=85.0s cap=30s status=ok reason=first-token-over-cap
 # A stalled attempt has to die at the client we control, and the number has to match the retry
 # budget below, because what he feels is attempts x timeout, not the timeout.
-# worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, the core
-# retry is the second. Change one of the two numbers and this line is wrong - change it too.
-# 45 s is also what the router's own request_timeout is set to (build_router.py), so the two
-# layers agree instead of differing by a few seconds. The value is read back from the file and
-# printed, because a key written where the loader does not look is the same as no key at all.
+# worst case = our budget 2 x 30 = 60s, plus the core's ungated primary-transport rebuild, which can add one more 30s (NousResearch/hermes-agent#150580), so the ceiling is about 90s and not 60; the router ladder is the first line, the core retry is the second.
+# 30 s is double the slowest healthy first token measured so far (15.2 s) and a third of the
+# 180 s wall the suite used to hit, so a slow-but-real turn survives and a stall does not. The
+# value is read back from the file and printed, because a key written where the loader does not
+# look is the same as no key at all.
 python3 - <<'PYEOF_REQTIMEOUT'
 import re
 
 path = ".hermes-memory/config.yaml"
-WANT = 45
-COMMENT = ("    # worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first "
-           "line, the core retry is the second. Matches the router request_timeout.")
+WANT = 30
+COMMENT = ("    # worst case = our budget 2 x 30 = 60s, plus the core's ungated primary-transport "
+           "rebuild, one more 30s (NousResearch/hermes-agent#150580): ceiling about 90s, not 60.")
 KEY = "    request_timeout_seconds: %d" % WANT
 try:
     lines = open(path).read().split("\n")
@@ -312,8 +312,8 @@ PYEOF_REQTIMEOUT
 # Retry budget for one chat turn (owner via main 2026-12-18): api_max_retries wraps each model
 # API call and defaults to 3, which with a 45 s client timeout made a stalled turn 135 s before
 # anything else ran. 2 is the number the arithmetic uses.
-# worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, the core
-# retry is the second. Change one of the two numbers and this line is wrong - change it too.
+# worst case = our budget 2 x 30 = 60s, plus the core's ungated primary-transport rebuild, which can add one more 30s (NousResearch/hermes-agent#150580), so the ceiling is about 90s and not 60; the router ladder is the first line, the core retry is the second.
+# Change one of the three numbers and this line is wrong - change it too.
 # agent.auto_recovery_cycles is set to 0 in the same block (owner via main 2026-12-18). It
 # defaults to 5 and runs AFTER retries and the fallback chain are both spent, with jittered waits
 # of 15/30/60/60/60s, so it could extend a failed turn to roughly 315 s - which would make the
@@ -326,8 +326,8 @@ import re
 
 path = ".hermes-memory/config.yaml"
 WANT = 2
-COMMENT = ("  # worst case = attempts x timeout = 2 x 45 = 90s; the router ladder is the first line, "
-           "the core retry is the second.")
+COMMENT = ("  # worst case = our budget 2 x 30 = 60s, plus the core's ungated primary-transport "
+           "rebuild, one more 30s (NousResearch/hermes-agent#150580): ceiling about 90s, not 60.")
 KEY = "  api_max_retries: %d" % WANT
 try:
     lines = open(path).read().split("\n")
