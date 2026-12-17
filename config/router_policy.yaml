@@ -15,4 +15,10 @@
 # the reason here. With it empty, build_router.py uses the order measured on the last verify
 # from .hermes-memory/state/provider_order.json, and the built-in list only if nothing has been
 # measured yet.
-models_per_provider: 1
+# 3, not 1 (owner via main 2026-12-17): with one model per provider a turn had three distinct
+# deployments in the build-model chain (nvidia, cloudflare-ai, groq) and then re-walked the same
+# small set through the fallback aliases, while 30 keys sat behind one model each. Measured cost:
+# a four-character turn at 132.4 s and a probe turn at 147 s, both from walking a narrow ladder
+# through 429s. Three models per provider keeps the provider order (a rate-limited provider still
+# moves the chain on) while giving each provider room to answer with its next model.
+models_per_provider: 3
