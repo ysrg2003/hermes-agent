@@ -23,6 +23,19 @@ import traceback
 import wave
 
 STAMP = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+# What the loader will actually use (owner via main 2026-12-17). "The files were copied" is not
+# the same as "the model came from there", so every run prints the resolved HF_HOME, the offline
+# flag and the model directory it can see, beside the transcript it heard.
+try:
+    _hub = os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface")
+    _mroot = os.path.join(_hub, "hub")
+    _cands = [d for d in sorted(os.listdir(_mroot)) if "faster-whisper" in d] if os.path.isdir(_mroot) else []
+    print("%s stt: env HF_HOME=%s HF_HUB_OFFLINE=%s model_dir=%s candidates=%s" % (
+        STAMP, os.environ.get("HF_HOME", "unset"), os.environ.get("HF_HUB_OFFLINE", "unset"),
+        _mroot, ",".join(_cands[:3]) or "none"))
+except Exception as _exc:
+    print("%s stt: env HF_HOME=%s HF_HUB_OFFLINE=%s (cache listing failed: %r)" % (
+        STAMP, os.environ.get("HF_HOME", "unset"), os.environ.get("HF_HUB_OFFLINE", "unset"), _exc))
 MODEL = os.environ.get("STT_CANARY_MODEL", "small")
 PATH = "/tmp/stt-canary.wav"
 # A tone proves the decoder; a spoken word proves the thing he actually does (owner via main
