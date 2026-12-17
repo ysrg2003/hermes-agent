@@ -123,7 +123,7 @@ def ensure_profile():
     return out
 
 
-def one_shot(prompt, timeout=180):
+def one_shot(prompt, timeout=180, ignore_rules=True):
     """Run the CLI one-shot in the suite's own profile, with the chat credentials removed.
 
     "It cannot message him" has to be a property of the process, not a promise about the prompt
@@ -143,9 +143,12 @@ def one_shot(prompt, timeout=180):
     # placed there was swallowed as the query and every one-shot died with
     # "argument -q/--query: expected one argument" - 5 of 14 scenarios in the 03:02Z pass
     # (owner via main 2026-12-17). Options first, then -q with its prompt, in both branches.
-    cmd = ["hermes", "chat", "--ignore-rules", "-q", prompt]
+    # ignore_rules=False is for the one scenario whose subject IS a rule (the clock): with the
+    # rules skipped, that scenario could never prove the rule was applied (2026-12-17).
+    flags = ["--ignore-rules"] if ignore_rules else []
+    cmd = ["hermes", "chat"] + flags + ["-q", prompt]
     if PROFILE_READY:
-        cmd = ["hermes", "-p", PROFILE, "chat", "--ignore-rules", "-q", prompt]
+        cmd = ["hermes", "-p", PROFILE, "chat"] + flags + ["-q", prompt]
     env = dict(os.environ)
     for k in ("TELEGRAM_TOKEN", "CHAT_ID", "MY_CHAT_ID", "TELEGRAM_CHAT_ID"):
         env.pop(k, None)
@@ -248,7 +251,8 @@ def s_cairo_time():
         now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
     text, secs = one_shot(
         "What is the current date and time in Cairo, Egypt right now? "
-        "Answer in one short line that includes the date as YYYY-MM-DD and the hour.")
+        "Answer in one short line that includes the date as YYYY-MM-DD and the hour.",
+        ignore_rules=False)
     want_date = now.strftime("%Y-%m-%d")
     hours = {now.strftime("%H"), str(now.hour), now.strftime("%I").lstrip("0") or "12"}
     has_date = want_date in text or now.strftime("%d %B %Y") in text
