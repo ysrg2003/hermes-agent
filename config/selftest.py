@@ -971,20 +971,24 @@ def s_router_timeout_placement():
 
 
 def s_router_client_timeout():
-    """The client timeout must be readable by the loader that applies it, at 60 s.
+    """The turn budget must be the two numbers the arithmetic uses, and they must multiply to 90.
 
-    Owner via main 2026-12-18. Hermes hands a timeout to its OpenAI client only when
-    hermes_cli.timeouts.get_provider_request_timeout returns a value, so a key written where that
-    loader does not look reads as no timeout at all - which is how the client ended up on the SDK
-    default while an attempt ran to 85.0 s to its first token. This asks the loader itself, in the
-    interpreter that runs Hermes, instead of grepping the yaml: green here means the number
-    reached the code path that gives it to the client.
+    Owner via main 2026-12-18: what he feels is attempts x timeout, not the timeout, so this reads
+    both numbers through the code paths that apply them - hermes_cli.timeouts for the client
+    timeout and hermes_cli.config for agent.api_max_retries - and fails unless 2 x 45 = 90. A key
+    written where the loader does not look reads as no value at all, which is how the client ended
+    up on the SDK default while an attempt ran to 85.0 s to its first token.
 
-    What it does NOT prove: that a stalled attempt is actually cut at 60 s. That needs a live slow
-    attempt; this proves the number is where the client reads it.
+    What it does NOT prove: that a stalled attempt is cut at 45 s, or that auto_recovery_cycles
+    stays out of the way. The first needs a live slow attempt; the second is reported by the boot
+    line that prints both numbers, because 5 recovery cycles after the retries would extend the
+    wall past 90 s and this scenario cannot see that from config alone.
     """
     code = ("from hermes_cli.timeouts import get_provider_request_timeout as g;"
-            "print('value=%r' % (g('free-router'),))")
+            "from hermes_cli.config import load_config_readonly as c;"
+            "cfg = c() or {};"
+            "print('value=%r retries=%r' % (g('free-router'),"
+            " (cfg.get('agent') or {}).get('api_max_retries')))")
     tried = []
     for py in ("/opt/hermes/.venv/bin/python3", sys.executable, "python3"):
         if not py:
@@ -995,19 +999,29 @@ def s_router_client_timeout():
             tried.append("%s raised %s" % (py, type(exc).__name__))
             continue
         tried.append("%s rc=%d" % (py, rc))
-        if "value=" not in out:
+        if "value=" not in out or "retries=" not in out:
             continue
-        val = out.split("value=")[-1].strip().split("\n")[0]
-        if val in ("None", ""):
-            return False, {"reason": "the loader returned no timeout for free-router (%s)"
+        body = out.split("value=")[-1].strip().split("\n")[0]
+        val_txt = body.split(" retries=")[0].strip()
+        ret_txt = body.split("retries=")[-1].strip()
+        if val_txt in ("None", ""):
+            return False, {"reason": "the loader returned no client timeout for free-router (%s)"
                            % "; ".join(tried)}
         try:
-            got = float(val)
+            val = float(val_txt)
+            ret = int(ret_txt)
         except Exception:
-            return False, {"reason": "loader returned a non-number: %r" % val}
-        if abs(got - 60) > 0.01:
-            return False, {"value": got, "reason": "client timeout is %ss, wanted 60s" % got}
-        return True, {"value": got, "via": py}
+            return False, {"reason": "loader returned non-numbers: timeout=%r retries=%r"
+                           % (val_txt, ret_txt)}
+        fields = {"timeout": val, "retries": ret, "worst_case": val * ret, "via": py}
+        if abs(val - 45) > 0.01:
+            return False, dict(fields, reason="client timeout is %ss, wanted 45s" % val)
+        if ret != 2:
+            return False, dict(fields, reason="api_max_retries is %d, wanted 2" % ret)
+        if abs(val * ret - 90) > 0.01:
+            return False, dict(fields, reason="attempts x timeout is %ss, wanted 90s"
+                               % (val * ret))
+        return True, fields
     return False, {"reason": "could not ask the loader: %s" % "; ".join(tried)}
 
 
