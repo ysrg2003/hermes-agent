@@ -47,15 +47,22 @@ jobs:
           import yaml
           path = "/tmp/dynamic_router.yaml"
           doc = yaml.safe_load(open(path))
-          # Empty every fallback list: a deployment with no rung must be refused, which is the
-          # exact shape the validator already checks for. The point of this step is to make the
-          # failure branch fire once, in a run anybody can point at.
+          # Remove one deployment from every fallback map, so that deployment has no rung left.
+          # Emptying the lists is NOT enough: the validator checks which names appear as keys, so
+          # an empty list still counts as covered and the first version of this step corrupted
+          # nothing while reporting that it had (run 50111340453 came back VALID).
+          names = [m["model_name"] for m in doc["model_list"]]
+          target = next(n for n in names if n != "last-resort")
+          removed = 0
           for entry in doc["router_settings"]["fallbacks"]:
-              for key in list(entry):
-                  entry[key] = []
+              if target in entry:
+                  entry.pop(target)
+                  removed += 1
+          if not removed:
+              raise SystemExit("corruption did not remove %s from any fallback map" % target)
           with open(path, "w", encoding="utf-8") as fh:
               yaml.safe_dump(doc, fh, sort_keys=False)
-          print("force_invalid: every fallback list emptied")
+          print("force_invalid: %s removed from %d fallback maps" % (target, removed))
           PYEOF
 
       - name: Parse and load it the way the gateway does
