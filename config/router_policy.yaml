@@ -42,3 +42,14 @@ models_per_provider: 3
 #     It has NOT been observed answering yet: the probe-verified gate decides, and if it turns out
 #     to be dead the boot that excludes it is the evidence to record here.
 light_models: [google-ai-studio/gemini-3.5-flash-lite, groq/openai/gpt-oss-20b]
+
+# vision_exclude: rungs that answered 200 with no content, kept out of the vision chains until a
+# later probe shows them answering (owner via main 2026-12-17). The empty-as-failure hook benches
+# a rung after it happens, but the first image after a restart still lands on it and the person
+# gets silence, so the exclusion is the part that protects the first turn.
+#   nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b - "FAIL vision http=200
+#     served=nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b reply= took=1.0 verdict=bot broken
+#     (HTTP 200, empty answer)" at 2026-12-17T20:49:37Z in the suite, and it is the rung that
+#     produced the live EMPTY line at 2026-12-17T21:14:44Z. Remove the entry when a probe shows
+#     it answering; nothing else is excluded on suspicion.
+vision_exclude: [nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b]
