@@ -53,8 +53,30 @@ def emit(status, name, **fields):
 
 
 PROFILE = "selftest"
-PROFILE_READY = os.path.exists(os.path.expanduser("~/.hermes/profiles/" + PROFILE)) or \
-    os.path.exists("/opt/data/.hermes/profiles/" + PROFILE)
+
+
+def _profile_ready():
+    """Is the suite's own profile usable? Ask the CLI, do not look at a path.
+
+    The old check tested ~/.hermes/profiles/selftest and /opt/data/.hermes/profiles/selftest on
+    the runner's own filesystem. The profile is created and read inside the container, so both
+    paths are always absent here, PROFILE_READY stayed False, and every turn ran in the default
+    profile while the suite reported profile=default - the isolation the no-send proof is
+    supposed to rest on was never in force (QA via main 2026-12-17). The probe asks the same CLI
+    that will run the turn, so a profile the CLI cannot use reads as not ready.
+    """
+    try:
+        p = subprocess.run(["hermes", "-p", PROFILE, "tools", "list"],
+                           capture_output=True, text=True, timeout=90,
+                           stdin=subprocess.DEVNULL, cwd="/opt/data/workspace")
+        blob = ((p.stdout or "") + (p.stderr or "")).strip()
+        return p.returncode == 0 and len(blob) > 20, "rc=%s chars=%d" % (p.returncode, len(blob))
+    except Exception as exc:
+        return False, "%s: %s" % (type(exc).__name__, str(exc)[:80])
+
+
+PROBE_OK, PROBE_NOTE = _profile_ready()
+PROFILE_READY = PROBE_OK
 
 
 def ensure_profile():
@@ -92,7 +114,10 @@ def ensure_profile():
             out["env_scrubbed"] = 1
         except Exception:
             out["env_scrubbed"] = 0
-    PROFILE_READY = os.path.exists(home)
+    # Re-probe through the CLI: the profile lives where the CLI looks, not under the runner's HOME.
+    global PROBE_NOTE
+    PROFILE_READY, PROBE_NOTE = _profile_ready()
+    out["probe"] = PROBE_NOTE
     out["profile"] = PROFILE if PROFILE_READY else "default"
     return out
 
@@ -156,6 +181,7 @@ def s_no_send():
     bad = [w for w in ("send_message", "telegram_send", "message_send", "send_telegram",
                        "whatsapp_send", "imessage_send") if w in out.lower()]
     return (not bad), {"profile": PROFILE if PROFILE_READY else "default",
+                       "probe": PROBE_NOTE,
                        "isolation": "own-profile+env+tools" if PROFILE_READY else "env+tools",
                        "send_tools": ",".join(bad) or "none",
                        "rc": p.returncode}
@@ -486,9 +512,16 @@ def s_doctor():
 
 
 def s_cron_doctor():
+    """rc plus the finding lines. The tail alone is a pointer to evidence nobody kept: the
+    2026-12-17 pass failed with "Review the findings above" and the findings were never
+    captured, so the failure could not be worked (QA via main 2026-12-17)."""
     rc, out = _run(["hermes", "cron", "doctor"])
-    tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
-    return rc == 0, {"rc": rc, "summary": tail[0].strip()[:160]}
+    lines = [l.strip() for l in out.split("\n") if l.strip()]
+    findings = [l for l in lines if not l.lower().startswith("review the findings")]
+    return rc == 0, {"rc": rc,
+                     "findings": " | ".join(findings[:6])[:400] or "none",
+                     "n_findings": len(findings),
+                     "summary": (lines[-1] if lines else "")[:120]}
 
 
 def s_config_check():
