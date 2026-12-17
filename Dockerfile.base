@@ -108,7 +108,7 @@ RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
 # One explicit path, baked, with the loader offline so no rate limit can reach a live turn.
 RUN mkdir -p /opt/whisper-cache \
  && HF_HOME=/opt/whisper-cache python3 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')" \
- && chmod -R a+rX /opt/whisper-cache
+ && chmod -R a+rX /opt/whisper-cache \
  && python3 -c "import faster_whisper, av; print('faster-whisper', faster_whisper.__version__, 'av', av.__version__)" \
  && python3 -c "import math, struct, wave; p='/tmp/decode-check.wav'; w=wave.open(p,'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b''.join(struct.pack('<h', int(2000*math.sin(2*math.pi*440*i/16000))) for i in range(16000))); w.close(); from faster_whisper import decode_audio; print('decode path OK', len(decode_audio(p, sampling_rate=16000)), 'samples')"
 ENV HF_HOME=/opt/whisper-cache \
