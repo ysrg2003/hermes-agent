@@ -742,6 +742,15 @@ else
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: not scheduled (SELFTEST_ENABLE unset); suite present, send-path guard not yet proven" \
     >> .hermes-memory/logs/selftest.log
 fi
+# Probe turn (owner via main 2026-12-17): the timings hooks were loaded at three gateway starts
+# and had never fired once, because the bot only turns when someone messages it and an idle bot
+# cannot prove a hook. This runs one real turn inside the container - hermes chat, one-shot, so it
+# can never reach his chat - and asserts that a probe-stamped TOOL line appeared. Once per plugin
+# version, not once per boot: the state file records the plugin's md5 and a matching hash skips
+# the probe entirely, so the fifty boots after it cost nothing. It fails loudly (FAIL line in the
+# non-rotating log, errors.log, and a non-zero exit) rather than quietly: a probe that cannot fail
+# proves nothing.
+( sleep 90; bash config/probe_turn.sh ) 2>&1 | tee -a .hermes-memory/logs/probe-turn.log &
 # Self-improvement loop, one proposal per boot (owner via main 2026-12-17). The mechanism is
 # config/self_improve.py: it proposes a patch with a rationale, refuses anything on the protected
 # list (boot path, guard rules, secrets handling, the suite itself), backs the target up, applies,
