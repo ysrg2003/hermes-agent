@@ -467,15 +467,26 @@ def gate(prop):
     except OSError as exc:
         note("%s REFUSED target=%s reason=cannot-read-target %r" % (pid, target, exc))
         return False
-    if prop.get("new_text") == original:
+    new_text = prop.get("new_text")
+    if not isinstance(new_text, str) or new_text == original:
         # A green suite on unchanged bytes proves nothing (auditor, via main 2026-12-17).
         note("%s REFUSED target=%s reason=patch did not apply (result equals the original)"
              % (pid, target))
         return False
+    # Write through a temp file and rename: the first version opened the target with "w", so any
+    # exception mid-write left it truncated and the refusal path never restored it. A refusal must
+    # leave the file exactly as it was.
+    tmp = path + ".si-tmp"
     try:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(prop["new_text"])
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(new_text)
+        os.replace(tmp, path)
     except Exception as exc:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
         note("%s REFUSED target=%s reason=apply-failed %r" % (pid, target, exc))
         return False
     suite_ok, summary = run_suite()
