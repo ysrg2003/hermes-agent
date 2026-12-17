@@ -282,6 +282,14 @@ def derive(threshold=3):
     owns that behaviour. If nothing recurs, that is the answer and it is logged as such.
     """
     base = load_baseline()
+    if not os.path.exists(BASELINE_FILE):
+        # The stamp has to survive the boot that made it, or derive can never find anything
+        # (found on the live boot 2026-12-17T16:19:56Z): with no file, load_baseline defaults to
+        # "since now", so every line already in the logs is older than the stamp and the only
+        # lines newer than it are the ones this boot writes after it. Saving it here makes the
+        # next boot compare against this one instead of against itself.
+        save_baseline(base)
+        note("baseline created since=%s file=%s" % (base.get("since", ""), BASELINE_FILE))
     accepted = set(base.get("accepted", {}))
     since = base.get("since", "")
     seen = {}
