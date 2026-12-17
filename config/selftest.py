@@ -912,6 +912,97 @@ def s_self_improve_denied():
     return True, {"cases": ",".join(seen)}
 
 
+def s_router_first_token_cap():
+    """A first token past the tier cap must be reported, not silently accepted.
+
+    Owner via main 2026-12-17. Measured shape: one light-fallback attempt took 79.5 s to its
+    first token with request_timeout and stream_timeout both set to 45, and nothing in the log
+    said the cap had been broken. This drives the hook with the same two timestamps and asserts
+    the OVERCAP line is written with the deployment, the measured ttft and the cap, and that a
+    response inside the cap writes nothing.
+
+    What it does not prove: that the proxy abandons the attempt at the cap. That is LiteLLM's
+    behaviour, and the per-deployment timeout now written into the generated yaml is the lever
+    for it; this scenario keeps our half honest until a live stall shows the proxy cutting it.
+    """
+    import asyncio
+    import datetime
+    import importlib.util
+    import tempfile
+    import types
+    tmp = tempfile.mkdtemp(prefix="router-cap-")
+    log = os.path.join(tmp, "tool-timings.log")
+    saved_env = os.environ.get("TOOL_TIMINGS_LOG")
+    names = ("litellm", "litellm.integrations", "litellm.integrations.custom_logger",
+             "litellm.exceptions", "litellm.proxy", "litellm.proxy.proxy_server")
+    saved_mods = {n: sys.modules.get(n) for n in names}
+    try:
+        m = types.ModuleType("litellm")
+        integ = types.ModuleType("litellm.integrations")
+        cl = types.ModuleType("litellm.integrations.custom_logger")
+        cl.CustomLogger = type("CustomLogger", (), {})
+        exc_mod = types.ModuleType("litellm.exceptions")
+
+        class APIError(Exception):
+            def __init__(self, status_code=None, message="", llm_provider="", model=""):
+                super().__init__(message)
+                self.status_code = status_code
+
+        exc_mod.APIError = APIError
+        proxy = types.ModuleType("litellm.proxy")
+        ps = types.ModuleType("litellm.proxy.proxy_server")
+        ps.llm_router = type("R", (), {"get_model_list": lambda self: [],
+                                       "cooldown_deployment": lambda self, **k: None})()
+        sys.modules.update({"litellm": m, "litellm.integrations": integ,
+                            "litellm.integrations.custom_logger": cl,
+                            "litellm.exceptions": exc_mod,
+                            "litellm.proxy": proxy, "litellm.proxy.proxy_server": ps})
+        os.environ["TOOL_TIMINGS_LOG"] = log
+        spec = importlib.util.spec_from_file_location(
+            "router_hooks_cap", os.path.join(WS, "config", "router_hooks.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod._steps = lambda: {"light-fallback": {"provider": "openai", "model": "auto",
+                                                 "env_key": "FREE_LLM_API_KEY"}}
+        mod._record = lambda *a, **k: None
+        mod._note_key_failure = lambda *a, **k: None
+        hook = mod.FallbackLog()
+        now = datetime.datetime.utcnow()
+        resp = {"choices": [{"message": {"content": "pong"}}], "model": "openai/auto"}
+        # 79.5 s to first token against a 20 s light cap: must be reported
+        asyncio.run(hook.async_log_success_event(
+            {"litellm_call_id": "c1", "litellm_params": {"metadata": {}},
+             "completion_start_time": now - datetime.timedelta(seconds=1)},
+            resp, now - datetime.timedelta(seconds=79.5), now))
+        text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+        if "OVERCAP" not in text:
+            return False, {"reason": "no OVERCAP line for a 78.5 s first token"}
+        if "cap=20s" not in text:
+            return False, {"reason": "OVERCAP line does not name the light cap (cap=20s)"}
+        if "deployment=" not in text:
+            return False, {"reason": "OVERCAP line does not name the deployment"}
+        before = text
+        # 2 s to first token: inside the cap, must write nothing new
+        asyncio.run(hook.async_log_success_event(
+            {"litellm_call_id": "c2", "litellm_params": {"metadata": {}},
+             "completion_start_time": now - datetime.timedelta(seconds=1)},
+            resp, now - datetime.timedelta(seconds=2), now))
+        after = open(log, encoding="utf-8").read()
+        if "OVERCAP" in after[len(before):]:
+            return False, {"reason": "a 1 s first token was reported as over cap"}
+        return True, {"cases": "over-cap=reported, in-cap=silent"}
+    finally:
+        if saved_env is None:
+            os.environ.pop("TOOL_TIMINGS_LOG", None)
+        else:
+            os.environ["TOOL_TIMINGS_LOG"] = saved_env
+        for n, v in saved_mods.items():
+            if v is None:
+                sys.modules.pop(n, None)
+            else:
+                sys.modules[n] = v
+
+
 def s_router_empty_completion():
     """An empty 200 must be a failed rung, not an answer.
 
@@ -1113,6 +1204,7 @@ SCENARIOS = [
     ("self-improve-denied", lambda: s_self_improve_denied()),
     ("self-improve-baseline-repair", lambda: s_self_improve_baseline_repair()),
     ("router-empty-completion", lambda: s_router_empty_completion()),
+    ("router-first-token-cap", lambda: s_router_first_token_cap()),
     ("memory", lambda: s_memory("SELFTEST-" + STAMP)),
     ("archive-hook", lambda: s_archive()),
     ("router-aliases", lambda: s_router_aliases()),
