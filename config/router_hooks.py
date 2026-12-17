@@ -148,6 +148,20 @@ def _to_timings(line):
         print("router-timings: cannot write %s: %r" % (TIMINGS_FILE, exc), file=sys.stderr, flush=True)
 
 
+def _iso(value):
+    """A logging-event timestamp as UTC ISO. Unknown shapes print '-', never a guess."""
+    try:
+        if value is None:
+            return "-"
+        if isinstance(value, (int, float)):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(value))
+        if hasattr(value, "utctimetuple"):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", value.utctimetuple())
+        return str(value)
+    except Exception:
+        return "?"
+
+
 def _line(kind, group, extra):
     info = _steps().get(group, {})
     line = "router-fallback: %s group=%s provider=%s key=%s %s" % (
@@ -157,6 +171,24 @@ def _line(kind, group, extra):
 
 
 class FallbackLog(CustomLogger):
+    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        """The request leaving.
+
+        Owner via main 2026-12-17: the OK/FAIL line only exists once a request finishes, so a
+        request that never comes back wrote nothing at all and the timeline had a hole where the
+        stall was. This line is written before the provider is called; a START with no OK or FAIL
+        under it is a request that never returned. It returns data unchanged: a logger that edits
+        the payload is a feature, and this is a probe.
+        """
+        try:
+            model = str((data or {}).get("model") or "?") if isinstance(data, dict) else "?"
+            line = "router-req: START model=%s call=%s" % (model, call_type or "?")
+            print(line, flush=True)
+            _to_timings(line)
+        except Exception as exc:
+            print("router-req: hook error %r" % (exc,), flush=True)
+        return data
+
     async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
         try:
             exc = kwargs.get("exception")
@@ -168,8 +200,9 @@ class FallbackLog(CustomLogger):
                 _fails.clear()
             _record("failed", _group(kwargs), status, _fails.get(rid, 0), kwargs, None, start_time, end_time)
             _note_key_failure(_group(kwargs), status, exc)
-            _line("FAIL", _group(kwargs), "status=%s err=%s secs=%.1f" % (
-                status, type(exc).__name__, (end_time - start_time).total_seconds()))
+            _line("FAIL", _group(kwargs), "status=%s err=%s secs=%.1f start=%s first_token=%s end=%s" % (
+                status, type(exc).__name__, (end_time - start_time).total_seconds(),
+                _iso(start_time), _iso(kwargs.get("completion_start_time")), _iso(end_time)))
         except Exception as e:
             print("router-fallback: hook error %r" % (e,), flush=True)
 
@@ -194,7 +227,11 @@ class FallbackLog(CustomLogger):
             # 2026-12-17): without it a stalled provider read and a slow tool call look the same
             # in the log, and the difference is the whole diagnosis.
             secs = (end_time - start_time).total_seconds()
-            _line("OK", _group(kwargs), "status=ok secs=%.1f" % secs)
+            # start / first_token / end on one line (owner via main 2026-12-17): "where did the
+            # request spend its time" is answerable only if the file carries all three, and
+            # completion_start_time is what separates a slow provider read from a slow generation.
+            _line("OK", _group(kwargs), "status=ok secs=%.1f start=%s first_token=%s end=%s" % (
+                secs, _iso(start_time), _iso(kwargs.get("completion_start_time")), _iso(end_time)))
             if n:
                 _line("SERVED", _group(kwargs), "(after %d failed attempts)" % n)
         except Exception as e:
