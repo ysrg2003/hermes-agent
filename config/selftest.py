@@ -156,7 +156,13 @@ def one_shot(prompt, timeout=180, ignore_rules=True):
         env[k] = ""
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                        cwd="/opt/data/workspace", env=env)
-    out = (p.stdout or "") + (p.stderr or "")
+    # The answer is stdout. stderr is the runtime talking about itself - plugin notes, install
+    # warnings, argparse errors - and concatenating the two put those lines inside every reply,
+    # which is what plain-prompt caught at 07:52Z (owner via main 2026-12-17). stderr is still
+    # used when stdout is empty, because a command that failed outright says why there.
+    stdout = (p.stdout or "").strip()
+    stderr = (p.stderr or "").strip()
+    out = stdout if stdout else stderr
     return _answer(out), round(time.time() - t0, 1)
 
 
