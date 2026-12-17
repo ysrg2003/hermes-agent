@@ -436,40 +436,33 @@ BROWSERPROBE
   # or download fails here, in a log, instead of in his chat.
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
-# ffmpeg install state (owner via main 2026-12-16): every hermes command prints
-# "install out of sync (ffmpeg: not installed or outdated) - this docker-managed install must
-# rebuild the artifact to fix", `hermes profile create` exits 1 because of it, and doctor counts it
-# as a warning on every run. The image has an apt ffmpeg; Hermes's PM records its own pinned build
-# and the two do not match, so the check stays red. The documented fix is the PM's own installer
-# (`hermes pm install ffmpeg`), which puts the pinned build in the store the check reads. It runs
-# here, synchronously and before the profile block, because profile creation is what the drift
-# breaks; if it fails the boot carries on and the log says so.
-# REMOVE THIS BLOCK once a base image built from Dockerfile.base satisfies the check on its own.
+# ffmpeg install state, VERIFICATION ONLY (owner via main 2026-12-18): the image is supposed to
+# satisfy the PM's own check by putting the pinned build on PATH (Dockerfile.base ENV PATH), so
+# this block no longer installs anything and no longer writes a PATH shim. It reports what the
+# container resolves and what the check says, and it says DRIFT in capitals when the check still
+# complains - because the fix for that is a new image, not a repair on every boot.
+# The boot of 2026-12-17T22:45:42Z is why: markers showed the pinned build present under
+# /opt/data/tools (145,852,304 bytes), the check still saying "ffmpeg: outdated", the image
+# read-only so /etc/profile.d could not take the shim, and the only thing that turned the check
+# green being a hand-made PATH prepend. That is a workaround that hid a build defect.
 # Console first, log second (owner via main 2026-12-17): this block used to write only to
 # boot.log, and the boot.log that reaches the vault carried no "pm:" line at all - so a pass
-# could fail on drift with no evidence of whether the install ran. Everything here is teed, and
-# the install location is reported, because the binaries landing inside .hermes-memory/tools is
-# what broke the vault push with GH001 (139.10/140.93/138.90 MB over the 100 MB limit).
+# could fail on drift with no evidence of whether the install ran. Everything here is teed into
+# boot-markers.log, which is not rotated.
 # The block is a quoted heredoc, not a single-quoted argument (owner via main 2026-12-17): a
 # single quote inside it closed the argument early and silently swallowed every later line, while
 # bash -n passed because the quotes balanced across the whole file. A heredoc cannot do that, and
 # its line and quote counts are printed before it runs, so the shape is visible on the console.
 PM_BLOCK=$(cat <<'PMEOF'
     out=$(hermes pm doctor 2>&1 || true)
-    if printf "%s" "$out" | grep -qi "ffmpeg"; then
-      echo "pm: ffmpeg drift seen, installing the pinned build"
-      timeout 300 hermes pm install ffmpeg 2>&1 | tail -3
-    else
-      echo "pm: no ffmpeg drift"
-    fi
-    echo "pm: ffmpeg binaries under /opt/data: $(find /opt/data -maxdepth 5 -type f -name ffmpeg -printf "%p %s bytes\n" 2>/dev/null | head -3 | tr "\n" " ")"
-    echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-160)"
-    echo "pm: doctor block: $(printf "%s" "$out" | grep -iE "ffmpeg|store|version|out of sync" | tr "\n" " " | cut -c1-500)"
-    echo "pm: list: $(hermes pm list 2>&1 | grep -iE "ffmpeg|version|path" | tr "\n" " " | cut -c1-400)"
     echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
-    printf "export PATH=/opt/data/tools/ffmpeg-9.0.1-linux-x64/bin:\$PATH\n" > /etc/profile.d/zz-pm-ffmpeg.sh 2>/dev/null || echo "pm: could not write /etc/profile.d/zz-pm-ffmpeg.sh (read-only or not root)"
-    echo "pm: login-shell which: $(bash -lc "command -v ffmpeg") $(bash -lc "ffmpeg -version 2>/dev/null | head -1" | cut -c1-80)"
-    echo "pm: doctor after PATH: $(bash -lc "hermes pm doctor 2>&1" | grep -i ffmpeg | head -1 | cut -c1-160)"
+    echo "pm: login-shell which: $(bash -lc "command -v ffmpeg") $(bash -lc "ffmpeg -version 2>/dev/null" | head -1 | cut -c1-80)"
+    echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-200)"
+    if printf "%s" "$out" | grep -qi "ffmpeg"; then
+      echo "pm: DRIFT the pm check still complains about ffmpeg - that is an image defect (Dockerfile.base puts the pinned build on PATH), not something to patch at boot"
+    else
+      echo "pm: ok - the pm check does not mention ffmpeg"
+    fi
     echo "tz: env TZ=${TZ:-unset} local=$(date "+%Y-%m-%d %H:%M %Z") utc=$(date -u "+%Y-%m-%d %H:%M")"
     echo "tz: Africa/Cairo=$(TZ=Africa/Cairo date "+%Y-%m-%d %H:%M %Z")"
     echo "tz: EET=$(TZ=EET date "+%Y-%m-%d %H:%M %Z")"
