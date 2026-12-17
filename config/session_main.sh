@@ -388,7 +388,7 @@ BROWSERPROBE
     # (2026-12-17T03:57Z boot: "pm: which: /usr/bin/ffmpeg ffmpeg version 7.1.6" next to
     # "pm: doctor ffmpeg line: X ffmpeg: outdated"). Put the store first for every login shell
     # in the container, then say whether a fresh login shell now resolves it.
-    printf 'export PATH=/opt/data/tools/ffmpeg-9.0.1-linux-x64/bin:$PATH\n' > /etc/profile.d/zz-pm-ffmpeg.sh 2>/dev/null \
+    printf "export PATH=/opt/data/tools/ffmpeg-9.0.1-linux-x64/bin:\$PATH\n" > /etc/profile.d/zz-pm-ffmpeg.sh 2>/dev/null \
       || echo "pm: could not write /etc/profile.d/zz-pm-ffmpeg.sh (read-only or not root)"
     echo "pm: login-shell which: $(bash -lc "command -v ffmpeg") $(bash -lc "ffmpeg -version 2>/dev/null | head -1" | cut -c1-80)"
     echo "pm: doctor after PATH: $(bash -lc "hermes pm doctor 2>&1" | grep -i ffmpeg | head -1 | cut -c1-160)"' 2>&1 | tee -a .hermes-memory/logs/boot.log
