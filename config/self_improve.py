@@ -196,26 +196,54 @@ MAX_PENDING = int(os.environ.get("SELF_IMPROVE_MAX_PENDING", "3"))
 BASELINE_FILE = os.path.join(HOME, "self-improve", "baseline.json")
 
 
+def _fresh_baseline():
+    return {"since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "accepted": {}}
+
+
 def load_baseline():
+    """The baseline, or a fresh one that is written back.
+
+    Owner via main 2026-12-17: a baseline that exists but cannot be parsed used to fall through to
+    "since now" silently, and because save_baseline only ran when the file was missing, the broken
+    file was never repaired. Every boot then stamped itself, nothing in the logs was ever newer
+    than the stamp, and derive logged a healthy-looking idle forever. A dead loop that looks idle
+    is worse than one that says it is broken, so an unreadable file is announced and rewritten.
+    """
+    if not os.path.exists(BASELINE_FILE):
+        # No baseline yet: one starts now, so a finding is only ever a line newer than this run.
+        return _fresh_baseline()
     try:
         with open(BASELINE_FILE, encoding="utf-8") as fh:
             data = json.load(fh)
         if not isinstance(data, dict):
-            return {"since": "", "accepted": {}}
+            raise ValueError("not a JSON object")
         data.setdefault("since", "")
         data.setdefault("accepted", {})
         return data
-    except Exception:
-        # No baseline yet: one starts now, so a finding is only ever a line newer than this run.
-        return {"since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "accepted": {}}
+    except Exception as exc:
+        fresh = _fresh_baseline()
+        note("baseline unreadable, resetting file=%s err=%r since=%s"
+             % (BASELINE_FILE, exc, fresh["since"]))
+        save_baseline(fresh)
+        return fresh
 
 
 def save_baseline(data):
+    # Temp file plus rename, the same shape the gate now uses for a target: a crash mid-write
+    # must not be able to leave a truncated baseline behind, because a truncated baseline is a
+    # silently dead derive loop.
+    tmp = BASELINE_FILE + ".tmp"
     try:
         os.makedirs(os.path.dirname(BASELINE_FILE), exist_ok=True)
-        with open(BASELINE_FILE, "w", encoding="utf-8") as fh:
+        with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, sort_keys=True)
+        os.replace(tmp, BASELINE_FILE)
     except Exception as exc:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
         note("baseline save failed: %r" % (exc,))
 
 
