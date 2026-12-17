@@ -502,6 +502,16 @@ else:
               % (r.returncode, (r.stderr or "").strip()[-160:]))
 PYCONV
 ) &
+# File identity (QA via main 2026-12-17): a verdict is only worth reading if the file that ran is
+# the file at HEAD. A run reported new_lines= - a field that no longer exists - while another of
+# its lines behaved like the newer code, and both cannot come from one file. So every boot prints
+# the same checksum from both sides, side by side, and a mismatch is visible rather than inferred.
+( cm=$(docker exec -i hermes-live md5sum /opt/data/workspace/config/selftest.py 2>/dev/null | awk '{print $1}')
+  km=$(md5sum config/selftest.py 2>/dev/null | awk '{print $1}')
+  kb=$(git hash-object config/selftest.py 2>/dev/null)
+  if [ -n "$cm" ] && [ "$cm" = "$km" ]; then verdict="MATCH"; else verdict="MISMATCH"; fi
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) file-identity selftest.py $verdict container_md5=${cm:-none} checkout_md5=${km:-none} checkout_blob=${kb:-none} head=$(git rev-parse --short HEAD 2>/dev/null)"
+) >> .hermes-memory/logs/boot.log 2>&1
 # Self-test suite (owner via main 2026-12-16): the bot exercises itself at boot and every two
 # hours, one line per scenario in .hermes-memory/logs/selftest.log, PASS or FAIL with the reason.
 # It runs inside the container because that is where `hermes` lives, it is backgrounded so a slow
@@ -538,8 +548,19 @@ selftest_run() {
 # profile's .env and the turn's environment, and the no-send scenario fails loudly if a send tool
 # appears in the tool list. Set SELFTEST_ENABLE=0 to keep the suite out of a session.
 if [ "${SELFTEST_ENABLE:-1}" = "1" ]; then
-  ( sleep 45; selftest_run
-    while true; do sleep 7200; selftest_run; done ) &
+  # Liveness (QA via main 2026-12-17): a loop that dies writes nothing, which is indistinguishable
+  # from a loop that has not come due. Every cycle announces itself, and the exit is recorded.
+  ( echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop started interval=7200s first_run=+45s" \
+      >> .hermes-memory/logs/selftest.log
+    sleep 45; selftest_run
+    n=1
+    while true; do
+      sleep 7200
+      n=$((n + 1))
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop tick $n" >> .hermes-memory/logs/selftest.log
+      selftest_run
+    done
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: loop exited after $n ticks" >> .hermes-memory/logs/selftest.log ) &
 else
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: not scheduled (SELFTEST_ENABLE unset); suite present, send-path guard not yet proven" \
     >> .hermes-memory/logs/selftest.log
