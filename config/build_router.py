@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# self-improve finding: 'FAIL plain-prompt reason=timeout after Ns took=N' seen 5 times in this bot's own logs (e.g. '2026-12-17T17:07:22Z FAIL plain-prompt reason=timeout after 180s took=180.1')
 """Task-weight-aware Capability-First Waterfall router builder.
 
 Discovers every free LLM key in the environment, lists the models each key
@@ -141,6 +140,7 @@ _STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
 # still appear - a key is a quota, not a model.
 _POLICY_DEFAULTS = {
     "provider_order": ["cohere", "nvidia", "cloudflare-ai", "groq", "gemini"],
+    "light_models": [],
     "models_per_provider": 1,
 }
 
@@ -161,6 +161,7 @@ def _load_router_policy():
         return pol, "%s absent, built-in order" % path
     try:
         order = []
+        light = list(pol.get("light_models") or [])
         mpp = pol["models_per_provider"]
         for line in raw.splitlines():
             s = line.split("#", 1)[0].strip()
@@ -169,6 +170,10 @@ def _load_router_policy():
                 order = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
             elif s.startswith("models_per_provider:"):
                 mpp = max(1, int(s.split(":", 1)[1].strip()))
+            elif s.startswith("light_models:"):
+                val = s.split(":", 1)[1].strip().strip("[]")
+                light = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
+                pol["light_models"] = light
         if order:
             pol["provider_order"] = order
             pol["_order_source"] = "yaml"
@@ -905,6 +910,28 @@ def discover_all():
     # the order is only meaningful if each provider contributes one model to a chain, so a
     # rate-limited model moves the chain to the NEXT provider instead of to that provider's
     # next model. Keys of the kept model all stay - each key is its own quota.
+    # Explicit light tier (owner via main 2026-12-17): tier() seated nothing, so the "cheapest"
+    # alias was served by the heavy chain. The policy names the models allowed to serve light, and
+    # they are seated only if this boot probe-verified them. Nothing is invented here: an
+    # unverified entry is reported and left out rather than seated to make the line look better.
+    if not chains.get("light"):
+        _want = _POLICY.get("light_models") or []
+        _seated = []
+        for _spec in _want:
+            if "/" not in str(_spec):
+                continue
+            _p, _m = str(_spec).split("/", 1)
+            _keys = [c for c in valid if c[0] == _p and c[1] == _m]
+            if _keys:
+                chains["light"].extend(_keys)
+                _seated.append(str(_spec))
+        if _seated:
+            print("router: light tier seated from policy light_models=%s (%d rung(s))"
+                  % (",".join(_seated), len(chains["light"])))
+        else:
+            print("router: light tier empty - policy light_models=%s, none verified this boot"
+                  % (",".join(str(x) for x in _want) or "unset"))
+
     _per_provider = int(_POLICY.get("models_per_provider") or 1)
     if _per_provider > 0:
         for _t in list(chains):
@@ -1209,6 +1236,16 @@ def discover_all():
         ]
         if provider == "cloudflare-ai":
             entry.append(f"      api_base: https://api.cloudflare.com/client/v4/accounts/{CF_ACCT_BY_KEY.get(env_key, CF_ACCOUNT)}/ai/v1")
+        if provider == "nvidia":
+            # The aliases needed the same treatment as the rungs (owner via main 2026-12-17).
+            # build-model resolved to an nvidia model, so every build-model call answered
+            # "FAIL group=build-model provider=nvidia status=400 err=UnsupportedParamsError" and
+            # only then walked the fallback map to heavy-1, which has drop_params and served.
+            # That is one guaranteed failed attempt and one wasted request per call, measured at
+            # 20:07:34Z and 20:07:43Z in the same job log. The parameter the provider refuses is
+            # reasoning_effort, which the gateway always sends; LiteLLM can only strip it when
+            # drop_params is set on the deployment that receives it.
+            entry.append("      drop_params: true")
         lines.extend(entry)
 
     # Last-resort deployment + per-attempt fallback log (owner via main 2026-12-06).
@@ -1293,7 +1330,13 @@ def discover_all():
         "  cooldown_time: %s" % os.environ.get("ROUTER_COOLDOWN_SECS", "120"),
         "  max_fallbacks: 12",
         "  allowed_fails_policy:",
-        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS", "2"),
+        # A 429 is not a flaky failure, it is a quota answer: the next attempt against the same
+        # deployment will be refused the same way and still costs the wait. One is enough to cool
+        # it (owner via main 2026-12-17: QA measured a four-character turn at 132.4s with
+        # "FAIL status=429 RouterRateLimitError, then SERVED after 2 failed attempts"). The
+        # window is the same cooldown_time above and it expires on its own, so a recovered key
+        # comes back without anyone clearing anything.
+        "    RateLimitErrorAllowedFails: %s" % os.environ.get("ROUTER_ALLOWED_FAILS_429", "1"),
         # Free providers often hang instead of failing; cap each attempt so
         # the fallback chain reaches a healthy model in seconds instead of
         # stalling on LiteLLM's 600s default (the cause of silent replies).
