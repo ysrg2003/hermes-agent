@@ -103,8 +103,25 @@ def _allowed(path):
     return False
 
 
-def check_patch_targets(patch_text):
-    """Every file the patch touches must pass the allowlist and survive the denylist."""
+def _inside_ws(rel):
+    """A path check a join can escape is not a path check (auditor, via main 2026-12-17)."""
+    if not rel or rel.startswith("/") or ".." in rel.split("/"):
+        return False, "absolute or parent-relative path %r" % (rel,)
+    root = os.path.realpath(WS)
+    final = os.path.realpath(os.path.join(root, rel))
+    if final != os.path.join(root, rel) or not final.startswith(root + os.sep):
+        return False, "path escapes the workspace: %r -> %r" % (rel, final)
+    return True, ""
+
+
+def check_patch_targets(patch_text, declared=None):
+    """Every file the patch touches must pass the allowlist and survive the denylist.
+
+    The write path is the patch header, never a separate field (auditor, via main 2026-12-17): the
+    first version checked the header and then wrote to prop["target"], so a proposal could name an
+    allowed file in the patch and overwrite the boot path through the target field. One source of
+    truth for what gets written, and a declared target that disagrees is refused outright.
+    """
     targets = []
     for line in patch_text.split("\n"):
         m = re.match(r"^\+\+\+ b/(.+)$", line) or re.match(r"^--- a/(.+)$", line)
@@ -114,12 +131,22 @@ def check_patch_targets(patch_text):
                 targets.append(t)
     if not targets:
         return False, [], "patch names no file"
-    for t in targets:
-        hit = _denied(t)
+    if len(targets) > 1:
+        return False, targets, "one file per proposal, patch names %d" % len(targets)
+    t = targets[0]
+    if declared and declared != t:
+        return False, targets, "declared target %r does not match the patch header %r" % (declared, t)
+    for cand in ([t] + ([declared] if declared else [])):
+        # Containment first, so an escape is refused as an escape and not merely as an
+        # off-list path: a prefix like config/plugins/../../etc/x passes the allowlist.
+        ok, why = _inside_ws(cand)
+        if not ok:
+            return False, targets, why
+        hit = _denied(cand)
         if hit:
-            return False, targets, "protected path %s (matches %s)" % (t, hit)
-        if not _allowed(t):
-            return False, targets, "path %s is not on the allowlist" % t
+            return False, targets, "protected path %s (matches %s)" % (cand, hit)
+        if not _allowed(cand):
+            return False, targets, "path %s is not on the allowlist" % cand
     return True, targets, ""
 
 
@@ -202,11 +229,13 @@ def run_suite():
 def gate(prop):
     """Apply, prove, keep or restore. One line in the log either way."""
     pid = prop.get("id", "si-unknown")
-    target = prop.get("target", "?")
-    ok, targets, why = check_patch_targets(prop.get("patch", ""))
+    declared = prop.get("target", "")
+    ok, targets, why = check_patch_targets(prop.get("patch", ""), declared)
     if not ok:
-        note("%s REFUSED target=%s reason=%s" % (pid, ",".join(targets) or "?", why))
+        note("%s REFUSED target=%s declared=%s reason=%s"
+             % (pid, ",".join(targets) or "?", declared or "-", why))
         return False
+    target = targets[0]
     rc, dirty, _ = _git("status", "--porcelain")
     if dirty:
         note("%s REFUSED target=%s reason=tree-not-clean (%d path(s))" % (pid, target, len(dirty.split("\n"))))
@@ -229,6 +258,15 @@ def gate(prop):
         return False
     suite_ok, summary = run_suite()
     if suite_ok:
+        # Own commit naming the proposal (auditor, via main 2026-12-17): a self-improvement change
+        # that lands inside the runtime's periodic memory save cannot be audited from history.
+        try:
+            _git("add", "--", target)
+            msg = "self-improve(%s): %s" % (pid, (prop.get("change", "") or "gated change")[:90])
+            rc, out, err = _git("commit", "-m", msg)
+            note("%s COMMIT rc=%d %s" % (pid, rc, (out or err).split("\n")[0][:160]))
+        except Exception as exc:
+            note("%s COMMIT failed: %r" % (pid, exc))
         note("%s ACCEPTED target=%s observed=%r change=%r proof=%r suite=%r"
              % (pid, target, prop.get("observed", "")[:120], prop.get("change", "")[:120],
                 prop.get("proof", "")[:120], summary))
