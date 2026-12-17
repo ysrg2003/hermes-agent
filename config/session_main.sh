@@ -716,6 +716,22 @@ else
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) selftest: not scheduled (SELFTEST_ENABLE unset); suite present, send-path guard not yet proven" \
     >> .hermes-memory/logs/selftest.log
 fi
+# Self-improvement loop, one proposal per boot (owner via main 2026-12-17). The mechanism is
+# config/self_improve.py: it proposes a patch with a rationale, refuses anything on the protected
+# list (boot path, guard rules, secrets handling, the suite itself), backs the target up, applies,
+# runs the suite, keeps the change only on failed=0 skipped=0, otherwise restores the backup, and
+# writes one line to .hermes-memory/logs/self-improve.log either way. Guarded and non-fatal: a
+# gate failure prints its rc and the boot continues. It is silent only if it did not run.
+set +e
+docker exec -i hermes-live python3 /opt/data/workspace/config/self_improve.py --run \
+  > /tmp/self-improve.out 2>&1
+si_rc=$?
+set -e
+sed -n '1,12p' /tmp/self-improve.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
+if [ "$si_rc" -ne 0 ]; then
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) self-improve: gate rc=$si_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
+fi
+
 if [ "$st" = "true" ]; then
   tg_send "🟢 جلسة Hermes الحية بدأت الآن! أرسل رسالتك أو صوتك، وأرسل /stop للإغلاق."
   # Deliver the dispatch task automatically (run 4 gap: the input
