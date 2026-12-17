@@ -518,8 +518,12 @@ PYCONV
 # provider can never hold the session open, and every model call it makes is a CLI one-shot, so
 # nothing it does can reach his chat. A scenario that fails writes FAIL and the suite moves on.
 selftest_run() {
+  # tee, not append (owner via main 2026-12-17): the scenario lines were readable only after a
+  # vault push that may never happen, so a finished run could be invisible for hours. With tee they
+  # are in the run console the moment they are written, and the vault is a second copy, not the
+  # only one.
   docker exec -i hermes-live python3 /opt/data/workspace/config/selftest.py \
-    >> .hermes-memory/logs/selftest.log 2>&1 \
+    2>&1 | tee -a .hermes-memory/logs/selftest.log \
     || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) FAIL selftest reason=docker-exec-rc=$?" >> .hermes-memory/logs/selftest.log
   # Push the log the moment the suite ends (owner via main 2026-12-17): a log that only exists
   # inside the runner is lost when the run ends, which is exactly how a whole night of verdicts
