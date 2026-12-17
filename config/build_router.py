@@ -140,6 +140,7 @@ _STRENGTH_RANK = {k: i for i, k in enumerate(MODEL_STRENGTH)}
 # still appear - a key is a quota, not a model.
 _POLICY_DEFAULTS = {
     "provider_order": ["cohere", "nvidia", "cloudflare-ai", "groq", "gemini"],
+    "light_models": [],
     "models_per_provider": 1,
 }
 
@@ -160,6 +161,7 @@ def _load_router_policy():
         return pol, "%s absent, built-in order" % path
     try:
         order = []
+        light = list(pol.get("light_models") or [])
         mpp = pol["models_per_provider"]
         for line in raw.splitlines():
             s = line.split("#", 1)[0].strip()
@@ -168,6 +170,10 @@ def _load_router_policy():
                 order = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
             elif s.startswith("models_per_provider:"):
                 mpp = max(1, int(s.split(":", 1)[1].strip()))
+            elif s.startswith("light_models:"):
+                val = s.split(":", 1)[1].strip().strip("[]")
+                light = [x.strip().strip("\"'") for x in val.split(",") if x.strip()]
+                pol["light_models"] = light
         if order:
             pol["provider_order"] = order
             pol["_order_source"] = "yaml"
@@ -904,6 +910,33 @@ def discover_all():
     # the order is only meaningful if each provider contributes one model to a chain, so a
     # rate-limited model moves the chain to the NEXT provider instead of to that provider's
     # next model. Keys of the kept model all stay - each key is its own quota.
+    # Explicit light tier (owner via main 2026-12-17): tier() seated nothing, so the "cheapest"
+    # alias was served by the heavy chain. The policy names the models allowed to serve light, and
+    # they are seated only if this boot probe-verified them. Nothing is invented here: an
+    # unverified entry is reported and left out rather than seated to make the line look better.
+    if not chains.get("light"):
+        _want = _POLICY.get("light_models") or []
+        _seated = []
+        for _spec in _want:
+            if "/" not in str(_spec):
+                continue
+            _p, _m = str(_spec).split("/", 1)
+            _keys = [c for c in valid if c[0] == _p and c[1] == _m]
+            if _keys:
+                chains["light"].extend(_keys)
+                _seated.append(str(_spec))
+        # Both the console and the vault-side boot log (owner via main 2026-12-17): the console
+        # line lives only in the run log, and the run log's own viewer renders lazily, so the
+        # number could not be read back when it mattered. boot.log syncs to the vault.
+        if _seated:
+            _msg = ("router: light tier seated from policy light_models=%s (%d rung(s))"
+                    % (",".join(_seated), len(chains["light"])))
+        else:
+            _msg = ("router: light tier empty - policy light_models=%s, none verified this boot"
+                    % (",".join(str(x) for x in _want) or "unset"))
+        print(_msg)
+        _boot_note(_msg)
+
     _per_provider = int(_POLICY.get("models_per_provider") or 1)
     if _per_provider > 0:
         for _t in list(chains):
@@ -1343,6 +1376,8 @@ def discover_all():
                                            "build-model", "vision-model", "fast-fallback")]
     _pub_other = [n for n in _pub if n not in _pub_rung and n not in _pub_vis
                   and n not in _pub_alias]
+    _boot_note("router: published %d model entr(ies) - tier rungs %d, vision rungs %d, aliases %d"
+               % (len(_pub), len(_pub_rung), len(_pub_vis), len(_pub_alias)))
     print("router: published %d model entr(ies) - tier rungs %d, vision rungs %d, "
           "aliases %d, other %d (%s)" % (len(_pub), len(_pub_rung), len(_pub_vis),
                                          len(_pub_alias), len(_pub_other),
