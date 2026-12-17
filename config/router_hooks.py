@@ -128,24 +128,55 @@ def _req_id(kwargs):
     return kwargs.get("litellm_call_id") or "-"
 
 
-TIMINGS_FILE = os.environ.get("TOOL_TIMINGS_LOG") or os.path.join(
-    os.environ.get("REPO_DIR") or "/opt/data/workspace",
-    ".hermes-memory", "logs", "tool-timings.log")
+_TIMINGS_PATH = [None]
+
+
+def _timings_file():
+    """The timeline file, resolved on the machine that is writing it.
+
+    Owner via main 2026-12-17: the router runs on the runner, where the container's own path
+    /opt/data/workspace does not exist, so every router line failed to write and only printed
+    "router-timings: cannot write". Gateway turns DO go through this router (the container's
+    config.yaml points at http://127.0.0.1:4000/v1 with light/fast/heavy aliases), so the file
+    was missing the whole request half of the timeline. Candidates in order, first writable wins,
+    and the choice is printed once so the log says where it went.
+    """
+    if _TIMINGS_PATH[0]:
+        return _TIMINGS_PATH[0]
+    cands = []
+    env = os.environ.get("TOOL_TIMINGS_LOG")
+    if env:
+        cands.append(env)
+    for base in (os.environ.get("REPO_DIR"), os.getcwd(), "/opt/data/workspace"):
+        if base:
+            cands.append(os.path.join(base, ".hermes-memory", "logs", "tool-timings.log"))
+    chosen = None
+    for c in cands:
+        try:
+            os.makedirs(os.path.dirname(c), exist_ok=True)
+        except Exception:
+            continue
+        if os.path.isdir(os.path.dirname(c)):
+            chosen = c
+            break
+    _TIMINGS_PATH[0] = chosen or (cands[0] if cands else "/tmp/tool-timings.log")
+    print("router-timings: log=%s" % _TIMINGS_PATH[0], flush=True)
+    return _TIMINGS_PATH[0]
 
 
 def _to_timings(line):
     """Append the same line to the timings file the tool hooks write to.
 
     Owner via main 2026-12-17: the console line was only readable inside the run log, so a
-    stalled provider read and a stalled tool call could not be put on one timeline. One file,
+    stalled provider read and a slow tool call could not be put on one timeline. One file,
     one clock, both sides. Never raises.
     """
     try:
-        os.makedirs(os.path.dirname(TIMINGS_FILE), exist_ok=True)
-        with open(TIMINGS_FILE, "a", encoding="utf-8") as fh:
+        path = _timings_file()
+        with open(path, "a", encoding="utf-8") as fh:
             fh.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), line))
     except Exception as exc:
-        print("router-timings: cannot write %s: %r" % (TIMINGS_FILE, exc), file=sys.stderr, flush=True)
+        print("router-timings: cannot write %s: %r" % (_timings_file(), exc), file=sys.stderr, flush=True)
 
 
 def _iso(value):
