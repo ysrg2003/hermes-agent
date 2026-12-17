@@ -52,6 +52,21 @@ RUN printf 'prefix=/opt/data/.npm-global\n' > /opt/data/.npmrc
 ENV PATH="/opt/data/.local/bin:/opt/data/.npm-global/bin:${PATH}" \
     PIP_BREAK_SYSTEM_PACKAGES=1
 
+# --- ffmpeg: the PM's pinned build, in a directory already on PATH (owner via main 2026-12-18).
+# The image's apt ffmpeg is 7.1.6 and Hermes's PM pins 9.0.1, so `hermes pm doctor` called the
+# install outdated on every boot, `hermes profile create` exited 1, and doctor counted a warning.
+# The session repaired it at boot by installing the pin into /opt/data/tools and prepending that to
+# PATH - but /opt/data is the mounted .hermes-memory volume, so the repair ran every boot, landed
+# in a log that rotates at 400 lines, and hid the fact that the image was the thing that was wrong.
+# Bake the pin here and copy the binaries into /usr/local/bin, which is on PATH in the image, in a
+# login shell, and in docker exec - no /etc/profile.d, no writable image. If the PM cannot install
+# it, the build fails and says why rather than shipping an image that hides the drift.
+RUN hermes pm install ffmpeg >/tmp/pm-ffmpeg.log 2>&1 \
+ && cp -f /opt/data/tools/ffmpeg-*/bin/ffmpeg /usr/local/bin/ffmpeg \
+ && cp -f /opt/data/tools/ffmpeg-*/bin/ffprobe /usr/local/bin/ffprobe \
+ && /usr/local/bin/ffmpeg -version | head -1 \
+ || (cat /tmp/pm-ffmpeg.log && echo "ffmpeg pin could not be baked into the image" && exit 1)
+
 # --- Python tooling: browser automation, STT, media, utils ---
 # STT is a PINNED PAIR, not a latest-install (owner via main 2026-12-16, from the QA agent's
 # evidence): PyAV 19 removed the `metadata_errors` argument from av.open(), and faster-whisper
