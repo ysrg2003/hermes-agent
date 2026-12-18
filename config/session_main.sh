@@ -479,6 +479,11 @@ fi
 # before the output is piped, because a pipeline reports tee's status, not the delete's.
 # Marker-gated: a failure retries next boot.
 STUCK_MARK=.hermes-memory/stuck-session-discarded.done
+# Diagnostic (owner via main 2026-12-18): this block has produced no line in three different
+# placements - line 793, line 506 inside a backgrounded subshell, line 472 at top level - while
+# boots completed successfully, so "was it reached and what did it decide" has to be a line before
+# the decision is made. present= is the guard condition itself, body= is the marker's content.
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: begin pwd=$(pwd) markers=$BOOT_MARKERS present=$([ -f "$STUCK_MARK" ] && echo yes || echo no) body=$(cat "$STUCK_MARK" 2>/dev/null | cut -c1-60)" | tee -a "$BOOT_MARKERS" 2>&1
 if [ ! -f "$STUCK_MARK" ]; then
   ( _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1)
     _stuck_rc=$?
@@ -486,7 +491,8 @@ if [ ! -f "$STUCK_MARK" ]; then
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
     if [ "$_stuck_rc" -eq 0 ]; then
       echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK"
-    fi ) &
+    fi
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: subshell exit status=$?" | tee -a "$BOOT_MARKERS" ) &
 else
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: already discarded at $(cat "$STUCK_MARK" 2>/dev/null | cut -d" " -f1 || echo unknown)" \
     | tee -a "$BOOT_MARKERS" 2>/dev/null || true
