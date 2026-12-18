@@ -121,6 +121,17 @@ elif [ "$MODEL_TIER" = "fast" ]; then
   log_err model-pin "default model pinned to fast-model (fast chain) for this run"
 fi
 
+# Context-file cap for the bot's own rules (owner via main 2026-12-18). AGENTS.md is 38182 chars and
+# prompt_builder's default cap of 31457 is 24% of model.context_length (131072) - a token-derived
+# number compared against a character count - so the file was being head+tail truncated out of every
+# turn and the bot ran on a cut rulebook. 60000 chars is about 15k tokens inside a 131072-token
+# window. Runtime copy only, like the model pin above; idempotent, so a boot that finds the key
+# leaves it alone. The readback in the ctx-probe block says whether the config system accepts it.
+if ! grep -qE '^context_file_max_chars:' .hermes-memory/config.yaml 2>/dev/null; then
+  printf '\n# Cap for AGENTS.md (owner via main 2026-12-18): default 31457 = 24%% of context_length,\n# a token number compared against characters; 60000 is ~15k tokens in a 131072 window.\ncontext_file_max_chars: 60000\n' >> .hermes-memory/config.yaml 2>/dev/null || true
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) context-file: pinned context_file_max_chars=60000 in the runtime config" | tee -a "$BOOT_MARKERS" 2>/dev/null || true
+fi
+
 # Routers: Free-LLM (port 4001) + LiteLLM waterfall (port 4000), with
 # a readiness gate and a live smoke test. Extracted to
 # config/start_routers.sh to keep this run block under the 20,000-char
@@ -475,6 +486,9 @@ BROWSERPROBE
   {
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe home=$(docker exec -i hermes-live python3 -c 'import os;print(os.path.realpath(os.path.expanduser("~/.hermes")))' 2>&1 | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe get=$(docker exec -i hermes-live hermes config get model.context_length 2>&1 | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe cap_flat=$(docker exec -i hermes-live hermes config get context_file_max_chars 2>&1 | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe cap_model=$(docker exec -i hermes-live hermes config get model.context_file_max_chars 2>&1 | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe cap_agent=$(docker exec -i hermes-live hermes config get agent.context_file_max_chars 2>&1 | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe warmed=$(grep -h 'Model context warmed' .hermes-memory/logs/gateway.log 2>/dev/null | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe warn_lines=$(grep -hc 'Could not determine context length' .hermes-memory/logs/gateway.log 2>/dev/null | tail -1)"
     # Context-file truncation is a silent failure (owner via main 2026-12-18): prompt_builder writes a
