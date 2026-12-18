@@ -513,10 +513,24 @@ PM_BLOCK=$(cat <<'PMEOF'
     echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
     echo "pm: login-shell which: $(bash -lc "command -v ffmpeg") $(bash -lc "ffmpeg -version 2>/dev/null" | head -1 | cut -c1-80)"
     echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-200)"
-    if printf "%s" "$out" | grep -qi "ffmpeg"; then
-      echo "pm: DRIFT the pm check still complains about ffmpeg - that is an image defect (Dockerfile.base puts the pinned build on PATH), not something to patch at boot"
+    # DRIFT means one thing: the binary that actually runs is not the pin (owner via main
+    # 2026-12-18). It used to be read from the PM doctor output, which reports the PM own install
+    # state under /opt/hermes/tools - a tree the image does not carry, because hermes pm install
+    # ffmpeg prints its tick at build time without creating it. That made the line red on an image
+    # whose running ffmpeg is the correct 9.0.1, which is a false alarm and hides a real one. So:
+    # measure the binary. The PM state gets its own line, labelled as state.
+    FF_PATH="$(command -v ffmpeg 2>/dev/null)"
+    FF_VER="$(ffmpeg -version 2>&1 | head -1)"
+    DISTRO_VER="$(/usr/bin/ffmpeg -version 2>/dev/null | head -1)"
+    if [ -z "$FF_PATH" ] || [ "$FF_PATH" = "/usr/bin/ffmpeg" ] || { [ -n "$DISTRO_VER" ] && [ "$FF_VER" = "$DISTRO_VER" ]; }; then
+      echo "pm: DRIFT the ffmpeg that runs is not the pin: path=${FF_PATH:-none} version=${FF_VER:-none}"
     else
-      echo "pm: ok - the pm check does not mention ffmpeg"
+      echo "pm: pin ok - the running ffmpeg is ${FF_VER:-unknown} at ${FF_PATH:-none}"
+    fi
+    if printf "%s" "$out" | grep -qi "ffmpeg"; then
+      echo "pm: state says outdated; the running ffmpeg is ${FF_VER:-unknown} at ${FF_PATH:-none} - PM state, not drift"
+    else
+      echo "pm: pm state does not mention ffmpeg"
     fi
     echo "tz: env TZ=${TZ:-unset} local=$(date "+%Y-%m-%d %H:%M %Z") utc=$(date -u "+%Y-%m-%d %H:%M")"
     echo "tz: Africa/Cairo=$(TZ=Africa/Cairo date "+%Y-%m-%d %H:%M %Z")"
