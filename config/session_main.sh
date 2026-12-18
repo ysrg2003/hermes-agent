@@ -469,6 +469,28 @@ fi
 # open a real public page over the same CDP endpoint the agent's tools attach to and
 # record the title, one line of text and the elapsed time. Backgrounded so a slow
 # browser can never hold the session open.
+# One stuck suite admission (owner via main 2026-12-18). Session
+# local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d, admission
+# 60c52c3dedb6498b90a97ab0b614b17a, has been unknown_execution since 08:44 and keeps queued input
+# blocked; the warning names /discard, a chat command nothing local can type. It is a suite session,
+# not his. Observed at boot 497 (13:22Z, head 81ed4d6): `hermes sessions delete <id>` asks
+# "Delete session ... ? [y/N]", gets no answer on a non-interactive stdin, changes nothing, and
+# prints "Pass --yes to run it unattended". So the delete passes --yes, and its status is captured
+# before the output is piped, because a pipeline reports tee's status, not the delete's.
+# Marker-gated: a failure retries next boot.
+STUCK_MARK=.hermes-memory/stuck-session-discarded.done
+if [ ! -f "$STUCK_MARK" ]; then
+  ( _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1)
+    _stuck_rc=$?
+    printf '%s\n' "$_stuck_out" | tee -a "$BOOT_MARKERS"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
+    if [ "$_stuck_rc" -eq 0 ]; then
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK"
+    fi ) &
+else
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: already discarded at $(cat "$STUCK_MARK" 2>/dev/null | cut -d" " -f1 || echo unknown)" \
+    | tee -a "$BOOT_MARKERS" 2>/dev/null || true
+fi
 ( for i in $(seq 1 60); do curl -s -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1 && break; sleep 2; done
   docker exec -i hermes-live python3 - >> .hermes-memory/logs/browser-proof.log 2>&1 <<'BROWSERPROBE'
 import time, traceback
@@ -503,28 +525,6 @@ BROWSERPROBE
   # 256000 tokens (default)". One line, taken from the process that warns, settles whether the
   # value is seen at all - and if it is seen and ignored for a router alias, that is a Hermes bug
   # worth reporting upstream rather than a config we can fix by guessing.
-# One stuck suite admission (owner via main 2026-12-18). Session
-# local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d, admission
-# 60c52c3dedb6498b90a97ab0b614b17a, has been unknown_execution since 08:44 and keeps queued input
-# blocked; the warning names /discard, a chat command nothing local can type. It is a suite session,
-# not his. Observed at boot 497 (13:22Z, head 81ed4d6): `hermes sessions delete <id>` asks
-# "Delete session ... ? [y/N]", gets no answer on a non-interactive stdin, changes nothing, and
-# prints "Pass --yes to run it unattended". So the delete passes --yes, and its status is captured
-# before the output is piped, because a pipeline reports tee's status, not the delete's.
-# Marker-gated: a failure retries next boot.
-STUCK_MARK=.hermes-memory/stuck-session-discarded.done
-if [ ! -f "$STUCK_MARK" ]; then
-  ( _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1)
-    _stuck_rc=$?
-    printf '%s\n' "$_stuck_out" | tee -a "$BOOT_MARKERS"
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
-    if [ "$_stuck_rc" -eq 0 ]; then
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK"
-    fi ) &
-else
-  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: already discarded at $(cat "$STUCK_MARK" 2>/dev/null | cut -d" " -f1 || echo unknown)" \
-    | tee -a "$BOOT_MARKERS" 2>/dev/null || true
-fi
   {
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe home=$(docker exec -i hermes-live python3 -c 'import os;print(os.path.realpath(os.path.expanduser("~/.hermes")))' 2>&1 | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe rt_home=$(docker exec -i hermes-live ls -a /opt/data/.hermes 2>&1 | tr -d '\n' | cut -c1-160)"
