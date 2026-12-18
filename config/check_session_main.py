@@ -13,12 +13,53 @@ Run this before pushing session_main.sh:
     python3 config/check_session_main.py [path]
 """
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 
 DEFAULT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     'config', 'session_main.sh',
 )
+
+
+def _stuck_block(lines):
+    """The STUCK_MARK one-shot, from its assignment to its closing fi."""
+    start = next(i for i, l in enumerate(lines) if l.startswith('STUCK_MARK='))
+    end = next(i for i, l in enumerate(lines) if i > start and l == 'fi')
+    return lines[start:end + 1]
+
+
+def run_delete_block(path, tmpdir):
+    """Run the real block with a failing docker and the runner's shell flags.
+
+    A grep cannot see that the assignment above the rc capture kills the shell: under -e a failing
+    command substitution exits the subshell on that line, so the block runs, fails and says nothing.
+    That was true of every boot until 2026-12-18. This runs the block itself, with docker stubbed to
+    fail, and requires it to report rc=1 and to leave the done-marker absent.
+    """
+    lines = open(path, encoding='utf-8').read().split('\n')
+    markers = os.path.join(tmpdir, 'markers.log')
+    script = '\n'.join([
+        'set -e -o pipefail',
+        'BOOT_MARKERS=%s' % markers,
+        'docker() { return 1; }',
+        'timeout() { shift; "$@"; }',
+    ] + _stuck_block(lines) + ['wait'])
+    proc = subprocess.run(['bash', '-c', script], cwd=tmpdir, capture_output=True, text=True)
+    out = ''
+    if os.path.exists(markers):
+        out = open(markers, encoding='utf-8', errors='replace').read()
+    problems = []
+    if 'stuck-session: delete finished rc=1' not in out:
+        problems.append('the delete block ran with a failing docker and did not report rc=1; '
+                        'under -e it exits on the assignment before the rc line (auditor, '
+                        '2026-12-18). markers held: %r, stderr: %r'
+                        % (out[-160:], (proc.stderr or '')[-160:]))
+    if os.path.exists(os.path.join(tmpdir, '.hermes-memory', 'stuck-session-discarded.done')):
+        problems.append('the done-marker was written although the delete failed')
+    return problems
 
 
 def main(path=None):
@@ -51,6 +92,12 @@ def main(path=None):
         problems.append('BOOT_MARKERS is assigned at line %d, after its first use at line %d: '
                         'the earlier lines reach boot.log only, which keeps 400 lines'
                         % (assign + 1, first_use + 1))
+
+    tmpdir = tempfile.mkdtemp(prefix='stuck-block-')
+    try:
+        problems.extend(run_delete_block(path, tmpdir))
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     if problems:
         print('session_main.sh NOT SAFE:')
