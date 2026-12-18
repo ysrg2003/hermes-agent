@@ -251,6 +251,39 @@ def router_post_full(model, messages, timeout=120):
         return 0, "%s: %s" % (type(exc).__name__, str(exc)[:200]), round(time.time() - t0, 1)
 
 
+def router_post_headers(model, messages, timeout=120):
+    """Same call as router_post_full, but the response headers come back too.
+
+    (owner via main 2026-12-18) The vision scenario reported served=vision-model, which is the
+    alias, not the deployment that answered. The router names the answering deployment in the
+    x-litellm-model-id response header; without it the artefact says which capability answered but
+    not which model, and "which interpreter, which model, which image" is the question that has
+    cost the most time here. Never raises on an HTTP or network error, like its sibling.
+    """
+    body = json.dumps({"model": model, "messages": messages, "max_tokens": 60}).encode()
+    req = urllib.request.Request(ROUTER + "/chat/completions", data=body, method="POST",
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + ROUTER_KEY})
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            hdrs = {str(k).lower(): str(v) for k, v in (r.headers or {}).items()}
+            return r.status, r.read().decode(), round(time.time() - t0, 1), hdrs
+    except urllib.error.HTTPError as exc:
+        try:
+            blob = exc.read().decode()
+        except Exception:
+            blob = ""
+        hdrs = {}
+        try:
+            hdrs = {str(k).lower(): str(v) for k, v in (exc.headers or {}).items()}
+        except Exception:
+            pass
+        return exc.code, blob, round(time.time() - t0, 1), hdrs
+    except Exception as exc:
+        return 0, "%s: %s" % (type(exc).__name__, str(exc)[:200]), round(time.time() - t0, 1), {}
+
+
 # --- scenarios ---------------------------------------------------------------------------
 
 # Text that can only be the runtime talking to itself. In the broken-config run every prompt
@@ -387,7 +420,7 @@ def s_vision():
         _before = sum(1 for _ in open(_log, encoding="utf-8")) if os.path.exists(_log) else 0
     except OSError:
         _before = 0
-    status, raw, took = router_post_full("vision-model", msgs, timeout=90)
+    status, raw, took, _hdrs = router_post_headers("vision-model", msgs, timeout=90)
     _skipped = []
     try:
         if os.path.exists(_log):
@@ -407,7 +440,16 @@ def s_vision():
         txt = (doc.get("choices") or [{}])[0].get("message", {}).get("content", "")
     except Exception:
         pass
-    fields = {"http": status, "served": served or "unknown", "reply": str(txt)[:60], "took": took}
+    # Which deployment answered, beside the alias (owner via main 2026-12-18). The alias says the
+    # capability; this says the model. A header we cannot read is reported as unreported rather
+    # than guessed, because a made-up identity in a log is worse than an absent one.
+    _dep = ""
+    for _k in ("x-litellm-model-id", "x-litellm-model-api-base", "x-litellm-model-name"):
+        if _hdrs.get(_k):
+            _dep = str(_hdrs[_k])[:80]
+            break
+    fields = {"http": status, "served": served or "unknown", "deployment": _dep or "unreported",
+              "reply": str(txt)[:60], "took": took}
     if _skipped:
         # visible in the suite output, not only in the router log
         fields["skipped"] = ",".join(_skipped[:6])
