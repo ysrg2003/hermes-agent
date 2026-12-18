@@ -147,7 +147,8 @@ RUN set -e; \
 # model baked at /opt/whisper-cache is not the directory the running bot reads. PIP_USER=0 with
 # --break-system-packages puts these in the shared system site-packages, outside both.
 RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
- && VPY=/opt/hermes/.venv/bin/python3 \
+ && VPY=/usr/local/bin/python3 \
+ && echo "py deps: runtime interpreter readlink=$(readlink -f /usr/local/bin/python3)" \
  && { [ -x "$VPY" ] || { echo "py deps: FAIL - $VPY is not executable in this image"; exit 1; }; } \
  && (HOME=/root PIP_USER=0 "$VPY" -m pip install -q --break-system-packages "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" firecrawl-anydoc yt-dlp uv \
       || (python3 -m ensurepip --upgrade && HOME=/root PIP_USER=0 "$VPY" -m pip install -q --break-system-packages "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" firecrawl-anydoc yt-dlp uv)) \
@@ -256,10 +257,14 @@ ENV HOME=/opt/data
 # fails the build when no interpreter available to that user can import the set - so a root-only or
 # wrong-interpreter install fails here, in the build log, instead of in a user's voice note.
 # The interpreter the RUNTIME resolves must be the one that imports these (owner via main 2026-12-18).
+# The boot prints `python=/usr/local/bin/python3` and the py: line names it, so that absolute path is
+# the one that must import - not the venv, not whatever bare python3 resolves to in a build shell.
 # The boot prints `python=/usr/local/bin/python3` and that path is a symlink into this venv, so the
 # venv is the interpreter that matters. An earlier version of this check looped over candidates and
 # passed on the first one that imported, which proved nothing about the interpreter the bot uses.
-RUN set -e; VPY=/opt/hermes/.venv/bin/python3; \
-    echo "py deps hermes: requiring $VPY"; \
+RUN set -e; VPY=/usr/local/bin/python3; \
+    echo "py deps hermes: requiring $VPY (readlink=$(readlink -f /usr/local/bin/python3))"; \
     runuser -u hermes -- "$VPY" -c "import faster_whisper, patchright, av, sys; print('py deps hermes: exe=%s ver=%s faster_whisper=%s patchright=%s av=%s' % (sys.executable, sys.version.split()[0], faster_whisper.__file__, patchright.__file__, av.__file__))" \
-      || { echo "py deps hermes: FAIL - $VPY cannot import faster_whisper, patchright and av as the hermes user"; exit 1; }
+      || { echo "py deps hermes: FAIL - $VPY cannot import faster_whisper, patchright and av as the hermes user"; exit 1; }; \
+    runuser -u hermes -- /opt/hermes/.venv/bin/python3 -c "import faster_whisper, sys; print('py deps venv-hermes: exe=%s faster_whisper=%s' % (sys.executable, faster_whisper.__file__))" \
+      || echo "py deps venv-hermes: cannot import (reported, not fatal: the boot runs /usr/local/bin/python3)"
