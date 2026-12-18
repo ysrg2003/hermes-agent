@@ -31,36 +31,49 @@ def _stuck_block(lines):
     return lines[start:end + 1]
 
 
-def run_delete_block(path, tmpdir):
-    """Run the real block with a failing docker and the runner's shell flags.
-
-    A grep cannot see that the assignment above the rc capture kills the shell: under -e a failing
-    command substitution exits the subshell on that line, so the block runs, fails and says nothing.
-    That was true of every boot until 2026-12-18. This runs the block itself, with docker stubbed to
-    fail, and requires it to report rc=1 and to leave the done-marker absent.
-    """
+def _run_block(path, tmpdir, docker_rc):
     lines = open(path, encoding='utf-8').read().split('\n')
     markers = os.path.join(tmpdir, 'markers.log')
     script = '\n'.join([
         'set -e -o pipefail',
         'BOOT_MARKERS=%s' % markers,
-        'docker() { return 1; }',
+        'docker() { return %d; }' % docker_rc,
         'timeout() { shift; "$@"; }',
     ] + _stuck_block(lines) + ['wait'])
     proc = subprocess.run(['bash', '-c', script], cwd=tmpdir, capture_output=True, text=True)
     out = ''
     if os.path.exists(markers):
         out = open(markers, encoding='utf-8', errors='replace').read()
-    problems = []
-    if 'stuck-session: delete finished rc=1' not in out:
-        problems.append('the delete block ran with a failing docker and did not report rc=1; '
-                        'under -e it exits on the assignment before the rc line (auditor, '
-                        '2026-12-18). markers held: %r, stderr: %r'
-                        % (out[-160:], (proc.stderr or '')[-160:]))
-    if os.path.exists(os.path.join(tmpdir, '.hermes-memory', 'stuck-session-discarded.done')):
-        problems.append('the done-marker was written although the delete failed')
-    return problems
+    done = os.path.join(tmpdir, '.hermes-memory', 'stuck-session-discarded.done')
+    return out, os.path.exists(done), proc
 
+
+def run_delete_block(path, tmpdir):
+    """Run the real block twice: docker failing, then docker succeeding.
+
+    A grep cannot see that the assignment above the rc capture kills the shell, and a single run
+    cannot see that the block stops in the right place. So: with docker failing it must name
+    discard as the step that failed, must not attempt the delete, and must leave no marker; with
+    docker succeeding it must report both rcs as 0 and write the marker.
+    """
+    problems = []
+    out, done, proc = _run_block(path, tmpdir, 1)
+    if 'stuck-session: discard finished rc=1' not in out:
+        problems.append('with docker failing, the block did not report "discard finished rc=1"; '
+                        'markers held %r, stderr %r' % (out[-200:], (proc.stderr or '')[-160:]))
+    if 'stopped after discard' not in out:
+        problems.append('with docker failing, the block did not say it stopped after discard')
+    if done:
+        problems.append('the done-marker was written although the delete failed')
+    sub = os.path.join(tmpdir, 'ok')
+    os.makedirs(os.path.join(sub, '.hermes-memory'), exist_ok=True)
+    out2, done2, proc2 = _run_block(path, sub, 0)
+    if 'stuck-session: delete finished rc=0' not in out2:
+        problems.append('with docker succeeding, the block did not report "delete finished rc=0"; '
+                        'markers held %r, stderr %r' % (out2[-200:], (proc2.stderr or '')[-160:]))
+    if not done2:
+        problems.append('with docker succeeding, the done-marker was not written')
+    return problems
 
 def main(path=None):
     if path is None:
