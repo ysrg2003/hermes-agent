@@ -628,19 +628,25 @@ echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: pm-block end" | tee -a .hermes-mem
 # Three layers, none of them a promise about prompt wording.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: selftest-profile begin" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ( docker exec -i hermes-live bash -lc '
-    if [ -d "$HOME/.hermes/profiles/selftest" ]; then
-      echo "selftest profile: present"
-    else
-      hermes profile create selftest --clone 2>&1 | tail -2 || echo "selftest profile: create failed"
-    fi' 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+    # Test the path the CLI actually uses, and say which path was tested (owner via main 2026-12-18):
+    # the CLI created the profile at /opt/data/profiles/selftest while this check looked at
+    # $HOME/.hermes/profiles/selftest, so it reported "absent" every boot and the credential-blanking
+    # step below never ran. A guard that never runs is worse than no guard, because we count it.
+    for d in /opt/data/profiles/selftest "$HOME/.hermes/profiles/selftest"; do
+      if [ -d "$d" ]; then echo "selftest profile: present at $d"; exit 0; fi
+    done
+    echo "selftest profile: absent at /opt/data/profiles/selftest and $HOME/.hermes/profiles/selftest; creating"
+    hermes profile create selftest --clone 2>&1 | tail -2 || echo "selftest profile: create failed"' 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
   docker exec -i hermes-live python3 - <<'PYPROFILE' 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 import os
 import re
-base = os.path.expanduser("~/.hermes/profiles/selftest")
-if not os.path.isdir(base):
-    print("selftest profile: absent - the suite falls back to the default profile and its "
-          "no-send scenario still checks the tool list")
+CANDIDATES = ["/opt/data/profiles/selftest", os.path.expanduser("~/.hermes/profiles/selftest")]
+base = next((c for c in CANDIDATES if os.path.isdir(c)), None)
+if base is None:
+    print("selftest profile: absent, checked %s - the suite falls back to the default profile and "
+          "its no-send scenario still checks the tool list" % ", ".join(CANDIDATES))
     raise SystemExit(0)
+print("selftest profile: using %s" % base)
 env = os.path.join(base, ".env")
 try:
     text = open(env).read()
@@ -651,9 +657,9 @@ keys = [k for k in ("TELEGRAM_TOKEN", "CHAT_ID", "MY_CHAT_ID", "TELEGRAM_CHAT_ID
 if keys:
     out = re.sub(r"^(%s)=.*$" % "|".join(keys), r"\1=", text, flags=re.M)
     open(env, "w").write(out)
-    print("selftest profile: chat credentials blanked in its .env (%s)" % ",".join(keys))
+    print("selftest profile: chat credentials blanked in %s/.env (%s)" % (base, ",".join(keys)))
 else:
-    print("selftest profile: no chat credentials in its .env")
+    print("selftest profile: no chat credentials in %s/.env" % base)
 PYPROFILE
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: selftest-profile end" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ) &
