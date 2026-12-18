@@ -947,6 +947,16 @@ def s_router_timeout_placement():
     for m in rows:
         name = m.get("model_name") or m.get("id")
         entries[name] = (m.get("litellm_params") or {})
+    # Compare as numbers, not as strings (2026-12-18T00:10:23Z): the proxy's /model/info returns
+    # 30.0 for a yaml that says 30, so `str(got) != str(want)` failed the placement scenario on a
+    # boot where every cap was exactly right - reason="light-fallback timeout=30.0 want=30". A
+    # check that fails when the thing it checks is correct is worse than no check.
+    def _same_cap(got, want_seconds):
+        try:
+            return float(got) == float(want_seconds)
+        except Exception:
+            return False
+
     want = {}
     for t, default in (("light", 30), ("fast", 30), ("heavy", 45)):
         try:
@@ -961,7 +971,7 @@ def s_router_timeout_placement():
             missing.append(name)
         elif entries[name].get("timeout") is None:
             missing.append("%s(no timeout)" % name)
-        elif str(entries[name].get("timeout")) != str(want[t]):
+        elif not _same_cap(entries[name].get("timeout"), want[t]):
             wrong.append("%s timeout=%r want=%d" % (name, entries[name].get("timeout"), want[t]))
     for alias in ("light-model", "fast-model", "heavy-model", "build-model", "vision-model"):
         if alias not in entries:
@@ -973,7 +983,7 @@ def s_router_timeout_placement():
             continue
         if alias.endswith("-model") and alias.split("-")[0] in want:
             t = alias.split("-")[0]
-            if str(got) != str(want[t]):
+            if not _same_cap(got, want[t]):
                 wrong.append("%s timeout=%r want=%d" % (alias, got, want[t]))
     fields = {"deployments": len(entries), "aliases": 5, "tier_fallbacks": 3,
               "caps": "light=%d fast=%d heavy=%d" % (want["light"], want["fast"], want["heavy"])}
