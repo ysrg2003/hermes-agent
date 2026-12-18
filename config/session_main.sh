@@ -477,7 +477,12 @@ BROWSERPROBE
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe get=$(docker exec -i hermes-live hermes config get model.context_length 2>&1 | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe warmed=$(grep -h 'Model context warmed' .hermes-memory/logs/gateway.log 2>/dev/null | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe warn_lines=$(grep -hc 'Could not determine context length' .hermes-memory/logs/gateway.log 2>/dev/null | tail -1)"
-  } >> .hermes-memory/logs/boot.log 2>&1
+    # Context-file truncation is a silent failure (owner via main 2026-12-18): prompt_builder writes a
+    # TRUNCATED line into errors.log when AGENTS.md exceeds its limit and nothing else notices. The
+    # count and the newest such line go to boot-markers.log, which is not rotated, so a cut rule is a
+    # line someone can read rather than an inference.
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) context-file: truncated_lines=$(grep -c 'TRUNCATED' .hermes-memory/session-logs/errors.log 2>/dev/null || echo 0) newest=$(grep -h 'TRUNCATED' .hermes-memory/session-logs/errors.log 2>/dev/null | tail -1 | cut -c1-220)"
+  } 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
   # Installed versions of the packages the bot depends on for BEHAVIOUR, logged every boot
   # (owner via main 2026-12-16). The STT breakage was an unpinned pair drifting; this line makes
   # the next drift visible in a log the same day instead of in his chat weeks later, and it is
