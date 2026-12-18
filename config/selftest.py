@@ -613,6 +613,22 @@ def _issue_labels(out):
     return issues, warns
 
 
+# The PM's own install bookkeeping, classified rather than baselined (owner via main 2026-12-18).
+# "install out of sync (ffmpeg: ...)" is true of this image on every boot: `hermes pm install`
+# prints its tick at build time without creating /opt/hermes/tools, so the PM's state says outdated
+# while the binary that runs is the pin. A baseline entry would say "this warning is expected",
+# which is not the truth; the truth is that this warning is about a different thing from the one it
+# sounds like. It is labelled pm-state with its reason and is not counted as a new warning. The
+# check that actually means something is the boot's own pin/DRIFT line, which goes red on its own
+# if the running ffmpeg stops being the pin.
+PM_STATE_PREFIXES = ("install out of sync",)
+
+
+def _pm_state(label):
+    """True when a doctor warning is the PM's install state, not the running artifact."""
+    return any(label.startswith(p) for p in PM_STATE_PREFIXES)
+
+
 def _in_baseline(label, base):
     """Prefix match, because several labels carry a value that moves.
 
@@ -641,7 +657,9 @@ def s_doctor():
     labels = issues + warns
     stated = _doctor_stated_count(out)
     base = _baseline("doctor")
-    fresh = [l for l in labels if not _in_baseline(l, base)]
+    pm_state = [l for l in labels if _pm_state(l)]
+    counted = [l for l in labels if not _pm_state(l)]
+    fresh = [l for l in counted if not _in_baseline(l, base)]
     tail = [l for l in out.split("\n") if l.strip()][-1:] or [""]
     # A parse that found fewer ISSUES than doctor says exist is a miss, not a pass: that is the
     # one failure mode that would let something broken go green. Warnings carry their own glyph
@@ -650,13 +668,17 @@ def s_doctor():
     # fifteen warnings carry a glyph), so the guard only catches a parse that found FEWER lines
     # than doctor claims to have found - never a mismatch in the other direction.
     missed = stated is not None and len(labels) < stated
-    ok = (not missed) and (rc == 0 or (labels and not fresh))
+    ok = (not missed) and (rc == 0 or (counted and not fresh))
     fields = {"rc": rc, "issues": len(issues), "warnings": len(warns),
               "summary": tail[0].strip()[:160]}
     if stated is not None:
         fields["stated"] = stated
-    if labels:
-        fields["baseline"] = len(labels) - len(fresh)
+    if counted:
+        fields["baseline"] = len(counted) - len(fresh)
+    if pm_state:
+        fields["pm_state"] = ("%s (PM install state, not the running artifact: the boot's "
+                              "pin/DRIFT line decides whether the binary is the pin)"
+                              % " | ".join(pm_state)[:300])
     if fresh:
         fields["new"] = " | ".join(fresh)[:600]
     if missed:
