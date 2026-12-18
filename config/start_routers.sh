@@ -79,6 +79,23 @@ t build-router-start
 ROUTER_YAML=/tmp/dynamic_router.yaml
 ROUTER_CACHE="$PWD/.hermes-memory/router-last-good.yaml"
 mkdir -p "$PWD/.hermes-memory/logs" 2>/dev/null || true
+# The gate runs before the generator, not after it (owner via main 2026-12-18). It used to be a
+# script nobody called, which made "pre-push" a name rather than a mechanism. It costs about two
+# seconds and it drives build_router against fixture probe truth, so a generator that cannot
+# produce a sound ladder is caught before the proxy is launched instead of after a turn fails.
+# On a gate failure the router is NOT built from that tree: the guard below falls back to the last
+# yaml that passed, and the line says the gate is why.
+python3 config/prepush_router_check.py 2>&1 | tee /tmp/router-gate.log
+GATE_RC=${PIPESTATUS[0]}
+GATE_LAST=$(tail -1 /tmp/router-gate.log 2>/dev/null | cut -c1-300)
+ROUTER_WHY=""
+if [ "$GATE_RC" -ne 0 ]; then
+  ROUTER_WHY="the gate rejected the generator ($GATE_LAST)"
+  echo "router: GATE FAIL $GATE_LAST - not building a router from a generator the gate rejects" \
+    | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
+else
+  echo "router: GATE PASS $GATE_LAST" \
+    | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
 python3 config/build_router.py 2>&1 | tee /tmp/router-build.log
 ROUTER_RC=${PIPESTATUS[0]}
 ROUTER_CHECK=$(python3 - "$ROUTER_YAML" <<'PYROUTER' 2>&1
@@ -113,11 +130,11 @@ if missing:
 print("ok:entries=%d" % len(names))
 PYROUTER
 )
-ROUTER_WHY=""
 if [ "$ROUTER_RC" -ne 0 ]; then
   ROUTER_WHY="build_router exited $ROUTER_RC"
 elif [ "${ROUTER_CHECK#ok:}" = "$ROUTER_CHECK" ]; then
   ROUTER_WHY="yaml rejected ($ROUTER_CHECK)"
+fi
 fi
 if [ -n "$ROUTER_WHY" ]; then
   if [ -s "$ROUTER_CACHE" ]; then
