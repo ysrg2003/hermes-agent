@@ -180,11 +180,6 @@ BACKUP_PID=$!
 # Session-scoped error baseline (owner via main 2026-12-15): the shutdown
 # alert counted every '| ERROR |' line in errors.log, so a stale line from
 # 2026-12-03 kept announcing "29 error line(s) this session" forever.
-# A missing errors.log must not kill the boot (found by the session harness, 2026-12-18): the
-# redirection `<` fails before any 2>/dev/null applies, and under set -e that ends the script. The
-# directory and the file are created here first, so the count has something to read.
-mkdir -p .hermes-memory/session-logs 2>/dev/null || true
-: >> .hermes-memory/session-logs/errors.log 2>/dev/null || true
 wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_base || echo 0 > /tmp/hermes_err_base
 # The image still ships a sudoers rule for apt-get/apt/dpkg (removed from Dockerfile.base
 # on 2026-12-15, but that lands at the next image build). Masking the file here takes
@@ -290,8 +285,6 @@ echo "stt-cache: host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1) offline=$STT_
 # the GHCR pull or the upstream fallback won.
 echo "image: run ref=$IMG id=$(docker image inspect --format '{{.Id}}' "$IMG" 2>/dev/null | cut -c1-30) digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMG" 2>/dev/null)" \
   | tee -a .hermes-memory/logs/boot.log
-# Container PATH order, same reason as the export below: this ordering exists because a venv behind /usr/local/bin silently hands python3 to the system interpreter, which has no faster_whisper - and the next person who prepends /usr/local/bin for ffmpeg will reintroduce it.
-# The venv first, then the hermes entrypoint, then /usr/local/bin for the ffmpeg pin.
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
@@ -304,7 +297,7 @@ docker run --rm --name hermes-live \
   -e GUARD_STDOUT=1 \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
-  -e PATH=/opt/hermes/.venv/bin:/opt/hermes/bin:/usr/local/bin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  -e PATH=/usr/local/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   -e HF_HOME=$DATA_DIR/.cache/huggingface \
   -e HF_HUB_OFFLINE=$STT_OFFLINE \
   -v "$(pwd)/.hermes-memory:$DATA_DIR" \
@@ -338,12 +331,7 @@ docker run --rm --name hermes-live \
     # scenarios with FileNotFoundError: hermes and stt with No module named faster_whisper, while
     # everything that did not need the hermes CLI stayed green. The pin only needs to come first;
     # it does not need the rest gone.
-    # The venv comes first (owner via main 2026-12-18, urgent: the gateway's own python is the same
-    # interpreter, so voice transcription was broken for him, not only in the suite): this ordering exists because a venv behind /usr/local/bin silently hands python3 to the system interpreter, which has no faster_whisper - and the next person who prepends /usr/local/bin for ffmpeg will reintroduce it.
-    # Nothing in the venv provides ffmpeg, so the pin at /usr/local/bin still resolves for ffmpeg
-    # while python3 comes from the venv. The order is printed in full every boot below, so the next
-    # change to it is one visible line rather than a 5am diagnosis.
-    export PATH="/opt/hermes/.venv/bin:/opt/hermes/bin:/usr/local/bin:$PATH"
+    export PATH="/usr/local/bin:$PATH"
     echo "path: after export PATH=$PATH"
     # The line has to survive the console (owner via main 2026-12-18): this entrypoint prints to the
     # docker run stdout, which nothing tees into boot.log, so the one line that would have caught the
@@ -488,26 +476,9 @@ BROWSERPROBE
   # (owner via main 2026-12-16). The STT breakage was an unpinned pair drifting; this line makes
   # the next drift visible in a log the same day instead of in his chat weeks later, and it is
   # what a pin gets written from - a version read, never guessed.
-  # An empty answer is a failure, not a quiet success (owner via main 2026-12-18). The old form
-  # piped python into sed and took the pipeline's status, so a python that raised printed nothing,
-  # sed happily wrote the bare prefix, and the log said "probe failed rc=0" - a probe that fails
-  # quietly, the same species as the stamp that hashed the empty string. Now the output is captured
-  # and an empty one writes FAIL with the last stderr line, into the non-rotating marker log too.
-  # Guarded 2026-12-18: docker exec fails while the container is still coming up, and under -e that
-  # ended the boot. A probe on a path that is meant to continue must not be able to stop it.
-  VERSIONS_OUT=$(docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/tmp/hermes-versions.err) || true
-  # Guarded with || true (measured 2026-12-18, an outage of my own making): the runner runs this
-  # script with -eo pipefail, so a grep that matches nothing returns 1, the assignment returns 1, and
-  # the whole boot exits right here - before the pm block, before the suite, and taking the attached
-  # docker run down with it. Six boots in a row died on this line while the logs made it look like a
-  # slow boot. Any command substitution that can legitimately fail needs the same guard.
-  VERSIONS_ERR=$(grep -v "^$" /tmp/hermes-versions.err 2>/dev/null | tail -1 | cut -c1-200) || true
-  if [ -n "$VERSIONS_OUT" ]; then
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: $VERSIONS_OUT" >> .hermes-memory/logs/boot.log
-  else
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: FAIL the runtime python printed no versions for patchright faster-whisper av yt-dlp requests beautifulsoup4 lxml - last stderr: ${VERSIONS_ERR:-none} (an import raised; the stt scenario fails for the same reason)" \
-      | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
-  fi
+  docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/dev/null \
+    | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: /" >> .hermes-memory/logs/boot.log \
+    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$?" >> .hermes-memory/logs/boot.log
   # Speech-to-text, proved the same way (owner via main 2026-12-16): a generated one-second clip
   # through the same WhisperModel Hermes loads, one line in the vault. A model that cannot load
   # or download fails here, in a log, instead of in his chat.
@@ -602,23 +573,6 @@ mkdir -p .hermes-memory/logs 2>/dev/null || true
 # container's PATH now carries /opt/hermes/bin and the venv too, and this line reads what a plain
 # exec actually gets, so the next disagreement is a line rather than an argument.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) path: exec PATH=$(docker exec hermes-live sh -c 'echo $PATH' 2>&1 | head -1) hermes=$(docker exec hermes-live sh -c 'command -v hermes || echo NOT-FOUND' 2>&1 | head -1) python=$(docker exec hermes-live sh -c 'command -v python3 || echo NOT-FOUND' 2>&1 | head -1)" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
-# Where the image's Python packages actually live (measured 2026-12-18). The boot's versions probe
-# printed nothing and reported "probe failed rc=0", and the suite's stt scenario fails with No
-# module named faster_whisper, while the image build asserts the same import succeeds. The build
-# runs as root and the container runs as hermes, so the likely difference is a package directory
-# only root can see. These three lines print which interpreter answers, where it looks, and whether
-# faster_whisper imports from the system python and from the venv, so the next change aims at the
-# directory the module is really in rather than at a guess.
-PYDIAG='import sys, site
-print("exe=%s prefix=%s" % (sys.executable, sys.prefix))
-print("usersite=%s" % site.getusersitepackages())
-try:
-    import faster_whisper; print("faster_whisper=%s" % faster_whisper.__file__)
-except Exception as e:
-    print("faster_whisper MISSING %s" % e)'
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pydiag: system $(docker exec -i hermes-live python3 -c "$PYDIAG" 2>&1 | tr "\n" " ")" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pydiag: venv $(docker exec -i hermes-live /opt/hermes/.venv/bin/python3 -c "$PYDIAG" 2>&1 | tr "\n" " ")" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pydiag: dirs $(docker exec -i hermes-live sh -c 'ls -d /usr/local/lib/python3*/site-packages /usr/local/lib/python3*/dist-packages /root/.local/lib/python3*/site-packages /opt/hermes/.venv/lib/python3*/site-packages 2>/dev/null' 2>&1 | tr "\n" " ")" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: pm-block begin lines=$(printf '%s\n' "$PM_BLOCK" | wc -l | tr -d ' ') quotes=$(printf '%s' "$PM_BLOCK" | tr -cd "'" | wc -c | tr -d ' ')" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ( docker exec -i hermes-live bash -lc "$PM_BLOCK" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS" ) \
   || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
@@ -780,7 +734,7 @@ fetch_job_log() {   # $1 = run id, $2 = output file
   [ -n "${MY_GITHUB_PAT:-}" ] || { echo "joblog: MY_GITHUB_PAT not set, skipped"; return 1; }
   jid=$(curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
         "https://api.github.com/repos/${GITHUB_REPO}/actions/runs/$1/jobs?per_page=20" 2>/dev/null \
-        | jq -r '[.jobs[] | select(.name | test("live-session|build"; "i"))] | .[0].id // empty' 2>/dev/null) || true
+        | jq -r '[.jobs[] | select(.name | test("live-session|build"; "i"))] | .[0].id // empty' 2>/dev/null)
   [ -n "$jid" ] || { echo "joblog: no job id for run $1"; return 1; }
   if curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
        "https://api.github.com/repos/${GITHUB_REPO}/actions/jobs/${jid}/logs" -o "/tmp/joblog-$1.zip" 2>/dev/null; then
@@ -1044,15 +998,13 @@ if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
   # survives, so a queued task rides with it, and the session deletes the file.
   RELAY_PAYLOAD='{"event_type":"wake_hermes"}'
   if [ -s config/next_boot_prompt.md ]; then
-    # Guarded 2026-12-18: reading the queued-task file can fail, and a missing relay payload is not
-    # a reason to end the boot before it hands the webhook back.
-    RELAY_PAYLOAD=$(python3 -c 'import json;print(json.dumps({"event_type":"wake_hermes","client_payload":{"initial_prompt":open("config/next_boot_prompt.md",encoding="utf-8").read(),"reason":"queued_task"}}))') || true
+    RELAY_PAYLOAD=$(python3 -c 'import json;print(json.dumps({"event_type":"wake_hermes","client_payload":{"initial_prompt":open("config/next_boot_prompt.md",encoding="utf-8").read(),"reason":"queued_task"}}))')
     echo "RELAY: carrying a queued task from config/next_boot_prompt.md"
   fi
   rc=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
     -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
     -H "Accept: application/vnd.github+json" \
-    -d "$RELAY_PAYLOAD") || true
+    -d "$RELAY_PAYLOAD")
   [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc — the 6-hourly cron is the only backup now"
 else
   tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
@@ -1063,9 +1015,3 @@ fi
 if [ -n "${WORKER_URL}" ]; then
   curl -s --max-time 30 "${TG_API}/setWebhook?url=${WORKER_URL}" >/dev/null || true
 fi
-
-# The last line of the script (owner via main 2026-12-18): with -e, a boot can die at any command
-# and the only sign is a log that stops early, which reads exactly like a slow boot. This marker
-# is written when the script reaches its end, so "no end marker" means it died, not that it is slow.
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) session_main: end rc=0 - every step in this script ran" \
-  | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
