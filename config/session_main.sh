@@ -477,6 +477,12 @@ fi
 # "Delete session ... ? [y/N]", gets no answer on a non-interactive stdin, changes nothing, and
 # prints "Pass --yes to run it unattended". So the delete passes --yes, and its status is captured
 # before the output is piped, because a pipeline reports tee's status, not the delete's.
+# The assignment itself was the third bug (auditor, 2026-12-18): under the runner's -e, a failing
+# command substitution makes `_stuck_out=$(...)` non-zero and the subshell exits on that line -
+# before _stuck_rc, before the printf, before the marker - so the delete ran, failed and said
+# nothing on every boot, in all three placements. Reproduced with the runner's flags:
+# ( _out=$(false); _rc=$?; echo REACHED ) & prints nothing, while ( _rc=0; _out=$(false) || _rc=$?;
+# echo REACHED ) & prints rc=1. _stuck_rc is initialised first for that reason.
 # Marker-gated: a failure retries next boot.
 STUCK_MARK=.hermes-memory/stuck-session-discarded.done
 # Diagnostic (owner via main 2026-12-18): this block has produced no line in three different
@@ -485,8 +491,8 @@ STUCK_MARK=.hermes-memory/stuck-session-discarded.done
 # the decision is made. present= is the guard condition itself, body= is the marker's content.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: begin pwd=$(pwd) markers=$BOOT_MARKERS present=$([ -f "$STUCK_MARK" ] && echo yes || echo no) body=$(cat "$STUCK_MARK" 2>/dev/null | cut -c1-60)" | tee -a "$BOOT_MARKERS" 2>&1
 if [ ! -f "$STUCK_MARK" ]; then
-  ( _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1)
-    _stuck_rc=$?
+  ( _stuck_rc=0
+    _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1) || _stuck_rc=$?
     printf '%s\n' "$_stuck_out" | tee -a "$BOOT_MARKERS"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
     if [ "$_stuck_rc" -eq 0 ]; then
