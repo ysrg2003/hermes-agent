@@ -33,7 +33,14 @@ jobs:
             echo "=== attempt $attempt of 3"
             if docker build -f Dockerfile.base -t ghcr.io/ysrg2003/hermes-agent-base:latest .; then
               docker push ghcr.io/ysrg2003/hermes-agent-base:latest
+              # The digest this build published (owner via main 2026-12-18): a symlink that
+              # resolves at build time and dangles at run time is what a stale image looks like,
+              # and until now nothing on the build side printed a digest to compare against the
+              # boot's. One line here makes "is the container running this build?" a comparison
+              # instead of an inference.
               echo "=== pushed on attempt $attempt"
+              echo "image digest: $(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/ysrg2003/hermes-agent-base:latest 2>/dev/null)"
+              echo "image id: $(docker image inspect --format '{{.Id}}' ghcr.io/ysrg2003/hermes-agent-base:latest 2>/dev/null)"
               exit 0
             fi
             wait_s=$((attempt * 120))
