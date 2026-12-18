@@ -277,6 +277,14 @@ echo "stt-cache: host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1) offline=$STT_
 # image was right and the run threw its answer away. Ordering belongs to the run, not to a shell
 # profile that may or may not be sourced, so it is set in the run's environment below - and the
 # boot prints which -a ffmpeg so the whole order is visible, not just the winner.
+# Which image is actually running (owner via main 2026-12-18): a symlink that resolves at build
+# time and dangles at run time is what a stale image looks like, and it would explain the distro
+# ffmpeg surviving every fix. Print the reference the container will be created from, its local
+# image id, and its repo digest, before the run - so a comparison against the digest a build
+# pushed is a line, not an inference. IMG comes from /tmp/hermes-image.txt, which records whether
+# the GHCR pull or the upstream fallback won.
+echo "image: run ref=$IMG id=$(docker image inspect --format '{{.Id}}' "$IMG" 2>/dev/null | cut -c1-30) digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMG" 2>/dev/null)" \
+  | tee -a .hermes-memory/logs/boot.log
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
