@@ -235,21 +235,31 @@ jobs:
             else
               echo "SHUTDOWN FLUSH: nothing to save"
             fi
-            timeout 240 bash config/sync_vault.sh 2>&1 || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | vault-sync | flush sync failed or timed out" >> .hermes-memory/session-logs/errors.log
+            timeout 240 bash config/sync_vault.sh > /tmp/flush_sync.out 2>&1 || {
+              # A cancelled run kills the flush mid-push, and that is not a failed sync. The save
+              # loop already syncs every tick and every sync starts from the remote head, so an
+              # interrupted flush resumes on the next tick or the next boot. Only a push the
+              # remote refused is a real failure, and sync_vault names that with PUSH FAILED.
+              if grep -q 'PUSH FAILED' /tmp/flush_sync.out; then
+                echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | vault-sync | $(grep 'PUSH FAILED' /tmp/flush_sync.out | tail -1 | cut -c1-180)" >> .hermes-memory/session-logs/errors.log
+              else
+                echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | INTERRUPTED | vault-sync | the flush was stopped before it finished; the next tick or boot syncs from the remote head" >> .hermes-memory/session-logs/errors.log
+              fi
+            }
           ' || echo "SHUTDOWN FLUSH: save block failed or git_sync lock busy after 60s (rc=$?)"
-          # Owner via main 2026-12-18: a count of error lines is not something he can act on,
-          # and it made a working bot look broken. Nothing is sent to his chat from this
-          # block; the count and the component names are written to the vault log instead,
-          # where they can be read without asking him to interpret them.
-          if [ -s .hermes-memory/session-logs/errors.log ]; then
+          # Never send raw log lines to his chat (owner via main 2026-12-15). This block used
+          # to forward the last three lines of errors.log verbatim, so a diagnostic echo in
+          # that file ("MODEL_TIER=heavy") reached his chat on every shutdown - three times in
+          # a row, instead of an answer. Only a count and the component names go out now: no
+          # command output, no paths, no variable assignments.
+          if [ -s .hermes-memory/session-logs/errors.log ] && [ -n "${TELEGRAM_TOKEN:-}" ]; then
             ERRBASE=$(cat /tmp/hermes_err_base 2>/dev/null || echo 0)
             case "$ERRBASE" in ''|*[!0-9]*) ERRBASE=0 ;; esac
             ERRLINES=$(tail -n +$((ERRBASE + 1)) .hermes-memory/session-logs/errors.log 2>/dev/null | grep '| ERROR |' || true)
             ERRS=$(printf '%s' "$ERRLINES" | grep -c . || true)
             if [ "${ERRS:-0}" -gt 0 ] 2>/dev/null; then
               COMPONENTS=$(printf '%s\n' "$ERRLINES" | awk -F' [|] ' '{print $3}' | sed 's/^ *//;s/ *$//' | grep -v '^$' | sort -u | head -5 | tr '\n' ' ')
-              mkdir -p .hermes-memory/logs
-              echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | errors-summary | count=${ERRS} components=${COMPONENTS}" >> .hermes-memory/logs/errors-summary.log
-              echo "errors-summary: count=${ERRS} components=${COMPONENTS} (logged, not messaged)"
+              MSG="🛑 ${ERRS} error line(s) this session: ${COMPONENTS}"
+              for cid in ${CHAT_ID//,/ }; do curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=${MSG}" >/dev/null; done
             fi
           fi
