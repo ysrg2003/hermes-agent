@@ -448,6 +448,21 @@ docker run --rm --name hermes-live \
         _gw_rc=$?
         echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: forced start rc=$_gw_rc" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
       fi
+      # The path that needs no gateway at all (owner via main 2026-12-18): a dispatch carries one
+      # prompt, and `hermes chat -q` answers exactly one turn without a control socket, a lock, or
+      # a gateway that has to publish its served set. The briefing mode already runs this way.
+      if [ -n "${INITIAL_PROMPT:-}" ] && [ "$_gw_serving" = "no" ]; then
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot chars=${#INITIAL_PROMPT}" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+        _os_out=$(hermes chat -q "$INITIAL_PROMPT" 2>/dev/null)
+        _os_rc=$?
+        _os_reply=$(printf '%s' "$_os_out" | tail -c 3500)
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot rc=$_os_rc reply_chars=${#_os_reply}" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+        if [ "$_os_rc" = "0" ] && [ -n "$_os_reply" ]; then
+          for cid in ${CHAT_ID//,/ }; do
+            curl -s --max-time 25 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" --data-urlencode "chat_id=$cid" --data-urlencode "text=$_os_reply" >/dev/null || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot send FAILED chat=$cid" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+          done
+        fi
+      fi
       ( exit "$_gw_rc" )
     fi
     rc=$?
@@ -1088,6 +1103,14 @@ fi
 # runs the suite, keeps the change only on failed=0 skipped=0, otherwise restores the backup, and
 # writes one line to .hermes-memory/logs/self-improve.log either way. Guarded and non-fatal: a
 # gate failure prints its rc and the boot continues. It is silent only if it did not run.
+# Pause switch (owner via main 2026-12-18): the loop derives patches from our own error
+# signatures, and tonight the signatures it reads are lines we are actively editing by hand. While
+# .hermes-memory/self-improve/PAUSED exists it does not run, and the boot says so in both logs -
+# a silent skip would be indistinguishable from a loop that ran and proposed nothing.
+if [ -f "${DATA_DIR}/self-improve/PAUSED" ]; then
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) self-improve: PAUSED (${DATA_DIR}/self-improve/PAUSED present) - derive and run skipped" \
+    | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log || true
+else
 set +e
 docker exec -i hermes-live python3 /opt/data/workspace/config/self_improve.py --derive \
   > /tmp/self-improve-derive.out 2>&1
@@ -1100,6 +1123,7 @@ set -e
 sed -n '1,12p' /tmp/self-improve.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
 if [ "$si_rc" -ne 0 ] || [ "$si_d_rc" -ne 0 ]; then
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) self-improve: derive rc=$si_d_rc gate rc=$si_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
+fi
 fi
 
 if [ "$st" = "true" ]; then
