@@ -297,7 +297,7 @@ docker run --rm --name hermes-live \
   -e GUARD_STDOUT=1 \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
-  -e PATH=/usr/local/bin:/usr/local/sbin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  -e PATH=/usr/local/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   -e HF_HOME=$DATA_DIR/.cache/huggingface \
   -e HF_HUB_OFFLINE=$STT_OFFLINE \
   -v "$(pwd)/.hermes-memory:$DATA_DIR" \
@@ -565,6 +565,14 @@ PMEOF
 # and sync_vault.sh rsyncs it with the rest of .hermes-memory.
 BOOT_MARKERS=.hermes-memory/logs/boot-markers.log
 mkdir -p .hermes-memory/logs 2>/dev/null || true
+# The environment every OTHER consumer sees (owner via main 2026-12-18). The export in the
+# entrypoint fixes the process that starts the gateway; a `docker exec` inherits the container's
+# PATH from creation instead, and the suite runs as `docker exec hermes-live python3
+# config/selftest.py`. That is why eleven scenarios kept failing with FileNotFoundError: hermes
+# after the gateway's own PATH was proven right, and why the two measurements disagreed. The
+# container's PATH now carries /opt/hermes/bin and the venv too, and this line reads what a plain
+# exec actually gets, so the next disagreement is a line rather than an argument.
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) path: exec PATH=$(docker exec hermes-live sh -c 'echo $PATH' 2>&1 | head -1) hermes=$(docker exec hermes-live sh -c 'command -v hermes || echo NOT-FOUND' 2>&1 | head -1) python=$(docker exec hermes-live sh -c 'command -v python3 || echo NOT-FOUND' 2>&1 | head -1)" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: pm-block begin lines=$(printf '%s\n' "$PM_BLOCK" | wc -l | tr -d ' ') quotes=$(printf '%s' "$PM_BLOCK" | tr -cd "'" | wc -c | tr -d ' ')" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ( docker exec -i hermes-live bash -lc "$PM_BLOCK" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS" ) \
   || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
