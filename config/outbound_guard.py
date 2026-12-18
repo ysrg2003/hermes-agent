@@ -950,7 +950,14 @@ def install():
     globals()['LAST_REPORT'] = report
     active = bool(report['attribute'] or report['http'] or report.get('async_http') or report.get('adapter'))
     if not active:
-        log.warning('outbound_guard: no patch target and no http net; guard inactive')
+        # Name the process (owner via main 2026-12-18): the gateway process reports active=True while
+        # a short-lived CLI process (the suite, the heartbeat) reports inactive, because requests is
+        # not imported yet there. Both lines were true of their own process and neither said which,
+        # so the record read as one guard reporting two opposite states. pid and the command line make
+        # it answerable; nothing about install logic changes.
+        _cmd = " ".join([os.path.basename(os.environ.get("_", ""))] + list(__import__("sys").argv[:2])).strip()
+        log.warning('outbound_guard: no patch target and no http net; guard inactive pid=%d cmd=%s'
+                    % (os.getpid(), (_cmd or "?")[:120]))
     return active
 
 
