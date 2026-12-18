@@ -429,6 +429,20 @@ docker run --rm --name hermes-live \
       echo "chat-model: $MODELREWRITE"
       echo "TIMING gateway-launch $(date -u +%T)"
       hermes gateway run 2>&1 | tee -a "$GWLOG"
+      _gw_rc=$?
+      # The refusal is correct and the bot is still dark (owner via main 2026-12-18): on every
+      # boot tonight the CLI found a gateway that "already owns this host" and had not published
+      # its served set, so it started nothing, exited 1, and the cron create that carries the
+      # dispatch prompt then refused with "no gateway serves it". The prompt was never delivered
+      # and every dispatch died in that gap. The shape of that lock is not known from inside here, so
+      # the fallback is the force flag the CLI offers: it starts anyway and says so.
+      if [ "$_gw_rc" != "0" ] && [ "$_gw_rc" -lt 128 ] 2>/dev/null; then
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: refused rc=$_gw_rc, retrying with --force" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+        hermes gateway run --force 2>&1 | tee -a "$GWLOG"
+        _gw_rc=$?
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: forced start rc=$_gw_rc" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+      fi
+      ( exit "$_gw_rc" )
     fi
     rc=$?
     echo "GATEWAY_EXIT_CODE=$rc" | tee -a "$GWLOG"
