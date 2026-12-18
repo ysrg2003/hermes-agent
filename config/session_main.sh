@@ -491,6 +491,15 @@ PM_BLOCK=$(cat <<'PMEOF'
     echo "pm: PATH=$PATH"
     echo "pm: ls -l /usr/local/bin/ffmpeg: $(ls -l /usr/local/bin/ffmpeg 2>&1 | head -1 | cut -c1-160)"
     echo "pm: ls -l /usr/bin/ffmpeg: $(ls -l /usr/bin/ffmpeg 2>&1 | head -1 | cut -c1-160)"
+    # The symlink at /usr/local/bin/ffmpeg points into /opt/hermes/tools and did not resolve in
+    # the running container (owner via main 2026-12-18). A missing target and a target the runtime
+    # user cannot traverse look identical from which -a, so name both: the user, the tools dir
+    # mode, the target itself, and whether it runs. Playwright browsers live under the same dir,
+    # so this is not only about ffmpeg.
+    echo "pm: id: $(id 2>&1 | cut -c1-120)"
+    echo "pm: ls -ld /opt/hermes/tools: $(ls -ld /opt/hermes/tools 2>&1 | head -1 | cut -c1-160)"
+    echo "pm: ls -l tools ffmpeg: $(ls -l /opt/hermes/tools/ffmpeg-9.0.1-linux-x64/bin/ffmpeg 2>&1 | head -1 | cut -c1-160)"
+    echo "pm: run tools ffmpeg: $(/opt/hermes/tools/ffmpeg-9.0.1-linux-x64/bin/ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
     echo "pm: which -a ffmpeg: $(which -a ffmpeg 2>/dev/null | tr '\n' ' ')"
     echo "pm: which -a ffprobe: $(which -a ffprobe 2>/dev/null | tr '\n' ' ')"
     echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
