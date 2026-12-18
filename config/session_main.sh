@@ -495,6 +495,13 @@ BROWSERPROBE
   # Speech-to-text, proved the same way (owner via main 2026-12-16): a generated one-second clip
   # through the same WhisperModel Hermes loads, one line in the vault. A model that cannot load
   # or download fails here, in a log, instead of in his chat.
+  # This check runs ONCE PER BOOT, not on a timer (owner via main 2026-12-18). Its silence between
+  # boots reads exactly like a pass, which is the ambiguity that cost a night: so every boot states
+  # the cadence and the gap before the canary writes anything, into boot-markers.log, which is not
+  # rotated. Nothing here may fail the boot.
+  _stt_prev=$(grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z' .hermes-memory/logs/stt-canary.log 2>/dev/null | tail -1) || _stt_prev=""
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-canary: running at boot, previous entry=${_stt_prev:-none} (once per boot, not on a timer)" \
+    | tee -a .hermes-memory/logs/boot-markers.log 2>/dev/null || true
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
 # ffmpeg install state, VERIFICATION ONLY (owner via main 2026-12-18): the image is supposed to
