@@ -103,7 +103,15 @@ PY
 # The environment half of the stamp: the PATH the probe will actually run under, and where hermes
 # resolves, read from a login shell in the container - the same shape the probe's turn uses.
 STAMP_ENV=$(docker exec "$CONTAINER" bash -lc 'echo "PATH=$PATH"; echo "hermes=$(command -v hermes || echo NOT-FOUND)"; echo "ffmpeg=$(command -v ffmpeg || echo NOT-FOUND)"' 2>/dev/null)
-PLUGIN_MD5=$( { docker exec "$CONTAINER" sh -c 'for f in '"$STAMP_FILES"'; do md5sum "$f" 2>/dev/null || echo "MISSING $f"; done' 2>/dev/null; printf '%s\n' "$STAMP_ENV"; } | md5sum | awk '{print $1}')
+# The file stream is hashed only when it is not empty (measured 2026-12-18). Every probe line in
+# the vault from tonight carries stamp=d41d8cd98f00b204e9800998ecf8427e, which is the md5 of the
+# empty string: docker exec answered nothing, md5sum still printed a hash, and the guard below
+# checked only that the hash was non-empty. So the probe ran twice against a stamp that described
+# nothing, failed both times with turn_rc=1 dur=0s, and capped itself on a meaningless key. A hash
+# of nothing is not a measurement; it now fails loudly instead.
+FILE_STREAM=$(docker exec "$CONTAINER" sh -c 'for f in '"$STAMP_FILES"'; do md5sum "$f" 2>/dev/null || echo "MISSING $f"; done' 2>/dev/null)
+[ -n "$FILE_STREAM" ] || loud_fail "reason=stamp-unavailable paths=$STAMP_FILES (the container answered nothing for md5sum; hashing an empty stream would record the md5 of nothing)"
+PLUGIN_MD5=$( { printf '%s\n' "$FILE_STREAM"; printf '%s\n' "$STAMP_ENV"; } | md5sum | awk '{print $1}')
 [ -n "$PLUGIN_MD5" ] || loud_fail "reason=stamp-unavailable paths=$STAMP_FILES"
 [ -n "$STAMP_ENV" ] || note "warn reason=stamp-env-unavailable env=empty (PATH not part of the stamp this run)"
 
