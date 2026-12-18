@@ -247,19 +247,19 @@ jobs:
               fi
             }
           ' || echo "SHUTDOWN FLUSH: save block failed or git_sync lock busy after 60s (rc=$?)"
-          # Never send raw log lines to his chat (owner via main 2026-12-15). This block used
-          # to forward the last three lines of errors.log verbatim, so a diagnostic echo in
-          # that file ("MODEL_TIER=heavy") reached his chat on every shutdown - three times in
-          # a row, instead of an answer. Only a count and the component names go out now: no
-          # command output, no paths, no variable assignments.
-          if [ -s .hermes-memory/session-logs/errors.log ] && [ -n "${TELEGRAM_TOKEN:-}" ]; then
+          # Owner via main 2026-12-18: a count of error lines is not something he can act on,
+          # and it made a working bot look broken. Nothing is sent to his chat from this
+          # block; the count and the component names are written to the vault log instead,
+          # where they can be read without asking him to interpret them.
+          if [ -s .hermes-memory/session-logs/errors.log ]; then
             ERRBASE=$(cat /tmp/hermes_err_base 2>/dev/null || echo 0)
             case "$ERRBASE" in ''|*[!0-9]*) ERRBASE=0 ;; esac
             ERRLINES=$(tail -n +$((ERRBASE + 1)) .hermes-memory/session-logs/errors.log 2>/dev/null | grep '| ERROR |' || true)
             ERRS=$(printf '%s' "$ERRLINES" | grep -c . || true)
             if [ "${ERRS:-0}" -gt 0 ] 2>/dev/null; then
               COMPONENTS=$(printf '%s\n' "$ERRLINES" | awk -F' [|] ' '{print $3}' | sed 's/^ *//;s/ *$//' | grep -v '^$' | sort -u | head -5 | tr '\n' ' ')
-              MSG="🛑 ${ERRS} error line(s) this session: ${COMPONENTS}"
-              for cid in ${CHAT_ID//,/ }; do curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=${MSG}" >/dev/null; done
+              mkdir -p .hermes-memory/logs
+              echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | errors-summary | count=${ERRS} components=${COMPONENTS}" >> .hermes-memory/logs/errors-summary.log
+              echo "errors-summary: count=${ERRS} components=${COMPONENTS} (logged, not messaged)"
             fi
           fi
