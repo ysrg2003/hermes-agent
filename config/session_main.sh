@@ -638,6 +638,18 @@ BROWSERPROBE
   _stt_prev=$(grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z' .hermes-memory/logs/stt-canary.log 2>/dev/null | tail -1) || _stt_prev=""
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-canary: running at boot, previous entry=${_stt_prev:-none} (once per boot, not on a timer)" \
     | tee -a .hermes-memory/logs/boot-markers.log 2>/dev/null || true
+  # Diagnostic (owner via main 2026-12-18): tonight's evidence reads two ways. A: the container is
+  # missing while a gateway still serves from the host. B: the gateway is the container's own and
+  # "already serves profile default" is the CLI declining a second one. These two commands separate
+  # them and cost one boot. Output goes to boot-markers.log, which is not rotated, because a line
+  # missing here would read exactly like a boot that never reached this point.
+  {
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: docker ps -a begin"
+    docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}' 2>&1 | sed 's/^/diag: /'
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: gateway processes begin"
+    ps -eo pid,ppid,etimes,cmd 2>/dev/null | grep -i '[g]ateway' | sed 's/^/diag: /' || echo "diag: no gateway process matched"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: end"
+  } >> .hermes-memory/logs/boot-markers.log 2>&1 || true
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
 ) &
 # ffmpeg install state, VERIFICATION ONLY (owner via main 2026-12-18): the image is supposed to
