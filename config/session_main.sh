@@ -710,15 +710,35 @@ fi
 # and logs which path it took, so drift is seen rather than inferred.
 # REMOVE THIS BLOCK once a base image built from Dockerfile.base is the one booting: the presence
 # check makes it a no-op, and the log line says "present in image" instead of "installed at boot".
-( docker exec -i hermes-live python3 - <<'PYCONV' >> .hermes-memory/logs/boot.log 2>&1
+( docker exec -i hermes-live python3 - <<'PYCONV' 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+import importlib.metadata as _md
 import importlib.util
 import subprocess
 import sys
 
+
+def _conv_version():
+    try:
+        return _md.version("firecrawl-anydoc")
+    except Exception:
+        return "version-unknown"
+
+
+def _conv_module():
+    for _n in NAMES:
+        try:
+            if importlib.util.find_spec(_n):
+                return _n
+        except Exception:
+            pass
+    return "unknown"
+
 PIN = "firecrawl-anydoc==0.2.5"   # PyPI latest at 2026-12-16; bump only after a doc-read passes
 NAMES = ("anydoc", "firecrawl_anydoc", "firecrawl_anydoc.converter")
 if any(importlib.util.find_spec(n) for n in NAMES):
-    print("converter: present in image")
+    # Module and version, not just "present" (owner via main 2026-12-18): the record should not need
+    # a PDF read to prove a component exists, and a version is what a pin gets written from.
+    print("converter: present in image module=%s version=%s" % (_conv_module(), _conv_version()))
 else:
     r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", PIN],
                        capture_output=True, text=True, timeout=300)
@@ -726,7 +746,8 @@ else:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", PIN],
                            capture_output=True, text=True, timeout=300)
     if r.returncode == 0:
-        print("converter: installed at boot (%s)" % PIN)
+        print("converter: installed at boot (%s) module=%s version=%s"
+              % (PIN, _conv_module(), _conv_version()))
     else:
         print("converter: boot install FAILED rc=%d %s"
               % (r.returncode, (r.stderr or "").strip()[-160:]))
