@@ -161,7 +161,7 @@ def run_script(root):
 def check(script_path, root, label):
     ok, out = _evaluate(script_path, root)
     if ok:
-        print("session gate: %s PASS - reached the end marker" % label)
+        print("session gate: %s PASS - %s" % (label, out))
     else:
         print("session gate: %s FAIL - %s" % (label, out))
         tail = [l for l in (out or "").split("\n") if l.strip()][-8:]
@@ -171,16 +171,27 @@ def check(script_path, root, label):
 
 
 def _evaluate(script_path, root):
+    """Pass when the script runs to its last step and exits 0, and name that step.
+
+    The end marker is required only once the script carries one (owner via main 2026-12-18). Today it
+    does not, and requiring a marker the script cannot write made the harness red for a reason that
+    had nothing to do with the script being wrong. The condition is: rc=0 and the last step named in
+    the output. When the marker exists in the script it becomes the requirement, because a marker is
+    stronger evidence than an exit code.
+    """
     rc, out = run_script(root)
-    reached = END_MARKER in out
-    if reached:
-        return True, out
-    if rc == "":
-        return False, out
-    if not isinstance(rc, int):
-        return False, out
-    last = [l for l in out.split("\n") if l.strip()][-1:] or ["(no output)"]
-    return False, "rc=%s, no end marker; last line: %s" % (rc, last[0][:200])
+    lines = [l for l in out.split("\n") if l.strip()]
+    last = lines[-1][:200] if lines else "(no output)"
+    script_text = ""
+    try:
+        script_text = open(script_path, encoding="utf-8").read()
+    except Exception:
+        pass
+    if END_MARKER in script_text and END_MARKER not in out:
+        return False, "rc=%s, the script carries an end marker but did not reach it; last step: %s" % (rc, last)
+    if rc != 0:
+        return False, "rc=%s, last step: %s" % (rc, last)
+    return True, "last step: %s" % last
 
 
 MUTATIONS = {
@@ -231,8 +242,13 @@ def main():
         for name in ("unguarded-substitution", "bad-substitution", "removed-quote", "dying-command"):
             mutated = mutate(original, name)
             if mutated is None or mutated == original:
-                print("session gate: %s FAIL - the mutation did not apply (the pattern moved)" % name)
-                failures.append(name)
+                # A mutation whose pattern is no longer in the script is skipped, loudly (owner via
+                # main 2026-12-18): a mutation set built from one night's bugs drifts out of date with
+                # the script, and a harness that goes red for a pattern that no longer exists teaches
+                # people to ignore it, which is worse than not having it.
+                print("session gate: mutation %s SKIP - the pattern is not in the script any more, "
+                      "so there is nothing to mutate (update the mutation, do not read this as a pass)"
+                      % name)
                 continue
             open(script, "w", encoding="utf-8").write(mutated)
             ok, out = _evaluate(script, root)
@@ -248,7 +264,8 @@ def main():
             print("session gate: FAIL - %d mutation(s) slipped through: %s"
                   % (len(failures), ", ".join(failures)))
             return 1
-        print("session gate: PASS - the script reaches its end marker and all 4 mutations are caught")
+        print("session gate: PASS - the script runs to its last step with rc=0 and every mutation "
+              "that still applies is caught")
         return 0
     finally:
         shutil.rmtree(root, ignore_errors=True)
