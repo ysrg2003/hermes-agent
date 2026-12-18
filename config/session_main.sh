@@ -333,7 +333,13 @@ docker run --rm --name hermes-live \
     # it does not need the rest gone.
     export PATH="/usr/local/bin:$PATH"
     echo "path: after export PATH=$PATH"
-    echo "path: keep bin=$( [ -d /opt/hermes/bin ] && echo present || echo MISSING ) venv=$( [ -d /opt/hermes/.venv/bin ] && echo present || echo MISSING ) hermes=$(command -v hermes || echo NOT-FOUND ) ffmpeg=$(command -v ffmpeg) $(ffmpeg -version 2>/dev/null | head -1 | cut -c1-60)"
+    # The line has to survive the console (owner via main 2026-12-18): this entrypoint prints to the
+    # docker run stdout, which nothing tees into boot.log, so the one line that would have caught the
+    # PATH break at 00:43 was reachable only by scrolling a job log. It is written to the vault tree
+    # as well, so the evidence is in the log the checks read.
+    PATH_KEEP="path: keep bin=$( [ -d /opt/hermes/bin ] && echo present || echo MISSING ) venv=$( [ -d /opt/hermes/.venv/bin ] && echo present || echo MISSING ) hermes=$(command -v hermes || echo NOT-FOUND ) ffmpeg=$(command -v ffmpeg) $(ffmpeg -version 2>/dev/null | head -1 | cut -c1-60)"
+    echo "$PATH_KEEP"
+    printf "%s %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PATH_KEEP" >> "$DATA_DIR/logs/boot.log" 2>/dev/null || echo "path: keep line could not be written to $DATA_DIR/logs/boot.log"
     mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
     # Owner 54330172: the agent itself commits+pushes from inside the
     # container (uid 1001 matches the runner, so mounts are writable).
