@@ -271,6 +271,12 @@ fi
 if [ -d "$STT_CACHE/hub" ]; then STT_OFFLINE=1; else STT_OFFLINE=0; fi
 echo "stt-cache: host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1) offline=$STT_OFFLINE" | tee -a .hermes-memory/logs/boot.log
 
+# PATH, explicitly, with /usr/local/bin first (owner via main 2026-12-18): the image already
+# carries the PM's pinned ffmpeg at /usr/local/bin/ffmpeg (n9.0.1), and the container still
+# resolved /usr/bin/ffmpeg 7.1.6, so the pm check called the install outdated on every boot. The
+# image was right and the run threw its answer away. Ordering belongs to the run, not to a shell
+# profile that may or may not be sourced, so it is set in the run's environment below - and the
+# boot prints which -a ffmpeg so the whole order is visible, not just the winner.
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
@@ -283,6 +289,7 @@ docker run --rm --name hermes-live \
   -e GUARD_STDOUT=1 \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
+  -e PATH=/usr/local/bin:/usr/local/sbin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   -e HF_HOME=$DATA_DIR/.cache/huggingface \
   -e HF_HUB_OFFLINE=$STT_OFFLINE \
   -v "$(pwd)/.hermes-memory:$DATA_DIR" \
@@ -463,6 +470,11 @@ BROWSERPROBE
 # its line and quote counts are printed before it runs, so the shape is visible on the console.
 PM_BLOCK=$(cat <<'PMEOF'
     out=$(hermes pm doctor 2>&1 || true)
+    # The whole order, not just the winner (owner via main 2026-12-18): the pin sat at
+    # /usr/local/bin while /usr/bin won, and a single "which" hid that for hours. This line shows
+    # every ffmpeg on PATH in order, so an ordering bug is visible instead of inferred.
+    echo "pm: which -a ffmpeg: $(which -a ffmpeg 2>/dev/null | tr '\n' ' ')"
+    echo "pm: which -a ffprobe: $(which -a ffprobe 2>/dev/null | tr '\n' ' ')"
     echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
     echo "pm: login-shell which: $(bash -lc "command -v ffmpeg") $(bash -lc "ffmpeg -version 2>/dev/null" | head -1 | cut -c1-80)"
     echo "pm: doctor ffmpeg line: $(printf "%s" "$out" | grep -i ffmpeg | head -1 | cut -c1-200)"
