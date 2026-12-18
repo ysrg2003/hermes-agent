@@ -180,6 +180,11 @@ BACKUP_PID=$!
 # Session-scoped error baseline (owner via main 2026-12-15): the shutdown
 # alert counted every '| ERROR |' line in errors.log, so a stale line from
 # 2026-12-03 kept announcing "29 error line(s) this session" forever.
+# A missing errors.log must not kill the boot (found by the session harness, 2026-12-18): the
+# redirection `<` fails before any 2>/dev/null applies, and under set -e that ends the script. The
+# directory and the file are created here first, so the count has something to read.
+mkdir -p .hermes-memory/session-logs 2>/dev/null || true
+: >> .hermes-memory/session-logs/errors.log 2>/dev/null || true
 wc -l < .hermes-memory/session-logs/errors.log 2>/dev/null > /tmp/hermes_err_base || echo 0 > /tmp/hermes_err_base
 # The image still ships a sudoers rule for apt-get/apt/dpkg (removed from Dockerfile.base
 # on 2026-12-15, but that lands at the next image build). Masking the file here takes
@@ -488,7 +493,9 @@ BROWSERPROBE
   # sed happily wrote the bare prefix, and the log said "probe failed rc=0" - a probe that fails
   # quietly, the same species as the stamp that hashed the empty string. Now the output is captured
   # and an empty one writes FAIL with the last stderr line, into the non-rotating marker log too.
-  VERSIONS_OUT=$(docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/tmp/hermes-versions.err)
+  # Guarded 2026-12-18: docker exec fails while the container is still coming up, and under -e that
+  # ended the boot. A probe on a path that is meant to continue must not be able to stop it.
+  VERSIONS_OUT=$(docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/tmp/hermes-versions.err) || true
   # Guarded with || true (measured 2026-12-18, an outage of my own making): the runner runs this
   # script with -eo pipefail, so a grep that matches nothing returns 1, the assignment returns 1, and
   # the whole boot exits right here - before the pm block, before the suite, and taking the attached
@@ -773,7 +780,7 @@ fetch_job_log() {   # $1 = run id, $2 = output file
   [ -n "${MY_GITHUB_PAT:-}" ] || { echo "joblog: MY_GITHUB_PAT not set, skipped"; return 1; }
   jid=$(curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
         "https://api.github.com/repos/${GITHUB_REPO}/actions/runs/$1/jobs?per_page=20" 2>/dev/null \
-        | jq -r '[.jobs[] | select(.name | test("live-session|build"; "i"))] | .[0].id // empty' 2>/dev/null)
+        | jq -r '[.jobs[] | select(.name | test("live-session|build"; "i"))] | .[0].id // empty' 2>/dev/null) || true
   [ -n "$jid" ] || { echo "joblog: no job id for run $1"; return 1; }
   if curl -fsSL -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
        "https://api.github.com/repos/${GITHUB_REPO}/actions/jobs/${jid}/logs" -o "/tmp/joblog-$1.zip" 2>/dev/null; then
@@ -1037,13 +1044,15 @@ if [ "$NEED_RELAY" -eq 1 ] && [ -n "$MY_GITHUB_PAT" ]; then
   # survives, so a queued task rides with it, and the session deletes the file.
   RELAY_PAYLOAD='{"event_type":"wake_hermes"}'
   if [ -s config/next_boot_prompt.md ]; then
-    RELAY_PAYLOAD=$(python3 -c 'import json;print(json.dumps({"event_type":"wake_hermes","client_payload":{"initial_prompt":open("config/next_boot_prompt.md",encoding="utf-8").read(),"reason":"queued_task"}}))')
+    # Guarded 2026-12-18: reading the queued-task file can fail, and a missing relay payload is not
+    # a reason to end the boot before it hands the webhook back.
+    RELAY_PAYLOAD=$(python3 -c 'import json;print(json.dumps({"event_type":"wake_hermes","client_payload":{"initial_prompt":open("config/next_boot_prompt.md",encoding="utf-8").read(),"reason":"queued_task"}}))') || true
     echo "RELAY: carrying a queued task from config/next_boot_prompt.md"
   fi
   rc=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "https://api.github.com/repos/${GITHUB_REPO}/dispatches" \
     -H "Authorization: Bearer ${MY_GITHUB_PAT}" \
     -H "Accept: application/vnd.github+json" \
-    -d "$RELAY_PAYLOAD")
+    -d "$RELAY_PAYLOAD") || true
   [ "$rc" = "204" ] || log_crit relay "chain dispatch HTTP $rc — the 6-hourly cron is the only backup now"
 else
   tg_send "🔴 تم إغلاق الجلسة وحفظ الذاكرة بأمان."
