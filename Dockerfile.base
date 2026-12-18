@@ -33,13 +33,22 @@ RUN ln -sf /usr/share/zoneinfo/Africa/Cairo /usr/share/zoneinfo/EET \
 # hints plus automation flags are part of why a Google sign-in got blocked
 # (AGENTS.md log 11); a real Chrome on a persisted profile looks like a desktop.
 # Playwright's chromium stays installed for internal tooling that expects it.
+# Multi-arch (owner via main 2026-12-18): Google publishes Chrome for amd64 only, and its apt
+# source is pinned [arch=amd64], so on arm64 the install would fail the build. amd64 keeps real
+# Chrome exactly as before - that is the browser the running bot uses and the reason a Google
+# sign-in stopped being blocked. On arm64 the image ships patchright's Chromium, which is
+# installed below on every arch already, so the image still has a browser to drive.
 RUN install -d -m 0755 /etc/apt/keyrings \
- && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc \
- && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
- && apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends google-chrome-stable \
- && rm -rf /var/lib/apt/lists/* \
- && google-chrome --version
+ && if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+      curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc \
+      && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
+      && apt-get update -qq \
+      && apt-get install -y -qq --no-install-recommends google-chrome-stable \
+      && rm -rf /var/lib/apt/lists/* \
+      && google-chrome --version; \
+    else \
+      echo "google-chrome: not installed on $(dpkg --print-architecture) - Google publishes it for amd64 only; this image uses patchright's chromium"; \
+    fi
 
 # --- Runtime installs (owner 54873885, narrowed 2026-12-15 via main): the unprivileged
 # hermes user keeps pip --user and npm -g, but NOT apt through sudo. An agent that can
@@ -220,8 +229,16 @@ RUN (npm install -g -q --prefix /usr/local agent-browser@0.45.0 \
     || echo "agent-browser: install failed (non-fatal, image still usable)"
 
 # --- Tunnel ---
-RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared \
- && chmod +x /usr/local/bin/cloudflared
+# cloudflared is published per arch; a hardcoded amd64 binary on an arm64 base is a file the
+# kernel cannot exec, so the arch is read from the build target (owner via main 2026-12-18).
+RUN case "$(dpkg --print-architecture)" in \
+      amd64) CF=cloudflared-linux-amd64 ;; \
+      arm64) CF=cloudflared-linux-arm64 ;; \
+      *) echo "cloudflared: no release for $(dpkg --print-architecture)"; exit 1 ;; \
+    esac \
+ && curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/$CF" -o /usr/local/bin/cloudflared \
+ && chmod +x /usr/local/bin/cloudflared \
+ && /usr/local/bin/cloudflared --version
 
 # --- Hermes plugins/skills baked (owner 54320162: zero runtime installs) ---
 # Same set hermes.yml used to install at every boot.
