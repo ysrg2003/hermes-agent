@@ -1,4 +1,4 @@
-# Live-verified working models (4)
+# Live-verified working models (6)
 
 ## Canonical escalation ladder (owner 55270380)
 One authoritative order; task classes enter at their rung and every
