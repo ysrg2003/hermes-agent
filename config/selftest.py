@@ -14,6 +14,7 @@ Rules the suite keeps, because a test that breaks the bot is worse than no test:
     writes one FAIL line and the suite moves on;
   * the whole run is bounded, so a hung provider costs one scenario, not the session.
 """
+import calendar
 import json
 import math
 import os
@@ -1535,16 +1536,21 @@ def s_context_file():
     prompt_builder writes "Context file AGENTS.md TRUNCATED: <n> chars exceeds limit of <m>" and
     nothing fails (owner via main 2026-12-18). Every turn then runs on a silently cut rulebook.
 
-    Which file that lands in was wrong until QA caught it (2026-12-18): this read
-    .hermes-memory/session-logs/errors.log and passed truncated=0 three times while the real
-    TRUNCATED lines sat in .hermes-memory/logs/errors.log, so the check could only ever pass.
-    It now reads both, reports the path and mtime it actually read, and fails when neither file
-    can be read, because "no evidence" is not the same answer as "no truncation".
+    Two corrections from QA, both applied here. The file it reads was wrong: it read
+    .hermes-memory/session-logs/errors.log while the real lines sit in .hermes-memory/logs/errors.log,
+    so it could only ever pass. And it counted every line in the file, so 28 historical lines would
+    keep it red forever - a check that is always red is a check nobody reads. It now counts only
+    lines newer than this run's start (STAMP), keeps the newest line in the output either way, and
+    prints the window it counted, so red means "truncating now" and green still names the old lines.
     """
     candidates = [
         os.path.join(WS, ".hermes-memory", "logs", "errors.log"),
         os.path.join(WS, ".hermes-memory", "session-logs", "errors.log"),
     ]
+    try:
+        start = calendar.timegm(time.strptime(STAMP, "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, TypeError):
+        start = None
     hits = []
     read = []
     for path in candidates:
@@ -1552,15 +1558,30 @@ def s_context_file():
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     if "TRUNCATED" in line and "prompt_builder" in line:
-                        hits.append((path, line.strip()))
+                        m = re.match(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", line)
+                        ts = None
+                        if m:
+                            try:
+                                ts = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+                            except ValueError:
+                                ts = None
+                        hits.append((path, line.strip(), ts))
             read.append("%s mtime=%s" % (path, time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(path)))))
         except OSError as exc:
             read.append("%s unreadable (%s)" % (path, type(exc).__name__))
-    fields = {"truncated": len(hits), "read": "; ".join(read)}
+    recent = [h for h in hits if start is None or h[2] is None or h[2] >= start]
+    old = [h for h in hits if h not in recent]
+    fields = {
+        "truncated_now": len(recent),
+        "truncated_before_run": len(old),
+        "window": "lines after %s" % STAMP,
+        "read": "; ".join(read),
+    }
     if hits:
         fields["newest"] = hits[-1][1][:220]
         fields["newest_in"] = hits[-1][0]
+    if recent:
         return False, fields
     if not any("mtime=" in r for r in read):
         return False, fields
