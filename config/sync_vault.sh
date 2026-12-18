@@ -69,6 +69,24 @@ rsync -a --delete --exclude='.env' --exclude='auth*' --exclude='.git' \
   --exclude='/hermes-vault/' \
   --exclude='/tools/' \
   "$SRC/.hermes-memory/" "$VAULT_DIR/.hermes-memory/"
+# Log freshness, stated in the sync itself (owner via main 2026-12-18): the vault copy of
+# selftest.log sat at 2026-12-17T04:42 for twenty hours while every suite run reported "log pushed
+# to the vault", so a stale file read as current state and was only caught by accident at 2am.
+# This compares the two copies right after the copy, by size and sha1, and names both. A mismatch
+# here means the copy is not covering the file the session writes, which is a different fault from
+# a failed push and now says so instead of leaving an old file looking current.
+for _lf in selftest.log boot.log boot-markers.log; do
+  _a="$SRC/.hermes-memory/logs/$_lf"
+  _b="$VAULT_DIR/.hermes-memory/logs/$_lf"
+  if [ -f "$_a" ]; then _as=$(sha1sum "$_a" 2>/dev/null | cut -c1-12); _asz=$(wc -c < "$_a" 2>/dev/null || echo 0); _am=$(date -u -d "@$(stat -c %Y "$_a" 2>/dev/null || echo 0)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null); else _as=missing; _asz=0; _am=never; fi
+  if [ -f "$_b" ]; then _bs=$(sha1sum "$_b" 2>/dev/null | cut -c1-12); _bm=$(date -u -d "@$(stat -c %Y "$_b" 2>/dev/null || echo 0)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null); else _bs=missing; _bm=never; fi
+  if [ "$_as" = "$_bs" ]; then
+    echo "vault sync: log $_lf runner=$_as bytes=$_asz mtime=$_am vault=$_bs match=yes"
+  else
+    echo "vault sync: LOG STALE $_lf runner=$_as bytes=$_asz mtime=$_am vault=$_bs mtime=$_bm - the vault copy is not the file this session wrote"
+  fi
+done
+
 # Redact stray key patterns in narrative .md files; the credentials registry
 # is NOT in sanitize.py's globs - it is the designated credential store.
 # Clear the nested copy earlier syncs left behind in the vault. Guarded: skip
