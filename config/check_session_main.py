@@ -75,6 +75,36 @@ def run_delete_block(path, tmpdir):
         problems.append('with docker succeeding, the done-marker was not written')
     return problems
 
+WORKFLOW = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    '.github', 'workflows', 'hermes.yml',
+)
+
+
+def check_workflow_invariants():
+    """The shutdown block in hermes.yml must never message the chat.
+
+    Owner via main 2026-12-18: he asked why the errors exist at all, and a count he cannot act
+    on is noise that makes a working bot look broken. The block now writes the count and the
+    component names to .hermes-memory/logs/errors-summary.log and sends nothing to Telegram.
+    That fix was reverted twice in one evening by pushes built from a stale copy (dca7b63 was
+    lost, then 5fcd682), so the invariant is checked here instead of trusted: an empty grep in
+    CI is the proof, a matching hash is not.
+    """
+    if not os.path.exists(WORKFLOW):
+        return ['%s does not exist' % WORKFLOW]
+    text = open(WORKFLOW, encoding='utf-8').read()
+    out = []
+    if 'sendMessage' in text:
+        out.append('hermes.yml sends a Telegram message (sendMessage): the shutdown block must '
+                   'write to .hermes-memory/logs/errors-summary.log, never to the chat')
+    if 'error line(s)' in text:
+        out.append('hermes.yml still carries the "error line(s)" count message text')
+    if 'errors-summary' not in text:
+        out.append('hermes.yml has no errors-summary line: the error count has nowhere to go')
+    return out
+
+
 def main(path=None):
     if path is None:
         path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
@@ -83,6 +113,8 @@ def main(path=None):
         return 1
     lines = open(path, encoding='utf-8').read().split('\n')
     problems = []
+
+    problems.extend(check_workflow_invariants())
 
     delete = [l for l in lines if 'hermes sessions delete' in l]
     if not delete:
