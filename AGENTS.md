@@ -203,6 +203,19 @@ log is too big to read whole, quote its size from the repository or the sync's o
 comparison, and say which of the two you used. This binds both directions: a report that quotes a
 tail without a size is not evidence, and a reader who sees one should ask for the number.
 
+## Known quirk — the PM's ffmpeg state is not the running ffmpeg (measured 2026-12-18)
+`hermes pm install ffmpeg` prints its tick in the image build and does not create
+`/opt/hermes/tools/ffmpeg-9.0.1-linux-x64`, so `hermes pm doctor` reports `ffmpeg: outdated` on an
+image whose running ffmpeg is the correct pin. Evidence from run 449 (head 85657fd, image digest
+`ghcr.io/ysrg2003/hermes-agent-base@sha256:64463364...`): `/usr/local/bin/ffmpeg` is a regular
+145,852,304-byte file from build 31, `command -v ffmpeg` returns it, `ffmpeg -version` reports
+`n9.0.1-11-ge47273f4d9-20260831`, `/opt/hermes/tools` is `drwxr-xr-x` and readable, and
+`ls /opt/hermes/tools/ffmpeg-9.0.1-linux-x64/bin/ffmpeg` says `No such file or directory`. So the
+doctor line is the PM's own bookkeeping, not drift. The boot therefore decides DRIFT by measuring
+the binary that runs (path, version, and whether it is the distro build) and prints the PM state on
+its own line, labelled as state. Do not "fix" this by running the PM install into a tree the image
+does not carry; finding where its state actually lives is a bigger job than the line it reports on.
+
 ---
 
 ## معيار التصميم وبوابة التسليم (تعديل المالك عبر المشرف 2026-12-04 — ملزم)
