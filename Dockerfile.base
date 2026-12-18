@@ -97,14 +97,33 @@ RUN set -e; \
       echo "ffmpeg pin: the resolved binary reports the same version as the distro build ($NEW_VER) - that is not the pin, failing"; \
       exit 1; \
     fi; \
-    if [ "$FF" = "/usr/local/bin/ffmpeg" ]; then \
-      echo "ffmpeg pin: already baked at $FF from an earlier layer, keeping it"; \
-    else \
-      cp -f "$FF" /usr/local/bin/ffmpeg; \
-      if [ -x "$(dirname "$FF")/ffprobe" ]; then cp -f "$(dirname "$FF")/ffprobe" /usr/local/bin/ffprobe; \
-      else echo "ffmpeg pin: no ffprobe beside $FF, leaving the one already in the image"; fi; \
+    if [ -L /usr/local/bin/ffmpeg ]; then \
+      echo "ffmpeg pin: /usr/local/bin/ffmpeg was a symlink to $(readlink /usr/local/bin/ffmpeg) - replacing it with the real binary"; \
     fi; \
-    echo "ffmpeg pin: baked $(/usr/local/bin/ffmpeg -version 2>&1 | head -1) from $FF"
+    cp -Lf "$FF" /usr/local/bin/.ffmpeg.new && chmod 0755 /usr/local/bin/.ffmpeg.new && mv -f /usr/local/bin/.ffmpeg.new /usr/local/bin/ffmpeg; \
+    if [ -x "$(dirname "$FF")/ffprobe" ]; then cp -Lf "$(dirname "$FF")/ffprobe" /usr/local/bin/.ffprobe.new && chmod 0755 /usr/local/bin/.ffprobe.new && mv -f /usr/local/bin/.ffprobe.new /usr/local/bin/ffprobe; \
+    else echo "ffmpeg pin: no ffprobe beside $FF, leaving the one already in the image"; fi; \
+    if [ -d /opt/hermes/tools ]; then chmod -R a+rX /opt/hermes/tools; echo "ffmpeg pin: chmod a+rX on /opt/hermes/tools (browsers live there too)"; \
+    else echo "ffmpeg pin: /opt/hermes/tools is not in this image"; fi; \
+    if [ -L /usr/local/bin/ffmpeg ] || [ ! -f /usr/local/bin/ffmpeg ]; then \
+      echo "ffmpeg pin: FAIL /usr/local/bin/ffmpeg is not a regular file"; exit 1; \
+    fi; \
+    BAKED_VER="$(/usr/local/bin/ffmpeg -version 2>&1 | head -1 || true)"; \
+    echo "ffmpeg pin: baked $BAKED_VER from $FF"; \
+    if [ -n "$DISTRO_VER" ] && [ "$BAKED_VER" = "$DISTRO_VER" ]; then \
+      echo "ffmpeg pin: FAIL the baked file reports the distro version ($BAKED_VER)"; exit 1; \
+    fi; \
+    if id hermes >/dev/null 2>&1; then \
+      if command -v runuser >/dev/null 2>&1; then AS_USER="$(runuser -u hermes -- /usr/local/bin/ffmpeg -version 2>&1 | head -1)"; \
+      else AS_USER="$(su -s /bin/sh hermes -c '/usr/local/bin/ffmpeg -version' 2>&1 | head -1)"; fi; \
+      echo "ffmpeg pin: as hermes: ${AS_USER:-no output}"; \
+      case "$AS_USER" in \
+        *"ffmpeg version"*) : ;; \
+        *) echo "ffmpeg pin: FAIL the runtime user cannot run /usr/local/bin/ffmpeg"; exit 1 ;; \
+      esac; \
+    else \
+      echo "ffmpeg pin: no hermes user in this image, runtime-user check not run"; \
+    fi
 
 # --- Python tooling: browser automation, STT, media, utils ---
 # STT is a PINNED PAIR, not a latest-install (owner via main 2026-12-16, from the QA agent's
