@@ -14,7 +14,7 @@ Ladder: light chain -> fast chain -> heavy chain -> Free-LLM net.
 Each alias walks its own tier first, then links into the rest of
 the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).
 
-- **light-1**: `groq/openai/gpt-oss-20b` (GROQ_KEY_1)
+- **light-1**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
 - **fast-1**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
 - **heavy-1**: `nvidia/nvidia/nemotron-3-ultra-550b-a55b` (NVIDIA_KEY_3)
 - **heavy-2**: `cloudflare-ai/@cf/openai/gpt-oss-120b` (CLOUDFLARE_KEY_2)
