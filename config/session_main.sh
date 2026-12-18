@@ -264,10 +264,15 @@ done
 # Copy it once into the mounted runtime home as root, chmod the destination (a copy, not a symlink,
 # so it survives and is readable), and never fetch it again: the gateway runs with HF_HOME pointed
 # there and HF_HUB_OFFLINE=1. Guarded: a failure prints a line and the boot continues.
+# Observed at boot 500 (14:52:53Z, head 4868ef7): the copy returned rc=1 and /tmp/stt-cache.out held
+# s6-overlay's own preinit lines, not our script - the base image carries an ENTRYPOINT, so `-c` and
+# the script were handed to s6 as arguments and the shell never ran. --entrypoint /bin/bash is the
+# fix; the result is now checked against the hub directory and a failure is written to
+# boot-markers.log, because voice being dead for a whole boot is not something to find in boot.log.
 STT_CACHE="$(pwd)/.hermes-memory/.cache/huggingface"
 if [ ! -d "$STT_CACHE/hub" ]; then
   set +e
-  docker run --rm --user root -v "$(pwd)/.hermes-memory:$DATA_DIR" "$IMG" -c '
+  docker run --rm --user root --entrypoint /bin/bash -v "$(pwd)/.hermes-memory:$DATA_DIR" "$IMG" -c '
     echo "stt-cache: image /root/.cache: $(ls /root/.cache 2>&1 | tr "\n" " ")"
     echo "stt-cache: model files: $(find /root /opt -path "*faster-whisper*" -name "model.bin" 2>/dev/null | head -3 | tr "\n" " ")"
     mkdir -p /opt/data/.cache 2>/dev/null
@@ -276,12 +281,12 @@ if [ ! -d "$STT_CACHE/hub" ]; then
     echo "stt-cache: after copy $(du -sh /opt/data/.cache/huggingface 2>/dev/null)"' > /tmp/stt-cache.out 2>&1
   stt_rc=$?
   set -e
-  if [ "$stt_rc" -eq 0 ]; then
-    echo "stt-cache: copy from the image done rc=0 (copy, chmod a+rX)" | tee -a .hermes-memory/logs/boot.log
+  if [ "$stt_rc" -eq 0 ] && [ -d "$STT_CACHE/hub" ]; then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-cache: copy done rc=0 hub=present $(du -sh "$STT_CACHE" 2>/dev/null | cut -f1)" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
   else
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-cache: copy rc=$stt_rc (boot continues)" | tee -a .hermes-memory/logs/boot.log
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stt-cache: FAILED rc=$stt_rc hub=$([ -d "$STT_CACHE/hub" ] && echo present || echo missing) - voice re-downloads from HF this boot" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
   fi
-  sed -n '1,6p' /tmp/stt-cache.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
+  sed -n '1,8p' /tmp/stt-cache.out 2>/dev/null | tee -a .hermes-memory/logs/boot.log || true
 fi
 # Offline only when the cache is actually there (owner via main 2026-12-17): the first version set
 # HF_HUB_OFFLINE=1 unconditionally and, with an empty cache, turned a slow download into a hard
@@ -492,6 +497,9 @@ BROWSERPROBE
   # worth reporting upstream rather than a config we can fix by guessing.
   {
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe home=$(docker exec -i hermes-live python3 -c 'import os;print(os.path.realpath(os.path.expanduser("~/.hermes")))' 2>&1 | tail -1)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe rt_home=$(docker exec -i hermes-live ls -a /opt/data/.hermes 2>&1 | tr -d '\n' | cut -c1-160)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe rt_cfg=$(docker exec -i hermes-live grep -h context_file_max_chars /opt/data/.hermes/config.yaml 2>&1 | tr -d '\n' | cut -c1-120)"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe vault_cfg=$(docker exec -i hermes-live grep -h context_file_max_chars /opt/data/config.yaml 2>&1 | tr -d '\n' | cut -c1-120)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe get=$(docker exec -i hermes-live hermes config get model.context_length 2>&1 | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe cap_flat=$(docker exec -i hermes-live hermes config get context_file_max_chars 2>&1 | tail -1)"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ctx-probe cap_model=$(docker exec -i hermes-live hermes config get model.context_file_max_chars 2>&1 | tail -1)"
