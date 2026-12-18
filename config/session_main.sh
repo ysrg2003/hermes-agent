@@ -573,6 +573,23 @@ mkdir -p .hermes-memory/logs 2>/dev/null || true
 # container's PATH now carries /opt/hermes/bin and the venv too, and this line reads what a plain
 # exec actually gets, so the next disagreement is a line rather than an argument.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) path: exec PATH=$(docker exec hermes-live sh -c 'echo $PATH' 2>&1 | head -1) hermes=$(docker exec hermes-live sh -c 'command -v hermes || echo NOT-FOUND' 2>&1 | head -1) python=$(docker exec hermes-live sh -c 'command -v python3 || echo NOT-FOUND' 2>&1 | head -1)" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+# Where the image's Python packages actually live (measured 2026-12-18). The boot's versions probe
+# printed nothing and reported "probe failed rc=0", and the suite's stt scenario fails with No
+# module named faster_whisper, while the image build asserts the same import succeeds. The build
+# runs as root and the container runs as hermes, so the likely difference is a package directory
+# only root can see. These three lines print which interpreter answers, where it looks, and whether
+# faster_whisper imports from the system python and from the venv, so the next change aims at the
+# directory the module is really in rather than at a guess.
+PYDIAG='import sys, site
+print("exe=%s prefix=%s" % (sys.executable, sys.prefix))
+print("usersite=%s" % site.getusersitepackages())
+try:
+    import faster_whisper; print("faster_whisper=%s" % faster_whisper.__file__)
+except Exception as e:
+    print("faster_whisper MISSING %s" % e)'
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pydiag: system $(docker exec -i hermes-live python3 -c "$PYDIAG" 2>&1 | tr "\n" " ")" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pydiag: venv $(docker exec -i hermes-live /opt/hermes/.venv/bin/python3 -c "$PYDIAG" 2>&1 | tr "\n" " ")" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pydiag: dirs $(docker exec -i hermes-live sh -c 'ls -d /usr/local/lib/python3*/site-packages /usr/local/lib/python3*/dist-packages /root/.local/lib/python3*/site-packages /opt/hermes/.venv/lib/python3*/site-packages 2>/dev/null' 2>&1 | tr "\n" " ")" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) markers: pm-block begin lines=$(printf '%s\n' "$PM_BLOCK" | wc -l | tr -d ' ') quotes=$(printf '%s' "$PM_BLOCK" | tr -cd "'" | wc -c | tr -d ' ')" | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
 ( docker exec -i hermes-live bash -lc "$PM_BLOCK" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS" ) \
   || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pm: ffmpeg step failed (rc=$?)" 2>&1 | tee -a .hermes-memory/logs/boot.log -a "$BOOT_MARKERS"
