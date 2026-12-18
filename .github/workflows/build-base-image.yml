@@ -59,11 +59,12 @@ jobs:
   # whisper model already fill most of the amd64 job's 60 minutes, so the emulated half would
   # time out and teach us nothing. ubuntu-24.04-arm is GitHub's arm64 hosted runner, free for
   # public repositories. It pushes :arm64 only and never touches :latest, so a failure here
-  # cannot affect the image the running bot depends on.
+  # cannot affect the image the running bot depends on. It deliberately has NO continue-on-error:
+  # a job with that flag reports success to `needs`, so the manifest job would run on a failed
+  # arm64 build and then fail creating a manifest from a :arm64 tag that was never pushed.
   build-arm64:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
