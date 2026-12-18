@@ -490,9 +490,11 @@ BROWSERPROBE
   # "which interpreter", and a line whose absence is indistinguishable from a failure must not live
   # in a file that rotates within the hour. The rule for this build: absence-must-be-impossible lines
   # go to boot-markers.log; state-only lines can stay in boot.log.
-  # The exit code is taken from the probe itself, not from the pipe (owner via main 2026-12-18): the
-  # old shape printed "py: probe failed rc=0", because $? there was sed's or tee's status - a failure
-  # line that reports success is worse than no line.
+  # The exit code is taken from the probe itself, not from the pipe (owner via main 2026-12-18).
+  # The cause is specific and reproduced: in `cmd | sed ... || echo "$(date ...) rc=$?"` the command
+  # substitution runs first and resets $?, so the line reported the date's status (0) instead of the
+  # pipeline's (1 under pipefail; the branch does not even fire without pipefail). A failure line
+  # that reports success is worse than no line, so the status is captured before anything else runs.
   _py_rc=""
   _py_out=$(docker exec -i hermes-live python3 -c "import sys, site, importlib.util as u; print('py: exe=%s ver=%s usersite=%s fw_found=%s' % (sys.executable, sys.version.split()[0], site.getusersitepackages(), u.find_spec('faster_whisper') is not None))" 2>&1) || _py_rc=$?
   if [ -z "$_py_rc" ]; then
@@ -502,9 +504,18 @@ BROWSERPROBE
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) py: probe failed rc=$_py_rc out=$(printf '%s' "$_py_out" | tail -1 | cut -c1-160)" \
       | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log || true
   fi
-  docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/dev/null \
-    | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: /" >> .hermes-memory/logs/boot.log \
-    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$?" >> .hermes-memory/logs/boot.log
+  # Same capture-then-report shape as the py: line, for the same reason (owner via main 2026-12-18):
+  # this is the probe that printed "versions: probe failed rc=0" in run 480, and the 0 was the date
+  # command's status, not the probe's.
+  _ver_rc=""
+  _ver_out=$(docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>&1) || _ver_rc=$?
+  if [ -z "$_ver_rc" ]; then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: $_ver_out" \
+      | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log || true
+  else
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$_ver_rc out=$(printf '%s' "$_ver_out" | tail -1 | cut -c1-160)" \
+      | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log || true
+  fi
   # Speech-to-text, proved the same way (owner via main 2026-12-16): a generated one-second clip
   # through the same WhisperModel Hermes loads, one line in the vault. A model that cannot load
   # or download fails here, in a log, instead of in his chat.
