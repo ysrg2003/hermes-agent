@@ -269,14 +269,22 @@ done
 # the script were handed to s6 as arguments and the shell never ran. --entrypoint /bin/bash is the
 # fix; the result is now checked against the hub directory and a failure is written to
 # boot-markers.log, because voice being dead for a whole boot is not something to find in boot.log.
+# With the entrypoint fixed the script ran and printed its own inventory at 15:08:50Z on run 502:
+# /root/.cache holds only "pip", and the model is at /opt/whisper-cache/hub/models--Systran--
+# faster-whisper-small/snapshots/536b0662.../model.bin. So the copy read the wrong directory and
+# "rc=0" came from the trailing echo, not from a copy. Source is now /opt/whisper-cache with the
+# old path as fallback, and the hub check is what decides success.
 STT_CACHE="$(pwd)/.hermes-memory/.cache/huggingface"
 if [ ! -d "$STT_CACHE/hub" ]; then
   set +e
   docker run --rm --user root --entrypoint /bin/bash -v "$(pwd)/.hermes-memory:$DATA_DIR" "$IMG" -c '
     echo "stt-cache: image /root/.cache: $(ls /root/.cache 2>&1 | tr "\n" " ")"
     echo "stt-cache: model files: $(find /root /opt -path "*faster-whisper*" -name "model.bin" 2>/dev/null | head -3 | tr "\n" " ")"
-    mkdir -p /opt/data/.cache 2>/dev/null
-    cp -a /root/.cache/huggingface /opt/data/.cache/ 2>&1 | tail -2
+    SRC=/opt/whisper-cache
+    [ -d "$SRC/hub" ] || SRC=/root/.cache
+    echo "stt-cache: source=$SRC/hub"
+    mkdir -p /opt/data/.cache/huggingface 2>/dev/null
+    cp -a "$SRC/hub" /opt/data/.cache/huggingface/ 2>&1 | tail -2
     chmod -R a+rX /opt/data/.cache/huggingface 2>/dev/null
     echo "stt-cache: after copy $(du -sh /opt/data/.cache/huggingface 2>/dev/null)"' > /tmp/stt-cache.out 2>&1
   stt_rc=$?
