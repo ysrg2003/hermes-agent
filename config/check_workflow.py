@@ -93,6 +93,13 @@ def main():
     text = open(path, encoding='utf-8').read()
     problems = []
 
+    # Session-script invariants (learning log: on 2026-12-18 a reverted one-shot passed every
+    # harness we had, because a boot that runs to its end looks the same either way).
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_session_main
+    if check_session_main.main(check_session_main.DEFAULT):
+        problems.append('config/session_main.sh failed its invariants (see the lines above)')
+
     if '\t' in text:
         problems.append('file contains a tab character; YAML forbids tabs for indentation')
 
