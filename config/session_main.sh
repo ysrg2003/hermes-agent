@@ -744,6 +744,22 @@ else
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) cleanup: skipped, one-shot already done at $_cleanup_done_at" \
     | tee -a .hermes-memory/logs/archive.log 2>/dev/null || true
 fi
+# One stuck suite admission (owner via main 2026-12-18). Session
+# local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d, admission
+# 60c52c3dedb6498b90a97ab0b614b17a, has been unknown_execution since 08:44 and keeps queued input
+# blocked; the warning names /discard, a chat command nothing local can type. It is a suite session,
+# not his, and the supported CLI verb for removing a session is `hermes sessions delete`, so this
+# runs it once, with a timeout, and records what it said. Marker-gated: a failure retries next boot.
+STUCK_MARK=.hermes-memory/stuck-session-discarded.done
+if [ ! -f "$STUCK_MARK" ]; then
+  ( timeout 60 docker exec -i hermes-live hermes sessions delete local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1 \
+      | tee -a "$BOOT_MARKERS" \
+    && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" | tee -a "$BOOT_MARKERS" \
+    && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK" ) &
+else
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: already discarded at $(cat "$STUCK_MARK" 2>/dev/null | cut -d" " -f1 || echo unknown)" \
+    | tee -a "$BOOT_MARKERS" 2>/dev/null || true
+fi
 # PDF/Office converter, installed at boot only while the base image lacks it (owner via main
 # 2026-12-16). read_file converts a PDF through firecrawl-anydoc; without it a document he sends
 # falls through to the binary-file guard and the bot cannot read it. The base image is supposed to
