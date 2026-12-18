@@ -694,10 +694,17 @@ selftest_run() {
   if [ -n "${HERMES_VAULT_PAT:-}" ]; then
     # Same lock the save loop and the shutdown flush take: a vault sync running beside a save
     # tick is a git lock collision, and a collision is how a push ends with no line anywhere.
+    # The push line names the file and its bytes (owner via main 2026-12-18): "log pushed to the
+    # vault" was true and useless while the vault copy stayed twenty hours stale, so the line now
+    # carries the path and the size this run wrote, and the sync's own freshness line carries the
+    # sha1 of both copies.
+    ST_LOG="$(pwd)/.hermes-memory/logs/selftest.log"
+    ST_BYTES=$(wc -c < .hermes-memory/logs/selftest.log 2>/dev/null || echo 0)
+    ST_SHA=$(sha1sum .hermes-memory/logs/selftest.log 2>/dev/null | cut -c1-12)
     if flock -w 90 /tmp/git_sync.lock -c "bash config/sync_vault.sh" >/tmp/vault_push.out 2>&1; then
-      say "log pushed to the vault"
+      say "log pushed to the vault file=$ST_LOG bytes=$ST_BYTES sha1=$ST_SHA $(grep -a 'log selftest.log' /tmp/vault_push.out 2>/dev/null | tail -1 | cut -c1-200)"
     else
-      say "log push FAILED rc=$? $(tail -2 /tmp/vault_push.out 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+      say "log push FAILED rc=$? file=$ST_LOG bytes=$ST_BYTES sha1=$ST_SHA $(tail -2 /tmp/vault_push.out 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
     fi
   else
     say "log push skipped, HERMES_VAULT_PAT not set"
