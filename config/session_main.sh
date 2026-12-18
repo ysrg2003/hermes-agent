@@ -489,7 +489,12 @@ BROWSERPROBE
   # quietly, the same species as the stamp that hashed the empty string. Now the output is captured
   # and an empty one writes FAIL with the last stderr line, into the non-rotating marker log too.
   VERSIONS_OUT=$(docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/tmp/hermes-versions.err)
-  VERSIONS_ERR=$(grep -v "^$" /tmp/hermes-versions.err 2>/dev/null | tail -1 | cut -c1-200)
+  # Guarded with || true (measured 2026-12-18, an outage of my own making): the runner runs this
+  # script with -eo pipefail, so a grep that matches nothing returns 1, the assignment returns 1, and
+  # the whole boot exits right here - before the pm block, before the suite, and taking the attached
+  # docker run down with it. Six boots in a row died on this line while the logs made it look like a
+  # slow boot. Any command substitution that can legitimately fail needs the same guard.
+  VERSIONS_ERR=$(grep -v "^$" /tmp/hermes-versions.err 2>/dev/null | tail -1 | cut -c1-200) || true
   if [ -n "$VERSIONS_OUT" ]; then
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: $VERSIONS_OUT" >> .hermes-memory/logs/boot.log
   else
@@ -1049,3 +1054,9 @@ fi
 if [ -n "${WORKER_URL}" ]; then
   curl -s --max-time 30 "${TG_API}/setWebhook?url=${WORKER_URL}" >/dev/null || true
 fi
+
+# The last line of the script (owner via main 2026-12-18): with -e, a boot can die at any command
+# and the only sign is a log that stops early, which reads exactly like a slow boot. This marker
+# is written when the script reaches its end, so "no end marker" means it died, not that it is slow.
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) session_main: end rc=0 - every step in this script ran" \
+  | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
