@@ -162,7 +162,7 @@ RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
  && echo "py deps: installing with $VPY" \
  && "$VPY" -c "import site, sys; print('py deps: exe=%s ver=%s usersite_enabled=%s usersite=%s' % (sys.executable, sys.version.split()[0], site.ENABLE_USER_SITE, site.getusersitepackages()))" \
  && "$VPY" -c "import patchright, faster_whisper, av, sys; print('py deps root: exe=%s faster_whisper=%s patchright=%s av=%s' % (sys.executable, faster_whisper.__file__, patchright.__file__, av.__file__))" \
- && runuser -u hermes -- "$VPY" -c "import patchright, faster_whisper, av, sys; print('py deps hermes-venv: exe=%s ver=%s faster_whisper=%s' % (sys.executable, sys.version.split()[0], faster_whisper.__file__))" \
+ && runuser -u hermes -- "$VPY" -c "import patchright, faster_whisper, av, sys; print('py deps hermes-standalone: exe=%s ver=%s faster_whisper=%s' % (sys.executable, sys.version.split()[0], faster_whisper.__file__))" \
  && ("$VPY" -m patchright install chromium || patchright install chromium) \
  && ("$VPY" -m patchright install-deps chromium || patchright install-deps chromium || true)
 
@@ -248,7 +248,7 @@ COPY config/onboarding_browser.sh /opt/hermes-config/config/onboarding_browser.s
 # standard home. uid is remapped 10000 -> 1001 so bind-mount ownership
 # matches the GitHub runner user and the agent-side file/git writes work.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN python3 -m patchright install chromium && rm -rf /root/.cache/ms-playwright
+RUN /usr/local/bin/python3 -m patchright install chromium && rm -rf /root/.cache/ms-playwright
 
 # (The build-time smoke test that asserted /opt/buster loads went with the extension.)
 RUN groupmod -g 1001 hermes \
