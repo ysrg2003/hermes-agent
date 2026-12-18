@@ -733,7 +733,7 @@ export default {
       if (url.searchParams.get("denial") === "1") {
         const up = systemPromptFor(false, "").map(m => m.content).join("\n");
         return new Response(JSON.stringify({
-          prompt_bans_denial: /ما عندكش معلومات|مساعد محايد/.test(up),
+          prompt_bans_denial: /ما عندكش معلومات|م��اعد محايد/.test(up),
           prompt_says_memory: /عندك ذاكرة/.test(up),
           safe_line_ok: deniesMemory(safeUnprovenLine()) === false,
           catches_real_bad: deniesMemory("أنا مساعد ذكاء اصطناعي محايد، وما عندي أي معلومات شخصية عنك."),
@@ -1076,6 +1076,13 @@ export default {
       // Session already starting: the gateway will pick the message up from
       // Telegram's pending queue on cold boot. If the edge already answered, stay quiet -
       // a queue notice after a real answer is noise that contradicts it.
+      // Park the message before answering (owner via main 2026-12-18). The gateway cannot pick it
+      // up from Telegram on cold boot, so the old comment here was wrong: the edge said "starting"
+      // and nothing ever carried the message. writePending puts it in the vault ledger, and the
+      // boot reads the oldest entry as its prompt.
+      const parked = await writePending(ghHeaders, message.chat.id, message.message_id,
+        message.text || mediaHint(message) || "(رسالة بدون نص)");
+      console.log("parked: session_active chat=" + message.chat.id + " msg=" + message.message_id + " ok=" + parked);
       if (!answeredFast) {
         await fetch(tgBase + "/sendMessage", {
           method: "POST",
