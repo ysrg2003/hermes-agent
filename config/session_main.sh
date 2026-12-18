@@ -324,9 +324,16 @@ docker run --rm --name hermes-live \
     # lines record what the profile left and what the export made it, for one boot; the third is
     # the line that stays: the ffmpeg that actually answers, by path and version.
     echo "path: login-shell PATH=$PATH"
-    export PATH="/usr/local/bin:/usr/local/sbin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    # Prepend, never replace (owner via main 2026-12-18, second time tonight that a fix in the
+    # right spirit broke the thing beside it). The previous line wrote a whole PATH of its own,
+    # which dropped /opt/hermes/bin and /opt/hermes/.venv/bin - the venv that holds faster_whisper
+    # and the directory that holds the hermes entrypoint. The 00:48 run then failed eleven
+    # scenarios with FileNotFoundError: hermes and stt with No module named faster_whisper, while
+    # everything that did not need the hermes CLI stayed green. The pin only needs to come first;
+    # it does not need the rest gone.
+    export PATH="/usr/local/bin:$PATH"
     echo "path: after export PATH=$PATH"
-    echo "path: ffmpeg=$(command -v ffmpeg) $(ffmpeg -version 2>/dev/null | head -1 | cut -c1-80)"
+    echo "path: keep bin=$( [ -d /opt/hermes/bin ] && echo present || echo MISSING ) venv=$( [ -d /opt/hermes/.venv/bin ] && echo present || echo MISSING ) hermes=$(command -v hermes || echo NOT-FOUND ) ffmpeg=$(command -v ffmpeg) $(ffmpeg -version 2>/dev/null | head -1 | cut -c1-60)"
     mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
     # Owner 54330172: the agent itself commits+pushes from inside the
     # container (uid 1001 matches the runner, so mounts are writable).
