@@ -148,16 +148,16 @@ RUN set -e; \
 # --break-system-packages puts these in the shared system site-packages, outside both.
 RUN (python3 -m pip install -q --upgrade pip 2>/dev/null || true) \
  && VPY=/opt/hermes/.venv/bin/python3 \
- && [ -x "$VPY" ] || VPY=python3 \
+ && { [ -x "$VPY" ] || { echo "py deps: FAIL - $VPY is not executable in this image"; exit 1; }; } \
  && (HOME=/root PIP_USER=0 "$VPY" -m pip install -q --break-system-packages "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" firecrawl-anydoc yt-dlp uv \
       || (python3 -m ensurepip --upgrade && HOME=/root PIP_USER=0 "$VPY" -m pip install -q --break-system-packages "patchright==1.64.4" "faster-whisper==1.2.1" "av==18.1.1" "requests==2.34.2" "beautifulsoup4==4.15.0" "lxml==6.1.3" firecrawl-anydoc yt-dlp uv)) \
  && echo "py deps: python3=$(command -v python3 || echo none) real=$(readlink -f "$(command -v python3)" 2>/dev/null || echo none)" \
  && echo "py deps: installing with $VPY" \
  && "$VPY" -c "import site, sys; print('py deps: exe=%s ver=%s usersite_enabled=%s usersite=%s' % (sys.executable, sys.version.split()[0], site.ENABLE_USER_SITE, site.getusersitepackages()))" \
  && "$VPY" -c "import patchright, faster_whisper, av, sys; print('py deps root: exe=%s faster_whisper=%s patchright=%s av=%s' % (sys.executable, faster_whisper.__file__, patchright.__file__, av.__file__))" \
- && (runuser -u hermes -- "$VPY" -c "import patchright, faster_whisper, av, sys; print('py deps hermes-venv: exe=%s ver=%s faster_whisper=%s' % (sys.executable, sys.version.split()[0], faster_whisper.__file__))" || echo "py deps hermes-venv: FAIL") \
- && (python3 -m patchright install chromium || patchright install chromium) \
- && (python3 -m patchright install-deps chromium || patchright install-deps chromium || true)
+ && runuser -u hermes -- "$VPY" -c "import patchright, faster_whisper, av, sys; print('py deps hermes-venv: exe=%s ver=%s faster_whisper=%s' % (sys.executable, sys.version.split()[0], faster_whisper.__file__))" \
+ && ("$VPY" -m patchright install chromium || patchright install chromium) \
+ && ("$VPY" -m patchright install-deps chromium || patchright install-deps chromium || true)
 
 # espeak-ng is in the OS list above so config/stt_canary.py can speak a known phrase and check
 # the transcript, not just the decoder (owner via main 2026-12-16). Free, open, a few MB.
@@ -255,8 +255,11 @@ ENV HOME=/opt/data
 # not import faster_whisper. This runs as hermes, prints the interpreter and the module paths, and
 # fails the build when no interpreter available to that user can import the set - so a root-only or
 # wrong-interpreter install fails here, in the build log, instead of in a user's voice note.
-RUN set -e; ok=0; for PY in /usr/local/bin/python3 /opt/hermes/.venv/bin/python3 /usr/bin/python3 python3; do \
-      echo "py deps hermes: trying $PY"; \
-      if runuser -u hermes -- "$PY" -c "import faster_whisper, patchright, av, sys; print('py deps hermes: exe=%s faster_whisper=%s patchright=%s av=%s' % (sys.executable, faster_whisper.__file__, patchright.__file__, av.__file__))"; then ok=1; echo "py deps hermes: OK with $PY"; break; fi; \
-    done; \
-    if [ "$ok" != "1" ]; then echo "py deps hermes: FAIL - no interpreter available to the hermes user can import faster_whisper, patchright and av"; exit 1; fi
+# The interpreter the RUNTIME resolves must be the one that imports these (owner via main 2026-12-18).
+# The boot prints `python=/usr/local/bin/python3` and that path is a symlink into this venv, so the
+# venv is the interpreter that matters. An earlier version of this check looped over candidates and
+# passed on the first one that imported, which proved nothing about the interpreter the bot uses.
+RUN set -e; VPY=/opt/hermes/.venv/bin/python3; \
+    echo "py deps hermes: requiring $VPY"; \
+    runuser -u hermes -- "$VPY" -c "import faster_whisper, patchright, av, sys; print('py deps hermes: exe=%s ver=%s faster_whisper=%s patchright=%s av=%s' % (sys.executable, sys.version.split()[0], faster_whisper.__file__, patchright.__file__, av.__file__))" \
+      || { echo "py deps hermes: FAIL - $VPY cannot import faster_whisper, patchright and av as the hermes user"; exit 1; }
