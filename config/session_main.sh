@@ -436,7 +436,13 @@ docker run --rm --name hermes-live \
       # dispatch prompt then refused with "no gateway serves it". The prompt was never delivered
       # and every dispatch died in that gap. The shape of that lock is not known from inside here, so
       # the fallback is the force flag the CLI offers: it starts anyway and says so.
-      if [ "$_gw_rc" != "0" ] && [ "$_gw_rc" -lt 128 ] 2>/dev/null; then
+      # rc=0 does not mean serving: a boot at 18:35 printed "The host gateway already serves
+      # profile default - nothing to start" and exited 0, so an rc test alone misses it. Ask the
+      # scheduler whether anything actually serves this profile, and force when nothing does.
+      _gw_serving=no
+      if hermes cron status 2>&1 | grep -qi 'scheduler is not ready\|no gateway serves'; then _gw_serving=no; else _gw_serving=yes; fi
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: first start rc=$_gw_rc serving=$_gw_serving" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+      if [ "$_gw_serving" = "no" ] && [ "$_gw_rc" -lt 128 ] 2>/dev/null; then
         echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: refused rc=$_gw_rc, retrying with --force" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
         hermes gateway run --force 2>&1 | tee -a "$GWLOG"
         _gw_rc=$?
@@ -662,6 +668,12 @@ BROWSERPROBE
     docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}' 2>&1 | sed 's/^/diag: /'
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: gateway processes begin"
     ps -eo pid,ppid,etimes,cmd 2>/dev/null | grep -i '[g]ateway' | sed 's/^/diag: /' || echo "diag: no gateway process matched"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: state dirs begin"
+    for _d in "$HOME/.hermes" "$HOME/.config" "$HOME/.local/state"; do
+      [ -d "$_d" ] && ls -la "$_d" 2>&1 | head -20 | sed "s|^|diag: $_d |"
+    done
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: cron status begin"
+    hermes cron status 2>&1 | head -8 | sed 's/^/diag: /'
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) diag: end"
   } >> .hermes-memory/logs/boot-markers.log 2>&1 || true
   docker exec -i hermes-live python3 /opt/data/workspace/config/stt_canary.py >> .hermes-memory/logs/stt-canary.log 2>&1 || echo "stt canary failed rc=$?" >> .hermes-memory/logs/stt-canary.log
