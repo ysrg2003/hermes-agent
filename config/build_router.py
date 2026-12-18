@@ -930,6 +930,51 @@ def discover_all():
         _R = None
         _reg = None
 
+    # Policy ids are verified even on a cache hit (owner via main 2026-12-18). The cache held
+    # five rungs that did not include either light id the policy names, so a fresh cache meant
+    # those ids were never tried, could never verify, and the light tier stayed empty forever -
+    # a check that cannot succeed. One ping each, only for ids the cache does not already carry.
+    # A 200 seats the id from measurement and it lands in the cache next write; anything else is
+    # named in the light-tier line, so the policy stops implying depth we do not have.
+    _policy_ids = []
+    for _list in ("light_models", "vision_models"):
+        for _spec in (_POLICY.get(_list) or []):
+            if "/" in str(_spec) and str(_spec) not in _policy_ids:
+                _policy_ids.append(str(_spec))
+    _POLICY_UNVERIFIED = []
+    for _spec in _policy_ids:
+        _p, _m = _spec.split("/", 1)
+        if any(c[0] == _p and c[1] == _m for c in valid):
+            continue
+        _prefixes = {"gemini": ("GEMINI", "GOOGLE"), "groq": ("GROQ",), "cohere": ("COHERE",),
+                     "nvidia": ("NVIDIA", "NVAPI"), "cloudflare-ai": ("CLOUDFLARE",),
+                     "mistral": ("MISTRAL",), "cerebras": ("CEREBRAS",),
+                     "sambanova": ("SAMBANOVA",)}
+        _key = None
+        for _env, _val in os.environ.items():
+            if not _val or "KEY" not in _env:
+                continue
+            if any(x in _env for x in ("FREE_LLM", "GH_TOKEN", "MY_CHAT_ID")):
+                continue
+            if any(_env.startswith(pf) for pf in _prefixes.get(_p, ())):
+                _key = (_env, _val)
+                break
+        if not _key:
+            _POLICY_UNVERIFIED.append("%s (no key in this run)" % _spec)
+            print("router: policy id %s has no key in this run, not pinging it" % _spec)
+            continue
+        try:
+            _st = ping_status((_p, _m, _key[0], _key[1]))
+        except Exception as _e:
+            _st = 0
+            print("router: policy id %s ping raised %r" % (_spec, _e))
+        if _st == 200:
+            valid.append((_p, _m, _key[0], _key[1]))
+            print("router: policy id %s verified on this boot (it was absent from the cache)" % _spec)
+        else:
+            _POLICY_UNVERIFIED.append("%s (status=%s)" % (_spec, _st))
+            print("router: policy id %s did NOT answer on our keys this boot (status=%s)" % (_spec, _st))
+
     chains = {}
     # Provider priority (owner via main 2026-12-15): the chain used to lead with the rungs
     # that 429 - groq and gemini - and put the three that answer at the back, so his next
@@ -968,7 +1013,23 @@ def discover_all():
         # Both the console and the vault-side boot log (owner via main 2026-12-17): the console
         # line lives only in the run log, and the run log's own viewer renders lazily, so the
         # number could not be read back when it mattered. boot.log syncs to the vault.
-        if _seated:
+        if not chains["light"] and valid:
+            # Ladder fallback (owner via main 2026-12-18): an empty light tier does not fail, it
+            # hands the turn to light-fallback, and that route was measured at 79.5 s three times
+            # in one night - the first hop of every light turn was the slowest thing we have. So
+            # when no policy id verified, seat the lightest verified rung instead of leaving the
+            # tier empty, and say so: the line must not read as the policy being satisfied.
+            _pool = [c for c in valid if tier(c[1]) == "light"] or list(valid)
+            _pool.sort(key=lambda c: (0 if tier(c[1]) == "light" else 1,
+                                      size_b(c[1]) if size_b(c[1]) is not None else 10 ** 6,
+                                      provider_rank(c[0])))
+            chains["light"] = [_pool[0]]
+            _msg = ("router: light tier seated from the ladder because the policy ids did not "
+                    "verify (%d rung(s)): %s/%s%s"
+                    % (len(chains["light"]), _pool[0][0], _pool[0][1],
+                       ("; unverified policy ids: " + ", ".join(_POLICY_UNVERIFIED))
+                       if _POLICY_UNVERIFIED else ""))
+        elif _seated:
             _msg = ("router: light tier seated from policy light_models=%s (%d rung(s))"
                     % (",".join(_seated), len(chains["light"])))
         else:
