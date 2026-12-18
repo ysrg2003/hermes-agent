@@ -25,5 +25,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Session script invariants
+        # A guard that only runs when someone remembers is a habit, and the failure it exists for -
+        # a stale-copy push on 2026-12-18 that reverted the --yes delete - is what a habit misses.
+        # This is the step that turns red for it, ahead of the harness.
+        run: python3 config/check_session_main.py
       - name: Run the session harness
         run: python3 config/prepush_session_check.py
