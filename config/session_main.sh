@@ -483,6 +483,10 @@ fi
 # nothing on every boot, in all three placements. Reproduced with the runner's flags:
 # ( _out=$(false); _rc=$?; echo REACHED ) & prints nothing, while ( _rc=0; _out=$(false) || _rc=$?;
 # echo REACHED ) & prints rc=1. _stuck_rc is initialised first for that reason.
+# Two commands, not one (boot 512, 17:05:08Z): the delete refuses with "Cannot delete session ...
+# a turn was lost across a gateway restart. Acknowledge it first with: hermes sessions discard
+# <id>". So discard runs first and the delete only after it returns 0; each reports its own rc and
+# a failure names which of the two stopped, so a silent block is not possible again.
 # Marker-gated: a failure retries next boot.
 STUCK_MARK=.hermes-memory/stuck-session-discarded.done
 # Diagnostic (owner via main 2026-12-18): this block has produced no line in three different
@@ -491,12 +495,20 @@ STUCK_MARK=.hermes-memory/stuck-session-discarded.done
 # the decision is made. present= is the guard condition itself, body= is the marker's content.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: begin pwd=$(pwd) markers=$BOOT_MARKERS present=$([ -f "$STUCK_MARK" ] && echo yes || echo no) body=$(cat "$STUCK_MARK" 2>/dev/null | cut -c1-60)" | tee -a "$BOOT_MARKERS" 2>&1
 if [ ! -f "$STUCK_MARK" ]; then
-  ( _stuck_rc=0
-    _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1) || _stuck_rc=$?
-    printf '%s\n' "$_stuck_out" | tee -a "$BOOT_MARKERS"
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
-    if [ "$_stuck_rc" -eq 0 ]; then
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK"
+  ( _discard_rc=0
+    _discard_out=$(timeout 60 docker exec -i hermes-live hermes sessions discard local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1) || _discard_rc=$?
+    printf '%s\n' "$_discard_out" | tee -a "$BOOT_MARKERS"
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: discard finished rc=$_discard_rc" | tee -a "$BOOT_MARKERS"
+    if [ "$_discard_rc" -ne 0 ]; then
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: stopped after discard rc=$_discard_rc (delete not attempted)" | tee -a "$BOOT_MARKERS"
+    else
+      _stuck_rc=0
+      _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1) || _stuck_rc=$?
+      printf '%s\n' "$_stuck_out" | tee -a "$BOOT_MARKERS"
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
+      if [ "$_stuck_rc" -eq 0 ]; then
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: discard rc=0 delete rc=0" > "$STUCK_MARK"
+      fi
     fi
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: subshell exit status=$?" | tee -a "$BOOT_MARKERS" ) &
 else
