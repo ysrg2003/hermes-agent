@@ -1,0 +1,29 @@
+name: Session script harness
+
+# The harness for config/session_main.sh (owner via main 2026-12-18). It runs the script under the
+# workflow's exact flags with every external command stubbed, and requires the script to reach its
+# own end marker, then mutates the script in the ways that killed it tonight and requires the
+# harness to catch each one.
+#
+# Dispatch-only for now, deliberately: the harness does not reach the end marker yet (it stops at
+# the stubbed gateway), so wiring it to `push` would turn every commit red for a harness fault
+# rather than a script fault. It becomes a push gate the moment it is green.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run the session harness
+        run: python3 config/prepush_session_check.py
