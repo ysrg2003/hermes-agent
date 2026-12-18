@@ -285,6 +285,8 @@ echo "stt-cache: host=$(du -sh "$STT_CACHE" 2>/dev/null | cut -f1) offline=$STT_
 # the GHCR pull or the upstream fallback won.
 echo "image: run ref=$IMG id=$(docker image inspect --format '{{.Id}}' "$IMG" 2>/dev/null | cut -c1-30) digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMG" 2>/dev/null)" \
   | tee -a .hermes-memory/logs/boot.log
+# Container PATH order, same reason as the export below: this ordering exists because a venv behind /usr/local/bin silently hands python3 to the system interpreter, which has no faster_whisper - and the next person who prepends /usr/local/bin for ffmpeg will reintroduce it.
+# The venv first, then the hermes entrypoint, then /usr/local/bin for the ffmpeg pin.
 docker run --rm --name hermes-live \
   --user hermes \
   --network host \
@@ -297,7 +299,7 @@ docker run --rm --name hermes-live \
   -e GUARD_STDOUT=1 \
   -e BROWSER_CDP_URL=http://127.0.0.1:9222 \
   -e TZ=Africa/Cairo \
-  -e PATH=/usr/local/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  -e PATH=/opt/hermes/.venv/bin:/opt/hermes/bin:/usr/local/bin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   -e HF_HOME=$DATA_DIR/.cache/huggingface \
   -e HF_HUB_OFFLINE=$STT_OFFLINE \
   -v "$(pwd)/.hermes-memory:$DATA_DIR" \
@@ -331,7 +333,12 @@ docker run --rm --name hermes-live \
     # scenarios with FileNotFoundError: hermes and stt with No module named faster_whisper, while
     # everything that did not need the hermes CLI stayed green. The pin only needs to come first;
     # it does not need the rest gone.
-    export PATH="/usr/local/bin:$PATH"
+    # The venv comes first (owner via main 2026-12-18, urgent: the gateway's own python is the same
+    # interpreter, so voice transcription was broken for him, not only in the suite): this ordering exists because a venv behind /usr/local/bin silently hands python3 to the system interpreter, which has no faster_whisper - and the next person who prepends /usr/local/bin for ffmpeg will reintroduce it.
+    # Nothing in the venv provides ffmpeg, so the pin at /usr/local/bin still resolves for ffmpeg
+    # while python3 comes from the venv. The order is printed in full every boot below, so the next
+    # change to it is one visible line rather than a 5am diagnosis.
+    export PATH="/opt/hermes/.venv/bin:/opt/hermes/bin:/usr/local/bin:$PATH"
     echo "path: after export PATH=$PATH"
     # The line has to survive the console (owner via main 2026-12-18): this entrypoint prints to the
     # docker run stdout, which nothing tees into boot.log, so the one line that would have caught the
