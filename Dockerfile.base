@@ -61,11 +61,45 @@ ENV PATH="/opt/data/.local/bin:/opt/data/.npm-global/bin:${PATH}" \
 # Bake the pin here and copy the binaries into /usr/local/bin, which is on PATH in the image, in a
 # login shell, and in docker exec - no /etc/profile.d, no writable image. If the PM cannot install
 # it, the build fails and says why rather than shipping an image that hides the drift.
-RUN hermes pm install ffmpeg >/tmp/pm-ffmpeg.log 2>&1 \
- && cp -f /opt/data/tools/ffmpeg-*/bin/ffmpeg /usr/local/bin/ffmpeg \
- && cp -f /opt/data/tools/ffmpeg-*/bin/ffprobe /usr/local/bin/ffprobe \
- && /usr/local/bin/ffmpeg -version | head -1 \
- || (cat /tmp/pm-ffmpeg.log && echo "ffmpeg pin could not be baked into the image" && exit 1)
+# Resolution, not a glob (owner via main 2026-12-18): the previous line assumed the pin lands at
+# /opt/data/tools/ffmpeg-<version>/bin, which is someone else's layout, and build 28 failed on it
+# with `cp: cannot stat` right after the PM printed its tick. Two assumptions about that layout
+# have now failed in two builds. So: ask the shell where ffmpeg is before and after the install,
+# fall back to a path the PM's own log names, and refuse to call the pin done when what resolves
+# is still the distro build - a green build that bakes the wrong binary is worse than a red one,
+# because it retires the DRIFT line while the drift is still there.
+RUN set -e; \
+    PRE="$(command -v ffmpeg || true)"; \
+    PRE_VER="$(ffmpeg -version 2>/dev/null | head -1 || true)"; \
+    echo "ffmpeg pin: before install which=${PRE:-none} version=${PRE_VER:-none}"; \
+    if ! hermes pm install ffmpeg >/tmp/pm-ffmpeg.log 2>&1; then \
+      cat /tmp/pm-ffmpeg.log; echo "ffmpeg pin: the PM install itself failed"; exit 1; \
+    fi; \
+    echo "ffmpeg pin: pm log tail: $(tail -3 /tmp/pm-ffmpeg.log | tr '\n' ' ' | cut -c1-300)"; \
+    FF="$(command -v ffmpeg || true)"; \
+    if [ -z "$FF" ] || [ "$FF" = "$PRE" ]; then \
+      CAND="$(grep -oE '/[^[:space:]]*/bin/ffmpeg' /tmp/pm-ffmpeg.log | tail -1 || true)"; \
+      echo "ffmpeg pin: the install did not change what PATH resolves (which=${FF:-none}, before=${PRE:-none}); pm log names ${CAND:-nothing}"; \
+      if [ -n "$CAND" ]; then FF="$CAND"; fi; \
+    fi; \
+    if [ -z "$FF" ] || [ ! -x "$FF" ]; then \
+      echo "ffmpeg pin: no ffmpeg binary to bake (resolved=${FF:-none}) - failing rather than shipping the distro build silently"; \
+      exit 1; \
+    fi; \
+    if [ "$FF" = "$PRE" ]; then \
+      echo "ffmpeg pin: resolved $FF is the distro build, not the PM pin - failing instead of copying it and calling the pin done"; \
+      exit 1; \
+    fi; \
+    NEW_VER="$("$FF" -version 2>/dev/null | head -1 || true)"; \
+    echo "ffmpeg pin: resolved $FF version=${NEW_VER:-unknown}"; \
+    if [ -n "$PRE_VER" ] && [ "$NEW_VER" = "$PRE_VER" ]; then \
+      echo "ffmpeg pin: the resolved binary reports the same version as the distro build ($NEW_VER) - that is not the pin, failing"; \
+      exit 1; \
+    fi; \
+    cp -f "$FF" /usr/local/bin/ffmpeg; \
+    if [ -x "$(dirname "$FF")/ffprobe" ]; then cp -f "$(dirname "$FF")/ffprobe" /usr/local/bin/ffprobe; \
+    else echo "ffmpeg pin: no ffprobe beside $FF, leaving the distro one in place"; fi; \
+    echo "ffmpeg pin: baked $(/usr/local/bin/ffmpeg -version 2>&1 | head -1) from $FF"
 
 # --- Python tooling: browser automation, STT, media, utils ---
 # STT is a PINNED PAIR, not a latest-install (owner via main 2026-12-16, from the QA agent's
