@@ -692,6 +692,15 @@ if [ ! -f "$ARCHIVE_CLEANUP_MARK" ]; then
   ( docker exec -i hermes-live python3 /opt/data/workspace/config/notebook_archive.py --cleanup \
       >> .hermes-memory/logs/archive.log 2>&1 \
     && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) cleanup pass finished" > "$ARCHIVE_CLEANUP_MARK" ) &
+else
+  # Say why it is not running (owner via main 2026-12-18): this is a one-shot, and a one-shot that
+  # has already run looks exactly like a job that died - the only difference was a marker file
+  # nobody read. The line names the decision and the timestamp it finished at, and nothing here may
+  # fail the boot: an unreadable marker is reported as unreadable and the boot carries on.
+  _cleanup_done_at=$(cat "$ARCHIVE_CLEANUP_MARK" 2>/dev/null | cut -d" " -f1) || _cleanup_done_at=""
+  [ -n "$_cleanup_done_at" ] || _cleanup_done_at="unreadable marker $ARCHIVE_CLEANUP_MARK"
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) cleanup: skipped, one-shot already done at $_cleanup_done_at" \
+    | tee -a .hermes-memory/logs/archive.log 2>/dev/null || true
 fi
 # PDF/Office converter, installed at boot only while the base image lacks it (owner via main
 # 2026-12-16). read_file converts a PDF through firecrawl-anydoc; without it a document he sends
