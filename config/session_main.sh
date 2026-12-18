@@ -307,6 +307,18 @@ docker run --rm --name hermes-live \
     # image being ready and the gateway answering had no attribution either. Every step below
     # stamps a UTC line, so the next boot says where those seconds go.
     echo "TIMING container-start $(date -u +%T)"
+    # PATH, re-asserted inside the login shell (owner via main 2026-12-18). Setting it in the
+    # docker environment was not enough: -lc re-reads /etc/profile, which can replace PATH
+    # wholesale, and the observed order was /usr/bin then /bin - a minimal default, not the one
+    # the run passed. The image carries the pinned ffmpeg at /usr/local/bin (n9.0.1) while
+    # /usr/bin holds the distro 7.1.6, so the order decides which one the pm check sees. Set
+    # here, in the process that starts the gateway, nothing later can undo it. The first two
+    # lines record what the profile left and what the export made it, for one boot; the third is
+    # the line that stays: the ffmpeg that actually answers, by path and version.
+    echo "path: login-shell PATH=$PATH"
+    export PATH="/usr/local/bin:/usr/local/sbin:/opt/data/.local/bin:/opt/data/.npm-global/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    echo "path: after export PATH=$PATH"
+    echo "path: ffmpeg=$(command -v ffmpeg) $(ffmpeg -version 2>/dev/null | head -1 | cut -c1-80)"
     mkdir -p "$HOME/.hermes/cron" "$HOME/.hermes/memories" "$HOME/.hermes/skills"
     # Owner 54330172: the agent itself commits+pushes from inside the
     # container (uid 1001 matches the runner, so mounts are writable).
