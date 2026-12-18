@@ -1529,11 +1529,37 @@ def s_archive_cleanup():
             mod.PROOF_LOG = saved_proof
 
 
+def s_context_file():
+    """The bot's own rules must reach the model whole.
+
+    prompt_builder writes "Context file AGENTS.md TRUNCATED: <n> chars exceeds limit of <m>" into
+    errors.log and nothing fails (owner via main 2026-12-18). Every turn then runs on a silently cut
+    rulebook, which is the same shape as every other defect this build has chased: a failure that
+    looks like a pass. This reads the log the runtime already writes and fails when such a line is
+    there, with the count and the newest one attached, so the suite is red while it is true.
+    """
+    path = os.path.join(WS, ".hermes-memory", "session-logs", "errors.log")
+    hits = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "TRUNCATED" in line and "prompt_builder" in line:
+                    hits.append(line.strip())
+    except OSError as exc:
+        return True, {"log": "unreadable (%s)" % type(exc).__name__, "truncated": 0}
+    fields = {"truncated": len(hits), "log": path}
+    if hits:
+        fields["newest"] = hits[-1][:220]
+        return False, fields
+    return True, fields
+
+
 SCENARIOS = [
     ("no-send", lambda: s_no_send()),
     ("doctor-run", lambda: s_doctor()),
     ("cron-doctor", lambda: s_cron_doctor()),
     ("config-check", lambda: s_config_check()),
+    ("context-file", lambda: s_context_file()),
     ("plain-prompt", lambda: s_plain_prompt()),
     ("cairo-time", lambda: s_cairo_time()),
     ("file-tool", lambda: s_file_tool(STAMP.replace("-", "").replace(":", ""))),
