@@ -1532,27 +1532,39 @@ def s_archive_cleanup():
 def s_context_file():
     """The bot's own rules must reach the model whole.
 
-    prompt_builder writes "Context file AGENTS.md TRUNCATED: <n> chars exceeds limit of <m>" into
-    errors.log and nothing fails (owner via main 2026-12-18). Every turn then runs on a silently cut
-    rulebook, which is the same shape as every other defect this build has chased: a failure that
-    looks like a pass. This reads the log the runtime already writes and fails when such a line is
-    there, with the count and the newest one attached, so the suite is red while it is true.
+    prompt_builder writes "Context file AGENTS.md TRUNCATED: <n> chars exceeds limit of <m>" and
+    nothing fails (owner via main 2026-12-18). Every turn then runs on a silently cut rulebook.
+
+    Which file that lands in was wrong until QA caught it (2026-12-18): this read
+    .hermes-memory/session-logs/errors.log and passed truncated=0 three times while the real
+    TRUNCATED lines sat in .hermes-memory/logs/errors.log, so the check could only ever pass.
+    It now reads both, reports the path and mtime it actually read, and fails when neither file
+    can be read, because "no evidence" is not the same answer as "no truncation".
     """
-    path = os.path.join(WS, ".hermes-memory", "session-logs", "errors.log")
+    candidates = [
+        os.path.join(WS, ".hermes-memory", "logs", "errors.log"),
+        os.path.join(WS, ".hermes-memory", "session-logs", "errors.log"),
+    ]
     hits = []
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if "TRUNCATED" in line and "prompt_builder" in line:
-                    hits.append(line.strip())
-    except OSError as exc:
-        return True, {"log": "unreadable (%s)" % type(exc).__name__, "truncated": 0}
-    fields = {"truncated": len(hits), "log": path}
+    read = []
+    for path in candidates:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if "TRUNCATED" in line and "prompt_builder" in line:
+                        hits.append((path, line.strip()))
+            read.append("%s mtime=%s" % (path, time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(path)))))
+        except OSError as exc:
+            read.append("%s unreadable (%s)" % (path, type(exc).__name__))
+    fields = {"truncated": len(hits), "read": "; ".join(read)}
     if hits:
-        fields["newest"] = hits[-1][:220]
+        fields["newest"] = hits[-1][1][:220]
+        fields["newest_in"] = hits[-1][0]
+        return False, fields
+    if not any("mtime=" in r for r in read):
         return False, fields
     return True, fields
-
 
 SCENARIOS = [
     ("no-send", lambda: s_no_send()),
