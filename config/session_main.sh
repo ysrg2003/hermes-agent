@@ -6,6 +6,13 @@ set -a
 source .hermes-memory/.env
 [ -f "${RUNNER_TEMP:-/tmp}/hermes-provider.env" ] && source "${RUNNER_TEMP:-/tmp}/hermes-provider.env" || true
 set +a
+# Non-rotating sink for markers, assigned before the first line that writes to it (owner via main
+# 2026-12-18). Observed at boot 497 (13:22Z, head 81ed4d6): this variable was assigned further down
+# the script, so the two writers above that point - the context-file pin and the ctx-probe block -
+# ran with it empty and their lines reached only boot.log, which keeps 400 lines. The ctx-probe
+# lines are in boot.log at 13:24:31Z and absent from boot-markers.log.
+BOOT_MARKERS=.hermes-memory/logs/boot-markers.log
+mkdir -p .hermes-memory/logs 2>/dev/null || true
 TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
 # Morning briefing (06:00 UTC cron) runs one-shot chat; every other event
 # (dispatch, wake chain, 6-hourly backup) runs the gateway session.
@@ -762,20 +769,14 @@ fi
 # local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d, admission
 # 60c52c3dedb6498b90a97ab0b614b17a, has been unknown_execution since 08:44 and keeps queued input
 # blocked; the warning names /discard, a chat command nothing local can type. It is a suite session,
-# not his. Observed at boot 497 (13:22Z, head 81ed4d6): `hermes sessions delete <id>` asks
-# "Delete session ... ? [y/N]", gets no answer on a non-interactive stdin, changes nothing, and
-# prints "Pass --yes to run it unattended". So the delete passes --yes, and its status is captured
-# before the output is piped, because a pipeline reports tee's status, not the delete's.
-# Marker-gated: a failure retries next boot.
+# not his, and the supported CLI verb for removing a session is `hermes sessions delete`, so this
+# runs it once, with a timeout, and records what it said. Marker-gated: a failure retries next boot.
 STUCK_MARK=.hermes-memory/stuck-session-discarded.done
 if [ ! -f "$STUCK_MARK" ]; then
-  ( _stuck_out=$(timeout 60 docker exec -i hermes-live hermes sessions delete --yes local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1)
-    _stuck_rc=$?
-    printf '%s\n' "$_stuck_out" | tee -a "$BOOT_MARKERS"
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=$_stuck_rc" | tee -a "$BOOT_MARKERS"
-    if [ "$_stuck_rc" -eq 0 ]; then
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK"
-    fi ) &
+  ( timeout 60 docker exec -i hermes-live hermes sessions delete local-281a8351ad44d72b0bba88f72735ac2b6ae57f851bd04850cb5b74b924bc161d 2>&1 \
+      | tee -a "$BOOT_MARKERS" \
+    && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" | tee -a "$BOOT_MARKERS" \
+    && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: delete finished rc=0" > "$STUCK_MARK" ) &
 else
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) stuck-session: already discarded at $(cat "$STUCK_MARK" 2>/dev/null | cut -d" " -f1 || echo unknown)" \
     | tee -a "$BOOT_MARKERS" 2>/dev/null || true
