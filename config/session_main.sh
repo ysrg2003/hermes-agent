@@ -486,9 +486,22 @@ BROWSERPROBE
   # main 2026-12-18): the STT import failed on an image whose build-time assertion passes, and the
   # only way to tell a path problem from a version problem is to print the interpreter the container
   # resolves and whether that interpreter can see the module at all.
-  docker exec -i hermes-live python3 -c "import sys, site, importlib.util as u; print('py: exe=%s ver=%s usersite=%s fw_found=%s' % (sys.executable, sys.version.split()[0], site.getusersitepackages(), u.find_spec('faster_whisper') is not None))" 2>&1 \
-    | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) /" >> .hermes-memory/logs/boot.log \
-    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) py: probe failed rc=$?" >> .hermes-memory/logs/boot.log
+  # boot-markers.log as well as boot.log (owner via main 2026-12-18): this is the line that answers
+  # "which interpreter", and a line whose absence is indistinguishable from a failure must not live
+  # in a file that rotates within the hour. The rule for this build: absence-must-be-impossible lines
+  # go to boot-markers.log; state-only lines can stay in boot.log.
+  # The exit code is taken from the probe itself, not from the pipe (owner via main 2026-12-18): the
+  # old shape printed "py: probe failed rc=0", because $? there was sed's or tee's status - a failure
+  # line that reports success is worse than no line.
+  _py_rc=""
+  _py_out=$(docker exec -i hermes-live python3 -c "import sys, site, importlib.util as u; print('py: exe=%s ver=%s usersite=%s fw_found=%s' % (sys.executable, sys.version.split()[0], site.getusersitepackages(), u.find_spec('faster_whisper') is not None))" 2>&1) || _py_rc=$?
+  if [ -z "$_py_rc" ]; then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $_py_out" \
+      | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log || true
+  else
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) py: probe failed rc=$_py_rc out=$(printf '%s' "$_py_out" | tail -1 | cut -c1-160)" \
+      | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log || true
+  fi
   docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/dev/null \
     | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: /" >> .hermes-memory/logs/boot.log \
     || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$?" >> .hermes-memory/logs/boot.log
