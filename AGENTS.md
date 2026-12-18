@@ -174,6 +174,18 @@ for forty minutes. `config/start_routers.sh` now also guards the build and
 falls back to the last good yaml cached in `.hermes-memory/router-last-good.yaml`,
 and fails the boot outright if the proxy does not answer on 4000.
 
+What the gate's green does and does not cover: it feeds the generator canned probe
+truth (a fixture `knowledge/model_cache.json` plus dummy key values, so it is a cache
+hit and never touches the network) and asserts the ladder that comes out - the five
+aliases, `drop_params` on the nvidia entries, the per-attempt timeout at its tier's
+number on every rung, fallback and alias, and last-resort uncapped. Two fixtures run,
+one with an nvidia rung and one without. So green means the generator runs and the
+ladder it built is sound. It is not a statement about the alias block when no fixture
+seats a chain: in that case the gate prints "aliases not emitted in this run - alias
+assertions NOT covered" and fails, because a keyless run once passed it green while
+both alias defects of 2026-12-17 sat in the code. It also says nothing about live
+provider health; only a real boot measures that.
+
 ---
 
 ## معيار التصميم وبوابة التسليم (تعديل المالك عبر المشرف 2026-12-04 — ملزم)
