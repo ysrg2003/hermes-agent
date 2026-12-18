@@ -396,11 +396,17 @@ docker run --rm --name hermes-live \
 DOCKER_WRAPPER_PID=$!
 
 # Confirm the container is actually up before announcing.
+# The test is an if/then, not `[ ... ] && break` (owner via main 2026-12-18, the outage from 03:29Z):
+# as the last command of the loop body a false test returns 1 and `set -e` ends the whole script on
+# the first poll where the container is not yet up - so the poll never polled, and it only ever
+# worked because the container happened to be ready on the first inspect.
+CONTAINER_UP=no
 for i in $(seq 1 60); do
   st=$(docker inspect -f '{{.State.Running}}' hermes-live 2>/dev/null || echo missing)
-  [ "$st" = "true" ] && break
+  if [ "$st" = "true" ]; then CONTAINER_UP=yes; break; fi
   sleep 2
 done
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) container: up=$CONTAINER_UP after ${i} poll(s) state=${st:-unknown}" | tee -a .hermes-memory/logs/boot.log
 # What the container can actually see, names only and never values: written into the
 # vault so it survives the runner, and printed so the job log carries the same list.
 for i in $(seq 1 30); do
@@ -476,6 +482,13 @@ BROWSERPROBE
   # (owner via main 2026-12-16). The STT breakage was an unpinned pair drifting; this line makes
   # the next drift visible in a log the same day instead of in his chat weeks later, and it is
   # what a pin gets written from - a version read, never guessed.
+  # Which interpreter the canary and the probes actually run, named rather than inferred (owner via
+  # main 2026-12-18): the STT import failed on an image whose build-time assertion passes, and the
+  # only way to tell a path problem from a version problem is to print the interpreter the container
+  # resolves and whether that interpreter can see the module at all.
+  docker exec -i hermes-live python3 -c "import sys, site, importlib.util as u; print('py: exe=%s ver=%s usersite=%s fw_found=%s' % (sys.executable, sys.version.split()[0], site.getusersitepackages(), u.find_spec('faster_whisper') is not None))" 2>&1 \
+    | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) /" >> .hermes-memory/logs/boot.log \
+    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) py: probe failed rc=$?" >> .hermes-memory/logs/boot.log
   docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/dev/null \
     | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: /" >> .hermes-memory/logs/boot.log \
     || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$?" >> .hermes-memory/logs/boot.log
