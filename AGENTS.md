@@ -160,9 +160,16 @@ keep it in process memory or heredoc it at use time.
 
 ## Rule 11 — Nothing touching the router reaches main without the gate (non-negotiable)
 Any change to `config/build_router.py`, `config/start_routers.sh` or
-`config/router_policy.yaml` must pass the gate before it is pushed:
+`config/router_policy.yaml` must pass the gate:
 
     python3 config/prepush_router_check.py
+
+Where it is enforced, because a rule that names a script nobody calls is a name and not a
+mechanism: `config/start_routers.sh` runs the gate before it runs the generator, and a gate
+failure means the router is not built from that tree at all - the guard falls back to the last
+yaml that passed and says the gate is why. `.github/workflows/router-gate.yml` runs the same
+gate on every push to main that touches those files, so a commit that breaks the generator shows
+up as a red run rather than only as a fallback line in a boot log.
 
 It runs the generator end to end against a copy of the tree and refuses a
 generator that exits non-zero, writes no yaml, writes a yaml that does not
