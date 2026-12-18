@@ -13,6 +13,22 @@ set +a
 # lines are in boot.log at 13:24:31Z and absent from boot-markers.log.
 BOOT_MARKERS=.hermes-memory/logs/boot-markers.log
 mkdir -p .hermes-memory/logs 2>/dev/null || true
+# A message the worker could not dispatch while a session was live is parked in the vault
+# (owner via main 2026-12-18): the edge answers "starting" and returns OK, and until now nothing
+# ever read the message back, so it was acknowledged and never answered. Take the oldest parked
+# entry as this boot's prompt, then move it aside so it cannot be answered twice.
+if [ -d .hermes-memory/pending ]; then
+  _pend=$(ls -1tr .hermes-memory/pending/*.json 2>/dev/null | head -1)
+  if [ -n "$_pend" ]; then
+    _ptext=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d.get("text",""))' "$_pend" 2>/dev/null)
+    if [ -n "$_ptext" ] && [ -z "${INITIAL_PROMPT:-}" ]; then
+      INITIAL_PROMPT="$_ptext"; export INITIAL_PROMPT
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) pending: using $_pend as this boot's prompt chars=${#_ptext}" | tee -a "$BOOT_MARKERS"
+    fi
+    mkdir -p .hermes-memory/pending/consumed 2>/dev/null
+    mv "$_pend" .hermes-memory/pending/consumed/ 2>/dev/null || true
+  fi
+fi
 TG_API="https://api.telegram.org/bot${TELEGRAM_TOKEN}"
 # Morning briefing (06:00 UTC cron) runs one-shot chat; every other event
 # (dispatch, wake chain, 6-hourly backup) runs the gateway session.
