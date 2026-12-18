@@ -476,9 +476,19 @@ BROWSERPROBE
   # (owner via main 2026-12-16). The STT breakage was an unpinned pair drifting; this line makes
   # the next drift visible in a log the same day instead of in his chat weeks later, and it is
   # what a pin gets written from - a version read, never guessed.
-  docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/dev/null \
-    | sed "s/^/$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: /" >> .hermes-memory/logs/boot.log \
-    || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: probe failed rc=$?" >> .hermes-memory/logs/boot.log
+  # An empty answer is a failure, not a quiet success (owner via main 2026-12-18). The old form
+  # piped python into sed and took the pipeline's status, so a python that raised printed nothing,
+  # sed happily wrote the bare prefix, and the log said "probe failed rc=0" - a probe that fails
+  # quietly, the same species as the stamp that hashed the empty string. Now the output is captured
+  # and an empty one writes FAIL with the last stderr line, into the non-rotating marker log too.
+  VERSIONS_OUT=$(docker exec -i hermes-live python3 -c "import importlib.metadata as m; print(' '.join('%s=%s' % (p, m.version(p)) for p in ['patchright','faster-whisper','av','yt-dlp','requests','beautifulsoup4','lxml']))" 2>/tmp/hermes-versions.err)
+  VERSIONS_ERR=$(grep -v "^$" /tmp/hermes-versions.err 2>/dev/null | tail -1 | cut -c1-200)
+  if [ -n "$VERSIONS_OUT" ]; then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: $VERSIONS_OUT" >> .hermes-memory/logs/boot.log
+  else
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) versions: FAIL the runtime python printed no versions for patchright faster-whisper av yt-dlp requests beautifulsoup4 lxml - last stderr: ${VERSIONS_ERR:-none} (an import raised; the stt scenario fails for the same reason)" \
+      | tee -a .hermes-memory/logs/boot.log -a .hermes-memory/logs/boot-markers.log
+  fi
   # Speech-to-text, proved the same way (owner via main 2026-12-16): a generated one-second clip
   # through the same WhisperModel Hermes loads, one line in the vault. A model that cannot load
   # or download fails here, in a log, instead of in his chat.
