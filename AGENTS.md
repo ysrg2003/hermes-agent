@@ -193,6 +193,16 @@ assertions NOT covered" and fails, because a keyless run once passed it green wh
 both alias defects of 2026-12-17 sat in the code. It also says nothing about live
 provider health; only a real boot measures that.
 
+## Rule 13 — A claim about a log quotes a hash or a byte count, never a tail alone
+Twice on 2026-12-18 a truncated read was reported as a fault that did not exist: a 278 KB
+selftest.log whose reader returned only its opening lines looked "twenty hours stale", and a
+whole investigation followed a tail that was never the end of the file. So any statement that a
+log is current, stale, empty or missing must carry a number that identifies the exact bytes - a
+sha1, a byte count, or a commit hash - and not only the last line someone happened to see. When a
+log is too big to read whole, quote its size from the repository or the sync's own hash
+comparison, and say which of the two you used. This binds both directions: a report that quotes a
+tail without a size is not evidence, and a reader who sees one should ask for the number.
+
 ---
 
 ## معيار التصميم وبوابة التسليم (تعديل المالك عبر المشرف 2026-12-04 — ملزم)
