@@ -1,0 +1,35 @@
+name: Router gate
+
+# The gate is enforced in CI as well as at boot (owner via main 2026-12-18). Tonight's commits go
+# straight to main, so a rule that names a script nobody calls is a name, not a mechanism. A commit
+# that breaks the generator turns this run red, where it is visible, instead of only showing up as
+# a fallback line in a boot log at 3am. The boot path runs the same gate before the proxy starts.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'config/build_router.py'
+      - 'config/start_routers.sh'
+      - 'config/router_policy.yaml'
+      - 'config/prepush_router_check.py'
+      - '.github/workflows/router-gate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pyyaml
+        run: python3 -m pip install --quiet pyyaml
+      - name: Run the router gate
+        run: python3 config/prepush_router_check.py
