@@ -473,6 +473,12 @@ PM_BLOCK=$(cat <<'PMEOF'
     # The whole order, not just the winner (owner via main 2026-12-18): the pin sat at
     # /usr/local/bin while /usr/bin won, and a single "which" hid that for hours. This line shows
     # every ffmpeg on PATH in order, so an ordering bug is visible instead of inferred.
+    # PATH itself, and whether the pin exists where the image puts it (owner via main 2026-12-18).
+    # The which -a line answered "is /usr/local/bin first" but not "why not": a PATH that never
+    # carried /usr/local/bin and a binary that is not there look identical in a which -a list.
+    echo "pm: PATH=$PATH"
+    echo "pm: ls -l /usr/local/bin/ffmpeg: $(ls -l /usr/local/bin/ffmpeg 2>&1 | head -1 | cut -c1-160)"
+    echo "pm: ls -l /usr/bin/ffmpeg: $(ls -l /usr/bin/ffmpeg 2>&1 | head -1 | cut -c1-160)"
     echo "pm: which -a ffmpeg: $(which -a ffmpeg 2>/dev/null | tr '\n' ' ')"
     echo "pm: which -a ffprobe: $(which -a ffprobe 2>/dev/null | tr '\n' ' ')"
     echo "pm: which: $(command -v ffmpeg) $(ffmpeg -version 2>&1 | head -1 | cut -c1-100)"
