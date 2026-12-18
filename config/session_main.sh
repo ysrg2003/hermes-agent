@@ -433,8 +433,16 @@ docker run --rm --name hermes-live \
     rc=$?
     echo "GATEWAY_EXIT_CODE=$rc" | tee -a "$GWLOG"
     if [ "$rc" != "0" ]; then
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | gateway | exited rc=$rc" >> "$HOME/workspace/.hermes-memory/session-logs/errors.log"
-      for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=🛑 gateway توقف بكود $rc — السجلات في session-logs" >/dev/null; done
+      # A cancelled run stops the container, so the gateway is killed by a signal and exits
+      # 128+n (143 for SIGTERM, 137 for SIGKILL). That is the run being stopped, not a fault:
+      # it is recorded as INTERRUPTED and nobody is messaged. Only an exit that is not a
+      # signal is a gateway failure, and that one says in a sentence what happened.
+      if [ "$rc" -ge 128 ] 2>/dev/null; then
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | INTERRUPTED | gateway | stopped by signal rc=$rc (the run was cancelled; not a fault)" >> "$HOME/workspace/.hermes-memory/session-logs/errors.log"
+      else
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) | ERROR | gateway | exited rc=$rc" >> "$HOME/workspace/.hermes-memory/session-logs/errors.log"
+        for cid in ${CHAT_ID//,/ }; do curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" -d "chat_id=$cid" -d "text=🛑 توقف محرك Hermes بكود $rc — التفاصيل في session-logs/gateway-console.log" >/dev/null; done
+      fi
     fi
     mkdir -p "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime"
     cp -r "$HOME/logs/"* "$HOME/workspace/.hermes-memory/session-logs/hermes-runtime/" 2>/dev/null || true
