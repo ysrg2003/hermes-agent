@@ -428,40 +428,38 @@ docker run --rm --name hermes-live \
       echo "$MODELREWRITE" | tee -a "$GWLOG"
       echo "chat-model: $MODELREWRITE"
       echo "TIMING gateway-launch $(date -u +%T)"
-      hermes gateway run 2>&1 | tee -a "$GWLOG"
-      _gw_rc=$?
-      # The refusal is correct and the bot is still dark (owner via main 2026-12-18): on every
-      # boot tonight the CLI found a gateway that "already owns this host" and had not published
-      # its served set, so it started nothing, exited 1, and the cron create that carries the
-      # dispatch prompt then refused with "no gateway serves it". The prompt was never delivered
-      # and every dispatch died in that gap. The shape of that lock is not known from inside here, so
-      # the fallback is the force flag the CLI offers: it starts anyway and says so.
-      # rc=0 does not mean serving: a boot at 18:35 printed "The host gateway already serves
-      # profile default - nothing to start" and exited 0, so an rc test alone misses it. Ask the
-      # scheduler whether anything actually serves this profile, and force when nothing does.
+      # Ask the scheduler first whether anything already serves this profile, so the answer is in
+      # the log line even though the gateway start below may block for hours (owner via main 2026-12-18).
       _gw_serving=no
       if hermes cron status 2>&1 | grep -qi 'scheduler is not ready\|no gateway serves'; then _gw_serving=no; else _gw_serving=yes; fi
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: first start rc=$_gw_rc serving=$_gw_serving" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
-      if [ "$_gw_serving" = "no" ] && [ "$_gw_rc" -lt 128 ] 2>/dev/null; then
-        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: refused rc=$_gw_rc, retrying with --force" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
-        hermes gateway run --force 2>&1 | tee -a "$GWLOG"
-        _gw_rc=$?
-        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: forced start rc=$_gw_rc" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
-      fi
-      # The path that needs no gateway at all (owner via main 2026-12-18): a dispatch carries one
-      # prompt, and `hermes chat -q` answers exactly one turn without a control socket, a lock, or
-      # a gateway that has to publish its served set. The briefing mode already runs this way.
-      if [ -n "${INITIAL_PROMPT:-}" ] && [ "$_gw_serving" = "no" ]; then
-        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot chars=${#INITIAL_PROMPT}" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+      # The one-shot path is PRIMARY, not a fallback (owner via main 2026-12-18): a dispatch carries
+      # exactly one prompt, and `hermes chat -q` answers one turn with no control socket, no lock,
+      # and no gateway that has to publish its served set. It runs before the gateway start because
+      # that call blocks while it serves, and a boot that serves perfectly while ignoring the
+      # message it was dispatched for is the failure that lost his message tonight. A duplicate
+      # answer is recoverable; silence is not.
+      if [ -n "${INITIAL_PROMPT:-}" ]; then
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot chars=${#INITIAL_PROMPT} serving=$_gw_serving" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
         _os_out=$(hermes chat -q "$INITIAL_PROMPT" 2>/dev/null)
         _os_rc=$?
         _os_reply=$(printf '%s' "$_os_out" | tail -c 3500)
-        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot rc=$_os_rc reply_chars=${#_os_reply}" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot rc=$_os_rc reply_chars=${#_os_reply} serving=$_gw_serving" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
         if [ "$_os_rc" = "0" ] && [ -n "$_os_reply" ]; then
           for cid in ${CHAT_ID//,/ }; do
             curl -s --max-time 25 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" --data-urlencode "chat_id=$cid" --data-urlencode "text=$_os_reply" >/dev/null || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) prompt: oneshot send FAILED chat=$cid" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
           done
         fi
+      fi
+      hermes gateway run 2>&1 | tee -a "$GWLOG"
+      _gw_rc=$?
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: first start rc=$_gw_rc serving=$_gw_serving" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+      # A non-zero exit that is not a signal means nothing is serving: take the host with the flag
+      # the CLI offers rather than leaving the bot refusing on state we cannot inspect.
+      if [ "$_gw_rc" != "0" ] && [ "$_gw_rc" -lt 128 ] 2>/dev/null; then
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: refused rc=$_gw_rc, retrying with --force" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
+        hermes gateway run --force 2>&1 | tee -a "$GWLOG"
+        _gw_rc=$?
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) gateway: forced start rc=$_gw_rc" | tee -a "$GWLOG" -a /opt/data/workspace/.hermes-memory/logs/boot-markers.log
       fi
       ( exit "$_gw_rc" )
     fi
