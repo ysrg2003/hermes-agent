@@ -31,8 +31,12 @@ jobs:
           set -o pipefail
           for attempt in 1 2 3; do
             echo "=== attempt $attempt of 3"
-            if docker build -f Dockerfile.base -t ghcr.io/ysrg2003/hermes-agent-base:latest .; then
+            if docker build -f Dockerfile.base -t ghcr.io/ysrg2003/hermes-agent-base:latest -t ghcr.io/ysrg2003/hermes-agent-base:amd64 .; then
+              # :latest stays the amd64 image and this job alone publishes it (owner via main
+              # 2026-12-18): the bot running today pulls it, so nothing about the arm64 work may
+              # delay or block this push. :amd64 is the arch tag the manifest job combines.
               docker push ghcr.io/ysrg2003/hermes-agent-base:latest
+              docker push ghcr.io/ysrg2003/hermes-agent-base:amd64
               # The digest this build published (owner via main 2026-12-18): a symlink that
               # resolves at build time and dangles at run time is what a stale image looks like,
               # and until now nothing on the build side printed a digest to compare against the
@@ -49,3 +53,61 @@ jobs:
           done
           echo "=== all three attempts failed"
           exit 1
+
+  # Native arm64, not emulation (owner via main 2026-12-18). A buildx linux/amd64,linux/arm64
+  # build runs the arm64 half under QEMU: Chrome, the npm globals, the pip wheels and the baked
+  # whisper model already fill most of the amd64 job's 60 minutes, so the emulated half would
+  # time out and teach us nothing. ubuntu-24.04-arm is GitHub's arm64 hosted runner, free for
+  # public repositories. It pushes :arm64 only and never touches :latest, so a failure here
+  # cannot affect the image the running bot depends on.
+  build-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin
+
+      # Same Docker Hub 429 retry as the amd64 job, for the same reason: the limit is on the
+      # shared runner IP range, not on our Dockerfile.
+      - name: Build and push arm64 base image
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            echo "=== attempt $attempt of 3"
+            if docker build -f Dockerfile.base -t ghcr.io/ysrg2003/hermes-agent-base:arm64 .; then
+              docker push ghcr.io/ysrg2003/hermes-agent-base:arm64
+              echo "=== pushed on attempt $attempt"
+              echo "image digest: $(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/ysrg2003/hermes-agent-base:arm64 2>/dev/null)"
+              echo "arch: $(docker image inspect --format '{{.Architecture}}' ghcr.io/ysrg2003/hermes-agent-base:arm64 2>/dev/null)"
+              exit 0
+            fi
+            wait_s=$((attempt * 120))
+            echo "=== attempt $attempt failed; waiting ${wait_s}s before retrying"
+            sleep "$wait_s"
+          done
+          echo "=== all three attempts failed"
+          exit 1
+
+  # The combined tag is published only when both arch builds succeeded, and it is :multi rather
+  # than :latest so a machine without a matching platform can never be handed a manifest it
+  # cannot run.
+  manifest:
+    needs: [build, build-arm64]
+    if: needs.build.result == 'success' && needs.build-arm64.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to GHCR
+        run: echo "${{ secrets.MY_GITHUB_PAT }}" | docker login ghcr.io -u x --password-stdin
+
+      - name: Publish multi-arch manifest
+        run: |
+          set -o pipefail
+          docker manifest create ghcr.io/ysrg2003/hermes-agent-base:multi \
+            --amend ghcr.io/ysrg2003/hermes-agent-base:amd64 \
+            --amend ghcr.io/ysrg2003/hermes-agent-base:arm64
+          docker manifest push ghcr.io/ysrg2003/hermes-agent-base:multi
+          docker manifest inspect ghcr.io/ysrg2003/hermes-agent-base:multi | head -40
