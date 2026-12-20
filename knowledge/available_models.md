@@ -1,4 +1,4 @@
-# Live-verified working models (4)
+# Live-verified working models (5)
 
 ## Canonical escalation ladder (owner 55270380)
 One authoritative order; task classes enter at their rung and every
@@ -15,6 +15,7 @@ Each alias walks its own tier first, then links into the rest of
 the ladder (fast-model: fast->light->heavy; heavy-model: heavy->fast->light).
 
 - **light-1**: `gemini/gemini-3.5-flash-lite` (GEMINI_API_KEY) [vision]
+- **light-2**: `groq/openai/gpt-oss-20b` (GROQ_KEY_1)
 - **fast-1**: `groq/qwen/qwen3.8-27b` (GROQ_KEY_1)
 - **heavy-1**: `cloudflare-ai/@cf/openai/gpt-oss-120b` (CLOUDFLARE_KEY_2)
 
